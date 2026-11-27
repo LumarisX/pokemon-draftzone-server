@@ -1,8 +1,9 @@
 import { PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
-import { Controller, Get, Param, Query } from "@nestjs/common";
+import { Controller, Get, Param, Query, Req, Res } from "@nestjs/common";
+import type { Request, Response } from "express";
 import { DataService } from "./data.service";
-import { PokemonDataDto } from "./pokemon-data.dto";
+import { sendPayload } from "./encoded-payload";
 
 @Controller("data")
 export class DataController {
@@ -31,8 +32,29 @@ export class DataController {
   @Get("pokemon")
   async getPokemonList(
     @Query("ruleset") rulesetId: string,
-  ): Promise<PokemonDataDto[]> {
-    return this.dataService.getPokemonList(rulesetId);
+    @Query("learns") learns: string | undefined,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    const payload = await this.dataService.getPokemonPayload(
+      rulesetId,
+      learns !== "false",
+    );
+    sendPayload(req, res, payload);
+  }
+
+  @Get("learnsets")
+  async getLearnsets(
+    @Query("ruleset") rulesetId: string | undefined,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    if (!rulesetId)
+      throw new PDZError(ErrorCodes.VALIDATION.MISSING_FIELD, {
+        field: "ruleset",
+      });
+    const payload = await this.dataService.getLearnsetsPayload(rulesetId);
+    sendPayload(req, res, payload);
   }
 
   @Get("random")

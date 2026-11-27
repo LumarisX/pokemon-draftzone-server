@@ -82,3 +82,8 @@ export interface PokemonFormeDto {
   id: string;
   name: string;
 }
+
+export interface LearnsetsDto {
+  moves: { id: string; name: string }[];
+  learnsets: Record<string, number[]>;
+}

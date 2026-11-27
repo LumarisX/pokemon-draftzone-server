@@ -1,12 +1,14 @@
 import { getFormat } from "@core/data/formats/formats";
 import { Injectable } from "@nestjs/common";
 import {
+  LearnsetsDto,
   PokemonDataDto,
   PokemonFormeDto,
   PokemonMoveDto,
   RandomPokemonDto,
 } from "./pokemon-data.dto";
 import { DataRepository } from "./data.repository";
+import { EncodedPayload, encodePayload } from "./encoded-payload";
 import { PokemonDataMapper } from "./pokemon-data.mapper";
 
 @Injectable()
@@ -29,26 +31,77 @@ export class DataService {
     return this.dataRepository.getRulesetsLegacy();
   }
 
-  private readonly pokemonLists = new Map<string, Promise<PokemonDataDto[]>>();
+  private readonly payloads = new Map<string, Promise<EncodedPayload>>();
 
   async getPokemonList(rulesetId: string): Promise<PokemonDataDto[]> {
-    let pending = this.pokemonLists.get(rulesetId);
+    const species = this.dataRepository.getSpeciesForRuleset(rulesetId);
+    return Promise.all(
+      species.map((specie) => PokemonDataMapper.toDto(specie)),
+    );
+  }
+
+  async getLearnsets(rulesetId: string): Promise<LearnsetsDto> {
+    const species = this.dataRepository.getSpeciesForRuleset(rulesetId);
+    const learnsets = await Promise.all(
+      species.map(async (specie) => ({
+        id: specie.id,
+        moves: await specie.learnset(),
+      })),
+    );
+    const names = new Map<string, string>();
+    for (const { moves } of learnsets)
+      for (const move of moves) names.set(move.id, move.name);
+    const moves = [...names]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([id, name]) => ({ id, name }));
+    const indexOf = new Map(moves.map((move, index) => [move.id, index]));
+    return {
+      moves,
+      learnsets: Object.fromEntries(
+        learnsets.map(({ id, moves: learned }) => [
+          id,
+          learned
+            .map((move) => indexOf.get(move.id)!)
+            .sort((a, b) => a - b),
+        ]),
+      ),
+    };
+  }
+
+  getPokemonPayload(
+    rulesetId: string,
+    includeLearns: boolean,
+  ): Promise<EncodedPayload> {
+    const variant = includeLearns ? "full" : "lean";
+    return this.payload(`pokemon:${variant}:${rulesetId}`, async () => {
+      const list = await this.getPokemonList(rulesetId);
+      return includeLearns
+        ? list
+        : list.map(({ learns: _learns, ...pokemon }) => pokemon);
+    });
+  }
+
+  getLearnsetsPayload(rulesetId: string): Promise<EncodedPayload> {
+    return this.payload(`learnsets:${rulesetId}`, () =>
+      this.getLearnsets(rulesetId),
+    );
+  }
+
+  private payload(
+    key: string,
+    build: () => Promise<unknown>,
+  ): Promise<EncodedPayload> {
+    let pending = this.payloads.get(key);
     if (!pending) {
-      const lists = this.pokemonLists;
-      const built = (async () => {
-        const speciesInstances =
-          this.dataRepository.getSpeciesForRuleset(rulesetId);
-        return Promise.all(
-          speciesInstances.map((specie) => PokemonDataMapper.toDto(specie)),
-        );
-      })();
+      const payloads = this.payloads;
+      const built = build().then(encodePayload);
       built.catch(() => {
-        if (lists.get(rulesetId) === built) lists.delete(rulesetId);
+        if (payloads.get(key) === built) payloads.delete(key);
       });
-      lists.set(rulesetId, built);
+      payloads.set(key, built);
       pending = built;
     }
-    return [...(await pending)];
+    return pending;
   }
 
   async getRandomPokemon(

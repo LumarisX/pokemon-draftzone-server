@@ -11,7 +11,8 @@ describe("DataController", () => {
       getFormatsLegacy: jest.fn(),
       getRulesets: jest.fn(),
       getRulesetsLegacy: jest.fn(),
-      getPokemonList: jest.fn(),
+      getPokemonPayload: jest.fn(),
+      getLearnsetsPayload: jest.fn(),
       getRandomPokemon: jest.fn(),
       getPokemonMoves: jest.fn(),
       getPokemonFormes: jest.fn(),
@@ -47,14 +48,45 @@ describe("DataController", () => {
     await expect(controller.getRulesetsLegacy()).resolves.toBe(rulesets);
   });
 
-  it("getPokemonList forwards the ruleset query param to the service", async () => {
-    const pokemonList = [{ id: "pikachu" }] as any;
-    service.getPokemonList.mockResolvedValue(pokemonList);
+  describe("payload routes", () => {
+    const payload = { etag: '"abc"', brotli: Buffer.from("br"), gzip: Buffer.from("gz") };
+    const req = () =>
+      ({ fresh: false, acceptsEncodings: (encoding: string) => encoding }) as any;
+    const res = () =>
+      ({
+        setHeader: jest.fn(),
+        vary: jest.fn(),
+        type: jest.fn(),
+        send: jest.fn(),
+      }) as any;
 
-    const result = await controller.getPokemonList("Gen9 NatDex");
+    beforeEach(() => {
+      service.getPokemonPayload.mockResolvedValue(payload);
+      service.getLearnsetsPayload.mockResolvedValue(payload);
+    });
 
-    expect(service.getPokemonList).toHaveBeenCalledWith("Gen9 NatDex");
-    expect(result).toBe(pokemonList);
+    it("getPokemonList keeps learnsets unless learns=false", async () => {
+      await controller.getPokemonList("Gen9 NatDex", undefined, req(), res());
+      await controller.getPokemonList("Gen9 NatDex", "false", req(), res());
+
+      expect(service.getPokemonPayload.mock.calls).toEqual([
+        ["Gen9 NatDex", true],
+        ["Gen9 NatDex", false],
+      ]);
+    });
+
+    it("getLearnsets sends the ruleset's payload", async () => {
+      const response = res();
+
+      await controller.getLearnsets("Gen9 NatDex", req(), response);
+
+      expect(service.getLearnsetsPayload).toHaveBeenCalledWith("Gen9 NatDex");
+      expect(response.send).toHaveBeenCalledWith(payload.brotli);
+    });
+
+    it("getLearnsets throws when ruleset is missing", async () => {
+      await expect(controller.getLearnsets(undefined, req(), res())).rejects.toThrow();
+    });
   });
 
   describe("getRandom", () => {

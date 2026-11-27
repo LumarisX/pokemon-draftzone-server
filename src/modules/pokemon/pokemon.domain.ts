@@ -277,9 +277,7 @@ export class PDZPokemon implements Specie, Pokemon, DraftOptions {
     return {
       id: this.id,
       name: this.name,
-      abilities: this.getAbilities().filter(
-        (ability) => ability !== "",
-      ) as AbilityName[],
+      abilities: this.getAbilities() as AbilityName[],
       items,
       item,
       teraType: this.forceTeraType,
@@ -296,8 +294,6 @@ export class PDZPokemon implements Specie, Pokemon, DraftOptions {
       return undefined;
     }
   }
-
-  //Type functions
 
   static typeWeak(types: [TypeName] | [TypeName, TypeName], ruleset: Ruleset) {
     return Array.from(ruleset.types).reduce(
@@ -348,10 +344,11 @@ export class PDZPokemon implements Specie, Pokemon, DraftOptions {
 
   getAbilities(): string[] {
     if (this.modifiers?.abilities?.length) return this.modifiers.abilities;
-    return Object.values(this.abilities);
+    return Object.values(this.abilities).filter(
+      (ability): ability is string => !!ability,
+    );
   }
 
-  //Moveset functions
   async coverage(): Promise<Coverage> {
     let baseCoverage: Coverage;
 

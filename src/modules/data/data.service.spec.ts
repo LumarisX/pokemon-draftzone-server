@@ -1,3 +1,4 @@
+import { brotliDecompressSync } from "zlib";
 import { DataRepository } from "./data.repository";
 import { DataService } from "./data.service";
 import { PokemonDataMapper } from "./pokemon-data.mapper";
@@ -75,46 +76,6 @@ describe("DataService", () => {
       expect(result).toEqual([{ id: "pikachu" }, { id: "charizard" }]);
     });
 
-    it("builds the list once per ruleset and returns a fresh array each call", async () => {
-      repository.getSpeciesForRuleset.mockReturnValue([{ id: "pikachu" } as any]);
-      mockedMapper.toDto.mockResolvedValue({ id: "pikachu" } as any);
-
-      const first = await service.getPokemonList("Gen9 NatDex");
-      const second = await service.getPokemonList("Gen9 NatDex");
-      first.pop();
-      const third = await service.getPokemonList("Gen9 NatDex");
-
-      expect(repository.getSpeciesForRuleset).toHaveBeenCalledTimes(1);
-      expect(mockedMapper.toDto).toHaveBeenCalledTimes(1);
-      expect(second).toEqual([{ id: "pikachu" }]);
-      expect(third).toEqual(second);
-      expect(second).not.toBe(third);
-    });
-
-    it("caches each ruleset separately", async () => {
-      repository.getSpeciesForRuleset.mockReturnValue([{ id: "pikachu" } as any]);
-      mockedMapper.toDto.mockResolvedValue({ id: "pikachu" } as any);
-
-      await service.getPokemonList("Gen9 NatDex");
-      await service.getPokemonList("Paldea Dex");
-
-      expect(repository.getSpeciesForRuleset).toHaveBeenCalledTimes(2);
-    });
-
-    it("does not keep a failed build cached", async () => {
-      repository.getSpeciesForRuleset
-        .mockImplementationOnce(() => {
-          throw new Error("boom");
-        })
-        .mockReturnValue([{ id: "pikachu" } as any]);
-      mockedMapper.toDto.mockResolvedValue({ id: "pikachu" } as any);
-
-      await expect(service.getPokemonList("Gen9 NatDex")).rejects.toThrow("boom");
-      await expect(service.getPokemonList("Gen9 NatDex")).resolves.toEqual([
-        { id: "pikachu" },
-      ]);
-    });
-
     it("returns an empty array when the ruleset has no species", async () => {
       repository.getSpeciesForRuleset.mockReturnValue([]);
 
@@ -122,6 +83,70 @@ describe("DataService", () => {
 
       expect(result).toEqual([]);
       expect(mockedMapper.toDto).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("getPokemonPayload", () => {
+    const decode = (payload: { brotli: Buffer }) =>
+      JSON.parse(brotliDecompressSync(payload.brotli).toString());
+
+    beforeEach(() => {
+      repository.getSpeciesForRuleset.mockReturnValue([{ id: "pikachu" } as any]);
+      mockedMapper.toDto.mockResolvedValue({
+        id: "pikachu",
+        learns: ["Thunderbolt"],
+      } as any);
+    });
+
+    it("keeps learnsets only when asked", async () => {
+      const full = await service.getPokemonPayload("Gen9 NatDex", true);
+      const lean = await service.getPokemonPayload("Gen9 NatDex", false);
+
+      expect(decode(full)).toEqual([{ id: "pikachu", learns: ["Thunderbolt"] }]);
+      expect(decode(lean)).toEqual([{ id: "pikachu" }]);
+      expect(full.etag).not.toBe(lean.etag);
+    });
+
+    it("builds each ruleset and variant once", async () => {
+      const first = await service.getPokemonPayload("Gen9 NatDex", false);
+      const second = await service.getPokemonPayload("Gen9 NatDex", false);
+      await service.getPokemonPayload("Paldea Dex", false);
+
+      expect(second).toBe(first);
+      expect(repository.getSpeciesForRuleset).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not keep a failed build cached", async () => {
+      repository.getSpeciesForRuleset.mockImplementationOnce(() => {
+        throw new Error("boom");
+      });
+
+      await expect(service.getPokemonPayload("Gen9 NatDex", false)).rejects.toThrow("boom");
+      await expect(service.getPokemonPayload("Gen9 NatDex", false)).resolves.toBeDefined();
+    });
+
+    it("gives the same content the same etag", async () => {
+      const a = await service.getPokemonPayload("Gen9 NatDex", false);
+      const b = await new DataService(repository).getPokemonPayload("Gen9 NatDex", false);
+
+      expect(b.etag).toBe(a.etag);
+    });
+  });
+
+  describe("getLearnsets", () => {
+    const move = (id: string, name: string) => ({ id, name });
+
+    it("lists each move once by id and gives every species its move indexes", async () => {
+      repository.getSpeciesForRuleset.mockReturnValue([
+        { id: "pikachu", learnset: async () => [move("thunderbolt", "Thunderbolt"), move("surf", "Surf")] },
+        { id: "lapras", learnset: async () => [move("surf", "Surf"), move("icebeam", "Ice Beam")] },
+        { id: "ditto", learnset: async () => [] },
+      ] as any);
+
+      await expect(service.getLearnsets("Gen9 NatDex")).resolves.toEqual({
+        moves: [move("icebeam", "Ice Beam"), move("surf", "Surf"), move("thunderbolt", "Thunderbolt")],
+        learnsets: { pikachu: [1, 2], lapras: [0, 1], ditto: [] },
+      });
     });
   });
 
