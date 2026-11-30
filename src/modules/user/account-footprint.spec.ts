@@ -24,9 +24,8 @@ const PLAN_INVENTORY: Record<string, string[]> = {
   teamidentities: ["owner"],
   teambuilderteams: ["userSub"],
   tierlistimportaliases: ["owner"],
-  tierlistinvites: ["createdBy", "acceptedBy"],
   tierlistrevisions: ["actor"],
-  leaguetierlists: ["createdBy", "members.sub", "collaborators"],
+  leaguetierlists: ["createdBy", "owner.sub"],
   leagueads: ["owner"],
   drafts: ["owner"],
   archives: ["owner"],
@@ -47,15 +46,15 @@ describe("ACCOUNT_FOOTPRINT", () => {
     expect(table).toEqual(expected);
   });
 
-  it("covers 40 fields in 24 collections once the users row is counted", () => {
+  it("covers 37 fields in 23 collections once the users row is counted", () => {
     const fields = ACCOUNT_FOOTPRINT.reduce(
       (total, source) => total + source.fields.length,
       1,
     );
 
-    expect(fields).toBe(40);
-    expect(ACCOUNT_FOOTPRINT.length + 1).toBe(24);
-    expect(Object.values(PLAN_INVENTORY).flat()).toHaveLength(40);
+    expect(fields).toBe(37);
+    expect(ACCOUNT_FOOTPRINT.length + 1).toBe(23);
+    expect(Object.values(PLAN_INVENTORY).flat()).toHaveLength(37);
   });
 
   it("never lists a collection twice", () => {
@@ -104,8 +103,7 @@ describe("AccountFootprintService", () => {
     expect(queries["leaguetierlists"]).toEqual({
       $or: [
         { createdBy: { $eq: "account-1" } },
-        { "members.sub": { $eq: "account-1" } },
-        { collaborators: { $eq: "account-1" } },
+        { "owner.sub": { $eq: "account-1" } },
       ],
     });
   });

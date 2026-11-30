@@ -1,13 +1,14 @@
 import { TransactionRunner } from "@core/database/transaction-runner";
+import { LeagueRepository } from "@modules/league/league.repository";
 import { TeamRepository } from "@modules/team/team.repository";
 import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { HostedTournamentDocument } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.schema";
-import { Model } from "mongoose";
+import { Model, Types } from "mongoose";
+import { DraftRulesLockService } from "./draft-rules-lock.service";
 import { TierListAccessService } from "./tier-list-access.service";
 import { TierListHistoryService } from "./tier-list-history.service";
-import { TierListInviteRepository } from "./tier-list-invite.repository";
 import { TierListRevisionRepository } from "./tier-list-revision.repository";
 import {
   BANNED_TIER_NAME,
@@ -20,6 +21,7 @@ import { UpdateTierListDto, UpdateTierListSettingsDto } from "./tier-list.dto";
 import { TierListMapper } from "./tier-list.mapper";
 import { TierListRepository } from "./tier-list.repository";
 import { TierListService } from "./tier-list.service";
+import { emptyState } from "./tier-list.state";
 import { tierId } from "./tier-list.test-ids";
 
 function buildTierList(overrides: Partial<ConstructorParameters<typeof TierList>[0]> = {}) {
@@ -29,6 +31,7 @@ function buildTierList(overrides: Partial<ConstructorParameters<typeof TierList>
     name: "Spring Tier List",
     description: "desc",
     createdBy: "auth0|owner",
+    owner: { kind: "user", sub: overrides.createdBy ?? "auth0|owner" },
     pokemon: new Map(),
     tiers: [],
     banned: { moves: [], abilities: [] },
@@ -38,6 +41,17 @@ function buildTierList(overrides: Partial<ConstructorParameters<typeof TierList>
     ...overrides,
   });
 }
+
+const LEAGUE_ID = "64b000000000000000000001";
+
+const KANTO = {
+  _id: LEAGUE_ID,
+  slug: "kanto",
+  name: "Kanto League",
+  owner: "auth0|league-owner",
+  ownerName: "Oak",
+  organizers: [{ sub: "auth0|organizer", name: "Erika" }],
+};
 
 function organizedBy(sub: string, overrides: Record<string, unknown> = {}) {
   return {
@@ -59,6 +73,8 @@ function organizedBy(sub: string, overrides: Record<string, unknown> = {}) {
 describe("TierListService", () => {
   let tierListRepo: jest.Mocked<TierListRepository>;
   let tournamentRepo: jest.Mocked<HostedTournamentRepository>;
+  let leagueRepo: jest.Mocked<LeagueRepository>;
+  let poolStatuses: string[];
   let revisionRepo: jest.Mocked<TierListRevisionRepository>;
   let logWriter: jest.Mocked<TournamentLogWriter>;
   let teamRepo: jest.Mocked<TeamRepository>;
@@ -68,6 +84,7 @@ describe("TierListService", () => {
   beforeEach(() => {
     tierListRepo = {
       findById: jest.fn(),
+      deleteById: jest.fn().mockResolvedValue(undefined),
       updateSettings: jest.fn(),
       saveContent: jest.fn().mockImplementation(async (_list, expected: number) => expected + 1),
     } as unknown as jest.Mocked<TierListRepository>;
@@ -78,6 +95,7 @@ describe("TierListService", () => {
     revisionRepo = {
       create: jest.fn().mockResolvedValue(undefined),
       find: jest.fn(),
+      deleteForTierList: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<TierListRevisionRepository>;
     logWriter = {
       record: jest.fn().mockResolvedValue(undefined),
@@ -92,17 +110,34 @@ describe("TierListService", () => {
         exec: jest.fn().mockResolvedValue([]),
       }),
     } as unknown as Model<HostedTournamentDocument>;
-    const access = new TierListAccessService(tierListRepo, tournamentRepo);
+    leagueRepo = {
+      findById: jest.fn().mockResolvedValue(KANTO),
+      findBySlug: jest.fn().mockResolvedValue(KANTO),
+      findManagedBy: jest.fn().mockResolvedValue([]),
+      findManyByIds: jest.fn().mockResolvedValue([]),
+      findListed: jest.fn().mockResolvedValue([]),
+    } as unknown as jest.Mocked<LeagueRepository>;
+    poolStatuses = [];
+    const draftModel = {
+      find: jest.fn(() => ({
+        select: () => ({
+          lean: () => ({
+            exec: async () => poolStatuses.map((status) => ({ status })),
+          }),
+        }),
+      })),
+    } as never;
+    const access = new TierListAccessService(tierListRepo, tournamentRepo, leagueRepo);
     service = new TierListService(
       tierListRepo,
       access,
       new TierListHistoryService(tierListRepo, revisionRepo),
       revisionRepo,
-      {} as TierListInviteRepository,
       teamRepo,
       logWriter,
       { run: (work: () => Promise<unknown>) => work() } as TransactionRunner,
       tournamentModel,
+      new DraftRulesLockService(draftModel, logWriter),
     );
   });
 
@@ -344,20 +379,6 @@ describe("TierListService", () => {
       ).rejects.toMatchObject({ code: "LR-TIER-001" });
     });
 
-    it("shows a private list to a viewer it was shared with", async () => {
-      tierListRepo.findById.mockResolvedValue(
-        buildTierList({
-          visibility: "private",
-          members: [{ sub: "auth0|friend", role: "viewer" }],
-        }),
-      );
-
-      const result = await service.getTierList("tierlist-1", "auth0|friend", false);
-
-      expect(result.meta.access).toBe("view");
-      expect(result.meta.role).toBe("viewer");
-    });
-
     it("lets organizers edit their tournament's copy, and nobody else", async () => {
       const copy = buildTierList({ tournamentId: "tournament-1", createdBy: "auth0|creator" });
       tierListRepo.findById.mockResolvedValue(copy);
@@ -369,6 +390,46 @@ describe("TierListService", () => {
       await expect(
         service.getTierList("tierlist-1", "auth0|creator", true),
       ).rejects.toMatchObject({ code: "LR-TIER-004" });
+    });
+
+    it("lets the league's organizers manage its list, and hides it from everyone else", async () => {
+      tierListRepo.findById.mockResolvedValue(
+        buildTierList({
+          visibility: "private",
+          createdBy: "auth0|organizer",
+          owner: { kind: "league", leagueId: LEAGUE_ID },
+        }),
+      );
+
+      const organizer = await service.getTierList("tierlist-1", "auth0|organizer", true);
+      const owner = await service.getTierList("tierlist-1", "auth0|league-owner", true);
+
+      expect(organizer.meta.access).toBe("manage");
+      expect(owner.meta.access).toBe("manage");
+      expect(leagueRepo.findById).toHaveBeenCalledWith(LEAGUE_ID);
+      expect(organizer.meta.owner).toEqual({
+        kind: "league",
+        slug: "kanto",
+        name: "Kanto League",
+      });
+      expect(organizer.meta.authorName).toBe("Kanto League");
+      await expect(
+        service.getTierList("tierlist-1", "auth0|stranger", false),
+      ).rejects.toMatchObject({ code: "LR-TIER-001" });
+    });
+
+    it("hides a private league list once its league is gone", async () => {
+      leagueRepo.findById.mockRejectedValue(new Error("not found"));
+      tierListRepo.findById.mockResolvedValue(
+        buildTierList({
+          visibility: "private",
+          owner: { kind: "league", leagueId: LEAGUE_ID },
+        }),
+      );
+
+      await expect(
+        service.getTierList("tierlist-1", "auth0|organizer", false),
+      ).rejects.toMatchObject({ code: "LR-TIER-001" });
     });
 
     it("freezes a tournament's copy once it is replaced", async () => {
@@ -419,21 +480,6 @@ describe("TierListService", () => {
         name: "New Name",
       });
       expect(result.message).toBe("Tier list settings saved.");
-    });
-
-    it("lets an editor rename but not reshare the list", async () => {
-      tierListRepo.findById.mockResolvedValue(
-        buildTierList({ members: [{ sub: "auth0|editor", role: "editor" }] }),
-      );
-
-      await service.updateSettings("tierlist-1", "auth0|editor", {
-        name: "Renamed",
-      } as UpdateTierListSettingsDto);
-      await expect(
-        service.updateSettings("tierlist-1", "auth0|editor", {
-          visibility: "private",
-        } as UpdateTierListSettingsDto),
-      ).rejects.toMatchObject({ code: "LR-TIER-004" });
     });
 
     it("asks for an author name before a list is shared", async () => {
@@ -572,6 +618,109 @@ describe("TierListService", () => {
       );
     });
 
+    describe("draft rules lock", () => {
+      const lockedList = () =>
+        buildTierList({
+          tournamentId: "tournament-1",
+          tiers: [new Tier({ id: tierId("S"), name: "S", cost: 30 })],
+          version: 3,
+        });
+      const repriced = (extra: Partial<UpdateTierListDto> = {}) =>
+        ({
+          tiers: [{ id: tierId("S"), name: "S", cost: 25, pokemon: [] }],
+          version: 3,
+          ...extra,
+        }) as UpdateTierListDto;
+
+      beforeEach(() => {
+        poolStatuses = ["IN_PROGRESS"];
+        tierListRepo.findById.mockResolvedValue(lockedList());
+        tournamentRepo.findById.mockResolvedValue(organizedBy("auth0|organizer"));
+      });
+
+      it("refuses an edit once a pool has started", async () => {
+        await expect(
+          service.updateTierList("tierlist-1", "auth0|organizer", repriced()),
+        ).rejects.toMatchObject({ code: "LR-TIER-011" });
+        expect(revisionRepo.create).not.toHaveBeenCalled();
+      });
+
+      it("saves an unlocked edit and logs the unlock with its note", async () => {
+        await service.updateTierList(
+          "tierlist-1",
+          "auth0|organizer",
+          repriced({ unlocked: true, reason: "Rebalance" }),
+        );
+
+        expect(logWriter.record).toHaveBeenCalledWith(
+          expect.objectContaining({ id: "tournament-1" }),
+          "auth0|organizer",
+          expect.objectContaining({ type: "settings.unlocked", reason: "Rebalance" }),
+        );
+        expect(logWriter.record).toHaveBeenCalledWith(
+          expect.anything(),
+          "auth0|organizer",
+          expect.objectContaining({ type: "tier-list.edited", reason: "Rebalance" }),
+        );
+      });
+
+      it("logs no unlock when the unlocked save changes nothing", async () => {
+        await service.updateTierList(
+          "tierlist-1",
+          "auth0|organizer",
+          {
+            tiers: [{ id: tierId("S"), name: "S", cost: 30, pokemon: [] }],
+            version: 3,
+            unlocked: true,
+          } as UpdateTierListDto,
+        );
+
+        expect(logWriter.record).not.toHaveBeenCalled();
+      });
+
+      it("refuses a format change once the draft has started", async () => {
+        await expect(
+          service.updateSettings("tierlist-1", "auth0|organizer", { format: "VGC" }),
+        ).rejects.toMatchObject({ code: "LR-TIER-011" });
+        expect(tierListRepo.updateSettings).not.toHaveBeenCalled();
+      });
+
+      it("still renames a locked list without an unlock", async () => {
+        await service.updateSettings("tierlist-1", "auth0|organizer", { name: "Spring" });
+
+        expect(tierListRepo.updateSettings).toHaveBeenCalled();
+      });
+
+      it("tells the editor the list is locked", async () => {
+        const result = await service.getTierList("tierlist-1", "auth0|organizer", true);
+
+        expect(result.meta.locked).toBe(true);
+      });
+
+      it("never saves into a completed tournament's list, unlocked or not", async () => {
+        const completed = organizedBy("auth0|organizer", { completed: true });
+
+        await expect(
+          service.save(
+            { tierList: lockedList(), access: "edit", tournament: completed, league: null },
+            "auth0|organizer",
+            { next: emptyState(), expectedVersion: 3, kind: "pull", unlocked: true },
+          ),
+        ).rejects.toMatchObject({ code: "TRN-005" });
+        expect(revisionRepo.create).not.toHaveBeenCalled();
+      });
+
+      it("leaves a list outside any tournament unlocked", async () => {
+        tierListRepo.findById.mockResolvedValue(
+          buildTierList({ tiers: [new Tier({ id: tierId("S"), name: "S", cost: 30 })], version: 3 }),
+        );
+
+        await service.updateTierList("tierlist-1", "auth0|owner", repriced());
+
+        expect(revisionRepo.create).toHaveBeenCalled();
+      });
+    });
+
     it("doesn't log edits before sign-ups open", async () => {
       tierListRepo.findById.mockResolvedValue(
         buildTierList({
@@ -627,12 +776,230 @@ describe("TierListService", () => {
         },
       } as never);
 
-      const result = await service.revert("tierlist-1", "auth0|owner", 2, 5);
+      const result = await service.revert("tierlist-1", "auth0|owner", 2, { version: 5 });
 
       expect(result.version).toBe(6);
       expect(revisionRepo.create).toHaveBeenCalledWith(
         expect.objectContaining({ kind: "revert", restoredFrom: 2, version: 6 }),
       );
+    });
+  });
+
+  describe("owners", () => {
+    beforeEach(() => {
+      tierListRepo.create = jest.fn().mockImplementation(async (input) =>
+        buildTierList({
+          id: new Types.ObjectId().toString(),
+          name: input.name,
+          createdBy: input.createdBy,
+          owner: input.owner,
+          authorName: input.authorName,
+        }),
+      );
+      tierListRepo.incrementForkCount = jest.fn().mockResolvedValue(undefined);
+      tierListRepo.moveToLeague = jest.fn().mockResolvedValue(true);
+    });
+
+    it("creates a list in a league its organizer runs, credited to the league", async () => {
+      const result = await service.create(
+        {
+          name: "House List",
+          format: "Singles",
+          ruleset: "Gen9 NatDex",
+          authorName: "Erika",
+          league: "kanto",
+        },
+        "auth0|organizer",
+      );
+
+      expect(tierListRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          owner: { kind: "league", leagueId: LEAGUE_ID },
+          authorName: undefined,
+          createdBy: "auth0|organizer",
+        }),
+      );
+      expect(revisionRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ actorName: "Erika" }),
+      );
+      expect(result.league).toBe("kanto");
+    });
+
+    it("refuses to create a list in a league the caller doesn't run", async () => {
+      await expect(
+        service.create(
+          { name: "House List", format: "Singles", ruleset: "Gen9 NatDex", league: "kanto" },
+          "auth0|stranger",
+        ),
+      ).rejects.toMatchObject({ code: "LR-TIER-004" });
+      expect(tierListRepo.create).not.toHaveBeenCalled();
+    });
+
+    it("keeps a new list personal when no league is named", async () => {
+      await service.create(
+        { name: "Mine", format: "Singles", ruleset: "Gen9 NatDex" },
+        "auth0|owner",
+      );
+
+      expect(tierListRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ owner: { kind: "user", sub: "auth0|owner" } }),
+      );
+    });
+
+    it("copies a public list into a league", async () => {
+      tierListRepo.findById.mockResolvedValue(
+        buildTierList({ id: new Types.ObjectId().toString(), createdBy: "auth0|someone" }),
+      );
+
+      await service.fork("tierlist-1", { league: "kanto" }, "auth0|organizer");
+
+      expect(tierListRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ owner: { kind: "league", leagueId: LEAGUE_ID } }),
+      );
+    });
+
+    it("moves the owner's personal list into a league", async () => {
+      tierListRepo.findById.mockResolvedValue(
+        buildTierList({ createdBy: "auth0|organizer" }),
+      );
+
+      const result = await service.moveToLeague("tierlist-1", "auth0|organizer", "kanto");
+
+      expect(tierListRepo.moveToLeague).toHaveBeenCalledWith(
+        "tierlist-1",
+        "auth0|organizer",
+        LEAGUE_ID,
+      );
+      expect(result).toEqual({ slug: "tierlist1", league: "kanto" });
+    });
+
+    it("refuses a move by anyone but the list's owner", async () => {
+      tierListRepo.findById.mockResolvedValue(
+        buildTierList({ createdBy: "auth0|owner", visibility: "public" }),
+      );
+
+      await expect(
+        service.moveToLeague("tierlist-1", "auth0|organizer", "kanto"),
+      ).rejects.toMatchObject({ code: "LR-TIER-004" });
+      expect(tierListRepo.moveToLeague).not.toHaveBeenCalled();
+    });
+
+    it("refuses a move into a league the owner doesn't run", async () => {
+      tierListRepo.findById.mockResolvedValue(buildTierList({ createdBy: "auth0|owner" }));
+
+      await expect(
+        service.moveToLeague("tierlist-1", "auth0|owner", "kanto"),
+      ).rejects.toMatchObject({ code: "LR-TIER-004" });
+      expect(tierListRepo.moveToLeague).not.toHaveBeenCalled();
+    });
+
+    it("lists the caller's leagues' lists, named after their league", async () => {
+      leagueRepo.findManagedBy.mockResolvedValue([KANTO] as never);
+      tierListRepo.browse = jest.fn().mockResolvedValue({
+        rows: [
+          {
+            slug: "house",
+            owner: { kind: "league", id: LEAGUE_ID, slug: null, name: null },
+          },
+        ],
+        total: 1,
+      });
+
+      const result = await service.browse({ scope: "leagues" }, "auth0|organizer");
+
+      expect(tierListRepo.browse).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scope: "leagues",
+          leagueRoles: new Map([[LEAGUE_ID, "organizer"]]),
+        }),
+      );
+      expect(result.tierLists[0]).toMatchObject({
+        authorName: "Kanto League",
+        owner: { kind: "league", id: LEAGUE_ID, slug: "kanto", name: "Kanto League" },
+      });
+      expect(leagueRepo.findManyByIds).not.toHaveBeenCalled();
+    });
+
+    it("looks up the league behind a public league list the viewer doesn't run", async () => {
+      leagueRepo.findManyByIds.mockResolvedValue([KANTO] as never);
+      tierListRepo.browse = jest.fn().mockResolvedValue({
+        rows: [
+          { slug: "house", owner: { kind: "league", id: LEAGUE_ID, slug: null, name: null } },
+          { slug: "solo", owner: { kind: "user" } },
+        ],
+        total: 2,
+      });
+
+      const result = await service.browse({}, undefined);
+
+      expect(leagueRepo.findManyByIds).toHaveBeenCalledWith([LEAGUE_ID]);
+      expect(result.tierLists[0].owner).toMatchObject({ slug: "kanto" });
+      expect(result.tierLists[1].owner).toEqual({ kind: "user" });
+    });
+
+    it("offers lists from live tournaments in listed leagues, credited to the tournament", async () => {
+      const open = new Types.ObjectId();
+      const preparing = new Types.ObjectId();
+      const inviteOnlyWithTeams = new Types.ObjectId();
+      leagueRepo.findListed.mockResolvedValue([KANTO] as never);
+      (tournamentModel.find as jest.Mock).mockReturnValue({
+        select: jest.fn().mockReturnThis(),
+        lean: jest.fn().mockReturnThis(),
+        exec: jest.fn().mockResolvedValue([
+          { _id: open, name: "Spring Cup", slug: "spring", league: LEAGUE_ID, signUpAccess: "open" },
+          { _id: preparing, name: "Fall Cup", slug: "fall", league: LEAGUE_ID, signUpAccess: "closed" },
+          {
+            _id: inviteOnlyWithTeams,
+            name: "Winter Cup",
+            slug: "winter",
+            league: LEAGUE_ID,
+            signUpAccess: "closed",
+          },
+        ]),
+      });
+      teamRepo.countApprovedByTournament.mockImplementation(async (id) =>
+        id.toString() === inviteOnlyWithTeams.toString() ? 3 : 0,
+      );
+      tierListRepo.browse = jest.fn().mockResolvedValue({
+        rows: [
+          {
+            slug: "spring-list",
+            owner: { kind: "league", id: LEAGUE_ID, slug: null, name: null },
+            tournament: { id: open.toString(), name: null, tournamentSlug: null, leagueSlug: null },
+          },
+        ],
+        total: 1,
+      });
+
+      const result = await service.browse({}, undefined);
+
+      expect(tierListRepo.browse).toHaveBeenCalledWith(
+        expect.objectContaining({
+          publicTournamentIds: [open.toString(), inviteOnlyWithTeams.toString()],
+        }),
+      );
+      expect(result.tierLists[0]).toMatchObject({
+        authorName: "Spring Cup",
+        tournament: { name: "Spring Cup", tournamentSlug: "spring", leagueSlug: "kanto" },
+      });
+    });
+
+    it("looks for no tournaments outside the public scope", async () => {
+      leagueRepo.findListed.mockResolvedValue([KANTO] as never);
+      tierListRepo.browse = jest.fn().mockResolvedValue({ rows: [], total: 0 });
+
+      await service.browse({ scope: "mine" }, "auth0|owner");
+
+      expect(leagueRepo.findListed).not.toHaveBeenCalled();
+      expect(tierListRepo.browse).toHaveBeenCalledWith(
+        expect.objectContaining({ publicTournamentIds: [] }),
+      );
+    });
+
+    it("needs a sign-in to list league lists", async () => {
+      await expect(service.browse({ scope: "leagues" }, undefined)).rejects.toMatchObject({
+        code: expect.any(String),
+      });
     });
   });
 
@@ -644,6 +1011,32 @@ describe("TierListService", () => {
       await expect(service.remove("tierlist-1", "auth0|owner")).rejects.toMatchObject({
         code: "LR-TIER-008",
       });
+    });
+
+    it("lets any of the league's organizers delete its list", async () => {
+      const id = new Types.ObjectId().toString();
+      tierListRepo.findById.mockResolvedValue(
+        buildTierList({
+          id,
+          createdBy: "auth0|league-owner",
+          owner: { kind: "league", leagueId: LEAGUE_ID },
+        }),
+      );
+
+      await service.remove(id, "auth0|organizer");
+
+      expect(tierListRepo.deleteById).toHaveBeenCalledWith(id);
+    });
+
+    it("refuses a delete by someone who can only view the list", async () => {
+      tierListRepo.findById.mockResolvedValue(
+        buildTierList({ createdBy: "auth0|owner", visibility: "public" }),
+      );
+
+      await expect(service.remove("tierlist-1", "auth0|stranger")).rejects.toMatchObject({
+        code: "LR-TIER-004",
+      });
+      expect(tierListRepo.deleteById).not.toHaveBeenCalled();
     });
   });
 });

@@ -21,18 +21,15 @@ import {
 import { Throttle } from "@nestjs/throttler";
 import { ImportPreviewDto, SaveImportAliasesDto } from "./import/import.dto";
 import { TierListImportService } from "./import/tier-list-import.service";
-import { TierListSharingService } from "./tier-list-sharing.service";
 import {
-  AcceptTierListInviteDto,
   BrowseTierListsDto,
   CompareTierListDto,
   CreateTierListDto,
-  CreateTierListInviteDto,
   ForkTierListDto,
+  MoveTierListDto,
   RevertTierListDto,
   RevisionPageDto,
   SetFeaturedDto,
-  SetTierListRoleDto,
   UpdateTierListDto,
   UpdateTierListSettingsDto,
 } from "./tier-list.dto";
@@ -43,7 +40,6 @@ import { TierListService } from "./tier-list.service";
 export class TierListController {
   constructor(
     private readonly tierListService: TierListService,
-    private readonly sharing: TierListSharingService,
     private readonly importer: TierListImportService,
   ) {}
 
@@ -88,24 +84,6 @@ export class TierListController {
     return this.importer.clearAliases(sub);
   }
 
-  @Get("invites/:token")
-  @OptionalAuth()
-  async previewInvite(
-    @Param("token") token: string,
-    @User() sub: string | undefined,
-  ) {
-    return this.sharing.previewInvite(token, sub);
-  }
-
-  @Post("invites/:token/accept")
-  async acceptInvite(
-    @Param("token") token: string,
-    @User() sub: string,
-    @Body() body: AcceptTierListInviteDto,
-  ) {
-    return this.sharing.acceptInvite(token, sub, body.name);
-  }
-
   @Get(":tierListSlug")
   @OptionalAuth()
   async getTierList(
@@ -143,6 +121,15 @@ export class TierListController {
     @Body() body: ForkTierListDto,
   ) {
     return this.tierListService.fork(tierListSlug, body, sub);
+  }
+
+  @Post(":tierListSlug/move")
+  async moveTierList(
+    @Param("tierListSlug") tierListSlug: string,
+    @User() sub: string,
+    @Body() body: MoveTierListDto,
+  ) {
+    return this.tierListService.moveToLeague(tierListSlug, sub, body.league);
   }
 
   @Get(":tierListSlug/settings")
@@ -200,7 +187,7 @@ export class TierListController {
     @User() sub: string,
     @Body() body: RevertTierListDto,
   ) {
-    return this.tierListService.revert(tierListSlug, sub, version, body.version);
+    return this.tierListService.revert(tierListSlug, sub, version, body);
   }
 
   @Get(":tierListSlug/compare")
@@ -231,57 +218,4 @@ export class TierListController {
     return this.tierListService.export(tierListSlug, sub);
   }
 
-  @Get(":tierListSlug/members")
-  async getMembers(
-    @Param("tierListSlug") tierListSlug: string,
-    @User() sub: string,
-  ) {
-    return this.sharing.members(tierListSlug, sub);
-  }
-
-  @Post(":tierListSlug/invites")
-  async createInvite(
-    @Param("tierListSlug") tierListSlug: string,
-    @User() sub: string,
-    @Body() body: CreateTierListInviteDto,
-  ) {
-    return this.sharing.createInvite(tierListSlug, sub, body);
-  }
-
-  @Delete(":tierListSlug/invites/:inviteId")
-  async revokeInvite(
-    @Param("tierListSlug") tierListSlug: string,
-    @Param("inviteId") inviteId: string,
-    @User() sub: string,
-  ) {
-    return this.sharing.revokeInvite(tierListSlug, sub, inviteId);
-  }
-
-  @Patch(":tierListSlug/members/:memberId")
-  async setRole(
-    @Param("tierListSlug") tierListSlug: string,
-    @Param("memberId") memberId: string,
-    @User() sub: string,
-    @Body() body: SetTierListRoleDto,
-  ) {
-    return this.sharing.setRole(tierListSlug, sub, memberId, body.role);
-  }
-
-  @Delete(":tierListSlug/members/:memberId")
-  async removeMember(
-    @Param("tierListSlug") tierListSlug: string,
-    @Param("memberId") memberId: string,
-    @User() sub: string,
-  ) {
-    return this.sharing.removeMember(tierListSlug, sub, memberId);
-  }
-
-  @Post(":tierListSlug/members/:memberId/transfer")
-  async transfer(
-    @Param("tierListSlug") tierListSlug: string,
-    @Param("memberId") memberId: string,
-    @User() sub: string,
-  ) {
-    return this.sharing.transfer(tierListSlug, sub, memberId);
-  }
 }

@@ -55,6 +55,7 @@ export class TournamentTierListController {
       version: body.version,
       resolutions: cleanResolutions(body.resolutions),
       reason: body.reason,
+      unlocked: body.unlocked,
     });
   }
 

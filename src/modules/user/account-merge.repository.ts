@@ -1,3 +1,4 @@
+import { ownedByUser } from "@modules/tier-list/tier-list.schema";
 import { Injectable } from "@nestjs/common";
 import { InjectConnection } from "@nestjs/mongoose";
 import { Connection, Types } from "mongoose";
@@ -52,10 +53,7 @@ export class AccountMergeRepository {
         count("archives", { owner: { $eq: accountId } }),
         count("leaguetierlists", {
           tournament: { $in: [null] },
-          $or: [
-            { createdBy: { $eq: accountId } },
-            { "members.sub": { $eq: accountId } },
-          ],
+          ...ownedByUser(accountId),
         }),
         count(PLANNER_PLANS, { owner: { $eq: accountId } }),
       ]);

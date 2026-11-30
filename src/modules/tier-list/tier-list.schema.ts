@@ -80,9 +80,6 @@ export const TierListBannedSchema =
 export const TIER_LIST_VISIBILITIES = ["private", "unlisted", "public"] as const;
 export type TierListVisibility = (typeof TIER_LIST_VISIBILITIES)[number];
 
-export const TIER_LIST_ROLES = ["editor", "viewer"] as const;
-export type TierListRole = (typeof TIER_LIST_ROLES)[number];
-
 @Schema({ _id: false })
 export class TierListSettingsEntity {
   @Prop({ required: true, default: false })
@@ -98,19 +95,26 @@ export const TierListSettingsSchema = SchemaFactory.createForClass(
   TierListSettingsEntity,
 );
 
+export const TIER_LIST_OWNER_KINDS = ["user", "league"] as const;
+export type TierListOwnerKind = (typeof TIER_LIST_OWNER_KINDS)[number];
+
 @Schema({ _id: false })
-export class TierListMemberEntity {
-  @Prop({ required: true })
-  sub!: string;
+export class TierListOwnerEntity {
+  @Prop({ type: String, enum: TIER_LIST_OWNER_KINDS, required: true })
+  kind!: TierListOwnerKind;
 
   @Prop()
-  name?: string;
+  sub?: string;
 
-  @Prop({ type: String, enum: TIER_LIST_ROLES, required: true })
-  role!: TierListRole;
+  @Prop({ type: SchemaTypes.ObjectId, ref: "LeagueEntity" })
+  league?: Types.ObjectId;
 }
-export const TierListMemberSchema =
-  SchemaFactory.createForClass(TierListMemberEntity);
+export const TierListOwnerSchema =
+  SchemaFactory.createForClass(TierListOwnerEntity);
+
+export function ownedByUser(sub: string) {
+  return { "owner.kind": { $eq: "user" as const }, "owner.sub": { $eq: sub } };
+}
 
 export type TierListDocument = HydratedDocument<TierListEntity>;
 
@@ -130,6 +134,9 @@ export class TierListEntity {
 
   @Prop({ required: true })
   createdBy!: string;
+
+  @Prop({ type: TierListOwnerSchema, required: true })
+  owner!: TierListOwnerEntity;
 
   @Prop()
   authorName?: string;
@@ -179,12 +186,6 @@ export class TierListEntity {
   @Prop({ required: true })
   ruleset!: string;
 
-  @Prop({ type: [String], default: [] })
-  collaborators!: string[];
-
-  @Prop({ type: [TierListMemberSchema], default: [] })
-  members!: TierListMemberEntity[];
-
   @Prop({
     type: TierListSettingsSchema,
     required: true,
@@ -200,8 +201,8 @@ export const TierListSchema = SchemaFactory.createForClass(TierListEntity);
 
 TierListSchema.index({ "settings.isPublic": 1, format: 1, ruleset: 1 });
 TierListSchema.index({ createdBy: 1 });
-TierListSchema.index({ collaborators: 1 });
-TierListSchema.index({ "members.sub": 1 });
+TierListSchema.index({ "owner.kind": 1, "owner.sub": 1 });
+TierListSchema.index({ "owner.league": 1 });
 TierListSchema.index({ tournament: 1 });
 TierListSchema.index({ featured: 1, "settings.isPublic": 1 });
 TierListSchema.index({ tags: 1 });

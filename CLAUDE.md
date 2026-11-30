@@ -230,10 +230,15 @@ or Mimikyu-Busted. Do not add them to `IRRELEVANT_BATTLE_ONLY_SPECIES`.
 
 ## Tier lists and the tournament log
 
-A tier list is either a **preset** (no `tournament` field; owner `createdBy`, `members` with
-editor/viewer roles, `visibility` private/unlisted/public) or a **tournament's copy**
-(`tournament` set). A copy is edited by that tournament's organizers only and is never shared;
-`TierListAccessService` resolves access for both, and a private list is a 404 to strangers.
+Every tier list has a required `owner`: `{ kind: "user", sub }` or `{ kind: "league", league }`
+(`createdBy` is only the record of who made it). A **preset** (no `tournament` field) is managed
+by its owner, or by the owning league's owner and organizers, and is otherwise view or 404 by
+`visibility` (private/unlisted/public); there are no members, roles or invites. A **tournament's
+copy** (`tournament` set) is owned by the tournament's league and edited through the tournament,
+frozen once it completes. `TierListAccessService` resolves access for both. `ownerFor()` refuses
+a league the caller doesn't run on create, fork and save-as-preset; `move` hands a personal list
+to a league, one way. Edits, Replace and Pull on a tournament's list check
+`draftRulesLocked()` (`LR-TIER-011` without `unlocked: true`).
 Tournaments always get their own copy (`copiedFrom`/`copiedFromVersion` record the upstream
 preset), never a live reference: attach or swap through `tier-list/attach`, never by writing
 `tierList` on the tournament. Every content save goes through `TierListHistoryService.saveState`,

@@ -1,22 +1,34 @@
 import { getRuleset } from "@core/data/rulesets/rulesets";
+import { LeagueRole } from "@modules/league/league-access";
 import { PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
 import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { toID } from "@pkmn/data";
 import { Model, PipelineStage, Types } from "mongoose";
-import { TierList, TierListAccess, TierListMember } from "./tier-list.domain";
+import { TierList, TierListAccess, TierListOwner } from "./tier-list.domain";
 import { TierListMapper } from "./tier-list.mapper";
 import {
+  ownedByUser,
   TierListDocument,
   TierListEntity,
-  TierListRole,
   TierListVisibility,
 } from "./tier-list.schema";
 import { TierListState } from "./tier-list.state";
 
-export type TierListScope = "mine" | "shared" | "public" | "featured";
+export type TierListScope = "mine" | "leagues" | "public" | "featured";
 export type TierListSort = "updated" | "forks" | "uses" | "name";
+
+export type TierListSummaryOwner =
+  | { kind: "user" }
+  | { kind: "league"; id: string; slug: string | null; name: string | null };
+
+export type TierListSummaryTournament = {
+  id: string;
+  name: string | null;
+  tournamentSlug: string | null;
+  leagueSlug: string | null;
+};
 
 export type TierListSummary = {
   id: string;
@@ -24,6 +36,8 @@ export type TierListSummary = {
   name: string;
   description?: string;
   authorName?: string;
+  owner: TierListSummaryOwner;
+  tournament: TierListSummaryTournament | null;
   format: string;
   ruleset: string;
   tags: string[];
@@ -35,13 +49,14 @@ export type TierListSummary = {
   useCount: number;
   copiedFrom?: { slug: string; name: string } | null;
   access: TierListAccess;
-  role: "owner" | TierListRole | null;
   topPokemon: { id: string; name: string }[];
   updatedAt?: Date;
 };
 
 export type BrowseFilter = {
   sub?: string;
+  leagueRoles: Map<string, LeagueRole>;
+  publicTournamentIds?: string[];
   scope: TierListScope;
   query?: string;
   format?: string;
@@ -58,6 +73,7 @@ export type NewTierList = {
   description?: string;
   authorName?: string;
   createdBy: string;
+  owner: TierListOwner;
   format: string;
   ruleset: string;
   visibility?: TierListVisibility;
@@ -69,6 +85,8 @@ export type NewTierList = {
 };
 
 const PRESET = { tournament: { $exists: false } };
+
+const FIRST_VERSION = 1;
 
 const TOP_POKEMON = 8;
 
@@ -251,20 +269,41 @@ export class TierListRepository {
   async browse(
     filter: BrowseFilter,
   ): Promise<{ rows: TierListSummary[]; total: number }> {
-    const conditions: Record<string, unknown>[] = [PRESET];
+    const conditions: Record<string, unknown>[] = [];
 
     if (filter.scope === "mine") {
       if (!filter.sub) return { rows: [], total: 0 };
-      conditions.push({ createdBy: filter.sub });
-    } else if (filter.scope === "shared") {
-      if (!filter.sub) return { rows: [], total: 0 };
-      conditions.push({
-        createdBy: { $ne: filter.sub },
-        $or: [{ "members.sub": filter.sub }, { collaborators: filter.sub }],
+      conditions.push(PRESET, ownedByUser(filter.sub));
+    } else if (filter.scope === "leagues") {
+      const leagueIds = [...filter.leagueRoles.keys()];
+      if (!filter.sub || !leagueIds.length) return { rows: [], total: 0 };
+      conditions.push(PRESET, {
+        "owner.kind": { $eq: "league" as const },
+        "owner.league": { $in: leagueIds.map((id) => new Types.ObjectId(id)) },
       });
+    } else if (filter.scope === "featured") {
+      conditions.push(PRESET, { "settings.isPublic": true }, { featured: true });
     } else {
-      conditions.push({ "settings.isPublic": true });
-      if (filter.scope === "featured") conditions.push({ featured: true });
+      const tournamentIds = (filter.publicTournamentIds ?? []).map(
+        (id) => new Types.ObjectId(id),
+      );
+      conditions.push({
+        $or: [
+          { ...PRESET, "settings.isPublic": true },
+          ...(tournamentIds.length
+            ? [
+                {
+                  tournament: { $in: tournamentIds },
+                  retiredAt: { $exists: false },
+                  $or: [
+                    { copiedFrom: { $exists: false } },
+                    { version: { $gt: FIRST_VERSION } },
+                  ],
+                },
+              ]
+            : []),
+        ],
+      });
     }
 
     if (filter.format) conditions.push({ format: { $eq: filter.format } });
@@ -309,10 +348,17 @@ export class TierListRepository {
       pokemonCount: _pokemonCount,
       topPokemon: _topPokemon,
     }));
-    const sources = await this.sourcesFor(docs.map(({ doc }) => doc));
+    const sources = await this.sourcesFor(
+      docs.map(({ doc }) => doc),
+      filter.sub,
+      filter.leagueRoles,
+    );
     return {
       rows: docs.map(({ doc, pokemonCount, topPokemon }) =>
-        this.toSummary(doc, filter.sub, sources, { pokemonCount, topPokemon }),
+        this.toSummary(doc, filter.sub, filter.leagueRoles, sources, {
+          pokemonCount,
+          topPokemon,
+        }),
       ),
       total,
     };
@@ -320,6 +366,8 @@ export class TierListRepository {
 
   private async sourcesFor(
     docs: TierListDocument[],
+    sub: string | undefined,
+    leagueRoles: Map<string, LeagueRole>,
   ): Promise<Map<string, { slug: string; name: string; visible: boolean }>> {
     const ids = [
       ...new Set(
@@ -331,31 +379,47 @@ export class TierListRepository {
     if (!ids.length) return new Map();
     const found = await this.tierListModel
       .find({ _id: { $in: ids } })
-      .select("slug name settings tournament")
+      .select("slug name settings tournament owner")
       .lean()
       .exec();
     return new Map(
-      found.map((doc) => [
-        doc._id.toString(),
-        {
-          slug: doc.slug,
-          name: doc.name,
-          visible:
-            !doc.tournament &&
-            TierListMapper.visibilityOf(doc as TierListDocument) !== "private",
-        },
-      ]),
+      found.map((doc) => {
+        const owner = TierListMapper.ownerOf(doc as TierListDocument);
+        const ownerSees =
+          owner.kind === "league"
+            ? leagueRoles.has(owner.leagueId)
+            : owner.sub === sub;
+        return [
+          doc._id.toString(),
+          {
+            slug: doc.slug,
+            name: doc.name,
+            visible:
+              !doc.tournament &&
+              (ownerSees ||
+                TierListMapper.visibilityOf(doc as TierListDocument) !== "private"),
+          },
+        ];
+      }),
     );
   }
 
   toSummary(
     doc: TierListDocument,
     sub: string | undefined,
+    leagueRoles: Map<string, LeagueRole> = new Map(),
     sources: Map<string, { slug: string; name: string; visible: boolean }> = new Map(),
     counted?: PokemonSummary,
   ): TierListSummary {
     const tierList = TierListMapper.fromDatabase(doc);
-    const access = tierList.presetAccess(sub);
+    const leagueId =
+      tierList.owner.kind === "league" ? tierList.owner.leagueId : null;
+    const access = tierList.tournamentId
+      ? "view"
+      : tierList.ownerAccess(
+          sub,
+          leagueId ? (leagueRoles.get(leagueId) ?? null) : null,
+        );
     const source = doc.copiedFrom
       ? sources.get(doc.copiedFrom.toString())
       : undefined;
@@ -368,6 +432,17 @@ export class TierListRepository {
       name: tierList.name,
       description: tierList.description,
       authorName: tierList.authorName,
+      owner: leagueId
+        ? { kind: "league", id: leagueId, slug: null, name: null }
+        : { kind: "user" },
+      tournament: tierList.tournamentId
+        ? {
+            id: tierList.tournamentId,
+            name: null,
+            tournamentSlug: null,
+            leagueSlug: null,
+          }
+        : null,
       format: tierList.format.name,
       ruleset: tierList.ruleset.name,
       tags: tierList.tags,
@@ -383,8 +458,6 @@ export class TierListRepository {
           ? { slug: source.slug, name: source.name }
           : null,
       access,
-      role:
-        sub && tierList.createdBy === sub ? "owner" : tierList.memberRole(sub),
       topPokemon,
       updatedAt: tierList.updatedAt,
     };
@@ -399,6 +472,7 @@ export class TierListRepository {
         description: input.description,
         authorName: input.authorName,
         createdBy: input.createdBy,
+        owner: TierListMapper.toOwnerEntity(input.owner),
         format: input.format,
         ruleset: input.ruleset,
         copiedFrom: input.copiedFrom,
@@ -427,8 +501,6 @@ export class TierListRepository {
             )
           : new Map(),
         banned: state?.banned ?? { moves: [], abilities: [] },
-        collaborators: [],
-        members: [],
         settings: { isPublic: visibility === "public", visibility },
         version: 1,
       },
@@ -507,92 +579,19 @@ export class TierListRepository {
       .exec();
   }
 
-  async addMember(tierListId: string, member: TierListMember): Promise<boolean> {
-    const result = await this.tierListModel
-      .updateOne(
-        {
-          _id: tierListId,
-          createdBy: { $ne: member.sub },
-          "members.sub": { $ne: member.sub },
-        },
-        {
-          $push: { members: member },
-          $pull: { collaborators: member.sub },
-        },
-      )
-      .exec();
-    return result.modifiedCount > 0;
-  }
-
-  async setMemberRole(
-    tierListId: string,
-    sub: string,
-    role: TierListRole,
-  ): Promise<void> {
-    const doc = await this.findDocument(tierListId);
-    const members = TierListMapper.membersOf(doc).map((member) =>
-      member.sub === sub ? { ...member, role } : member,
-    );
-    await this.tierListModel
-      .updateOne(
-        { _id: doc._id },
-        { $set: { members, collaborators: [] } },
-      )
-      .exec();
-  }
-
-  async renameMemberEverywhere(
-    sub: string,
-    previous: string,
-    next: string,
-  ): Promise<number> {
-    const result = await this.tierListModel
-      .updateMany(
-        {
-          members: { $elemMatch: { sub: { $eq: sub }, name: { $eq: previous } } },
-        },
-        { $set: { "members.$[member].name": next } },
-        {
-          arrayFilters: [
-            { "member.sub": { $eq: sub }, "member.name": { $eq: previous } },
-          ],
-          timestamps: false,
-        },
-      )
-      .exec();
-    return result.modifiedCount;
-  }
-
-  async removeMember(tierListId: string, sub: string): Promise<void> {
-    await this.tierListModel
-      .updateOne(
-        { _id: tierListId },
-        { $pull: { members: { sub }, collaborators: sub } },
-      )
-      .exec();
-  }
-
-  async transferOwnership(
+  async moveToLeague(
     tierListId: string,
     from: string,
-    to: TierListMember,
-    fromName?: string,
+    leagueId: string,
   ): Promise<boolean> {
-    const doc = await this.findDocument(tierListId);
-    if (doc.createdBy !== from) return false;
-    const members = TierListMapper.membersOf(doc)
-      .filter((member) => member.sub !== to.sub)
-      .concat({ sub: from, name: fromName, role: "editor" });
     const result = await this.tierListModel
       .updateOne(
-        { _id: doc._id, createdBy: from },
+        { _id: tierListId, ...PRESET, ...ownedByUser(from) },
         {
           $set: {
-            createdBy: to.sub,
-            members,
-            collaborators: [],
-            ...(to.name && { authorName: to.name }),
+            owner: { kind: "league", league: new Types.ObjectId(leagueId) },
           },
+          $unset: { authorName: "" },
         },
       )
       .exec();

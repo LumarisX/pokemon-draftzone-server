@@ -1,12 +1,10 @@
 import { TierListImportService } from "./import/tier-list-import.service";
-import { TierListSharingService } from "./tier-list-sharing.service";
 import { TierListController } from "./tier-list.controller";
 import { UpdateTierListDto, UpdateTierListSettingsDto } from "./tier-list.dto";
 import { TierListService } from "./tier-list.service";
 
 describe("TierListController", () => {
   let service: jest.Mocked<TierListService>;
-  let sharing: jest.Mocked<TierListSharingService>;
   let controller: TierListController;
 
   beforeEach(() => {
@@ -17,14 +15,7 @@ describe("TierListController", () => {
       updateSettings: jest.fn(),
       revert: jest.fn(),
     } as unknown as jest.Mocked<TierListService>;
-    sharing = {
-      acceptInvite: jest.fn(),
-    } as unknown as jest.Mocked<TierListSharingService>;
-    controller = new TierListController(
-      service,
-      sharing,
-      {} as TierListImportService,
-    );
+    controller = new TierListController(service, {} as TierListImportService);
   });
 
   describe("getTierList", () => {
@@ -108,19 +99,17 @@ describe("TierListController", () => {
     it("passes the version to restore and the version the editor started from", async () => {
       service.revert.mockResolvedValue({} as any);
 
-      await controller.revert("tierlist-1", 2, "auth0|owner", { version: 5 });
+      await controller.revert("tierlist-1", 2, "auth0|owner", {
+        version: 5,
+        unlocked: true,
+        reason: "Undo the swap",
+      });
 
-      expect(service.revert).toHaveBeenCalledWith("tierlist-1", "auth0|owner", 2, 5);
-    });
-  });
-
-  describe("acceptInvite", () => {
-    it("passes the name the invitee chose", async () => {
-      sharing.acceptInvite.mockResolvedValue({ slug: "list" });
-
-      await controller.acceptInvite("token", "auth0|friend", { name: "Misty" });
-
-      expect(sharing.acceptInvite).toHaveBeenCalledWith("token", "auth0|friend", "Misty");
+      expect(service.revert).toHaveBeenCalledWith("tierlist-1", "auth0|owner", 2, {
+        version: 5,
+        unlocked: true,
+        reason: "Undo the swap",
+      });
     });
   });
 });

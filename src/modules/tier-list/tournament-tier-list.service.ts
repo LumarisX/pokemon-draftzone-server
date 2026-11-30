@@ -16,6 +16,7 @@ import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model } from "mongoose";
 import { Types } from "mongoose";
+import { DraftRulesLockService, UnlockInput } from "./draft-rules-lock.service";
 import { TierListAccessService } from "./tier-list-access.service";
 import { TierListHistoryService } from "./tier-list-history.service";
 import { TierList, upstreamOf } from "./tier-list.domain";
@@ -69,6 +70,7 @@ export class TournamentTierListService {
     private readonly transactions: TransactionRunner,
     @InjectModel(DraftEntity.name)
     private readonly draftModel: Model<DraftDocument>,
+    private readonly lock: DraftRulesLockService,
   ) {}
 
   private async organizerContext(
@@ -230,10 +232,9 @@ export class TournamentTierListService {
     leagueSlug: string,
     tournamentSlug: string,
     sub: string,
-    input: {
+    input: UnlockInput & {
       tierListSlug?: string;
       blank?: { name: string; format: string; ruleset: string };
-      reason?: string;
     },
   ) {
     const { tournament, current } = await this.organizerContext(
@@ -245,6 +246,7 @@ export class TournamentTierListService {
       throw new PDZError(ErrorCodes.VALIDATION.INVALID_PARAMS, {
         reason: "Pick a tier list, or start a blank one.",
       });
+    const unlockedLock = await this.lock.check(tournament, input);
 
     const source = input.tierListSlug
       ? (await this.access.resolve(input.tierListSlug, sub, "view")).tierList
@@ -268,6 +270,7 @@ export class TournamentTierListService {
         name: source?.name ?? input.blank!.name,
         description: source?.description,
         createdBy: sub,
+        owner: { kind: "league", leagueId: tournament.leagueId },
         format: source?.format.name ?? input.blank!.format,
         ruleset: source?.ruleset.name ?? input.blank!.ruleset,
         tournament: new Types.ObjectId(tournament.id),
@@ -292,6 +295,8 @@ export class TournamentTierListService {
         await this.tierListRepo.retire(current.id);
       if (source && !source.isTournamentCopy)
         await this.tierListRepo.incrementUseCount(source.id);
+      if (unlockedLock)
+        await this.lock.recordUnlock(tournament, sub, input.reason);
 
       await this.logWriter.record(tournament, sub, {
         type: current ? "tier-list.swapped" : "tier-list.attached",
@@ -334,7 +339,8 @@ export class TournamentTierListService {
     const { current } = await this.organizerContext(leagueSlug, tournamentSlug, sub);
     if (!current?.copiedFrom) return { source: null };
     const source = await this.tierListRepo.findById(current.copiedFrom).catch(() => null);
-    if (!source || source.presetAccess(sub) === "none") return { source: null };
+    if (!source || !(await this.access.canView(source, sub)))
+      return { source: null };
 
     const base =
       current.copiedFromVersion !== undefined
@@ -362,10 +368,9 @@ export class TournamentTierListService {
     leagueSlug: string,
     tournamentSlug: string,
     sub: string,
-    input: {
+    input: UnlockInput & {
       version: number;
       resolutions?: Record<string, "source" | "current">;
-      reason?: string;
     },
   ) {
     const { tournament, current } = await this.organizerContext(
@@ -378,7 +383,7 @@ export class TournamentTierListService {
         reason: "This tier list has no source to pull from.",
       });
     const source = await this.tierListRepo.findById(current.copiedFrom);
-    if (source.presetAccess(sub) === "none")
+    if (!(await this.access.canView(source, sub)))
       throw new PDZError(ErrorCodes.TIER_LIST.NOT_FOUND);
 
     const base =
@@ -402,6 +407,7 @@ export class TournamentTierListService {
       expectedVersion: input.version,
       kind: "pull",
       reason: input.reason,
+      unlocked: input.unlocked,
       logType: "tier-list.pulled",
       summaryPrefix: `Pulled changes from ${source.name}`,
     });
@@ -418,7 +424,7 @@ export class TournamentTierListService {
     leagueSlug: string,
     tournamentSlug: string,
     sub: string,
-    input: { name: string },
+    input: { name: string; league?: string },
   ) {
     const { tournament, current } = await this.organizerContext(
       leagueSlug,
@@ -427,12 +433,14 @@ export class TournamentTierListService {
     );
     if (!current)
       throw new PDZError(ErrorCodes.TOURNAMENT.TIER_LIST_REQUIRED);
+    const { owner, league } = await this.access.ownerFor(sub, input.league);
 
     const preset = await this.transactions.run(async () => {
       const created = await this.tierListRepo.create({
         name: input.name.trim(),
         description: current.description,
         createdBy: sub,
+        owner,
         format: current.format.name,
         ruleset: current.ruleset.name,
         ...(current.copiedFrom && {
@@ -444,12 +452,13 @@ export class TournamentTierListService {
       await this.history.recordCreated({
         tierList: created,
         actor: sub,
+        actorName: this.access.actorName({ tierList: created, league }, sub),
         kind: "fork",
         summary: `Saved from ${tournament.name}`,
       });
       return created;
     });
 
-    return { slug: preset.slug, name: preset.name };
+    return { slug: preset.slug, name: preset.name, league: league?.slug ?? null };
   }
 }

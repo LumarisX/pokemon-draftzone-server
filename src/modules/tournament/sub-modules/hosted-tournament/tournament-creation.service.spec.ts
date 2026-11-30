@@ -71,6 +71,7 @@ function sourceTierList(
     slug: "season1list",
     name: "Season 1 list",
     createdBy: "auth0|owner",
+    owner: { kind: "user", sub: overrides.createdBy ?? "auth0|owner" },
     pokemon: new Map(),
     tiers: [new Tier({ id: tierId.toString(), name: "S", cost: 20 })],
     banned: { moves: [], abilities: [] },

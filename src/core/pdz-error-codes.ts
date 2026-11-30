@@ -280,22 +280,11 @@ export const ErrorCodes = {
       message:
         "Someone else saved this tier list after you opened it. Review their changes before saving.",
     },
-    INVITE_INVALID: {
-      code: "LR-TIER-006",
-      status: 404,
-      message: "This invite is invalid, has expired, or has been used up.",
-    },
-    INVITE_LIMIT: {
-      code: "LR-TIER-007",
-      status: 400,
-      message:
-        "This tier list has too many open invites. Revoke one before creating another.",
-    },
     TOURNAMENT_COPY: {
       code: "LR-TIER-008",
       status: 400,
       message:
-        "A tournament's tier list is managed from the tournament. Save it as a preset to share it.",
+        "A tournament's tier list is managed from the tournament. Save it to your library to reuse it.",
     },
     MERGE_CONFLICT: {
       code: "LR-TIER-009",
@@ -306,6 +295,12 @@ export const ErrorCodes = {
       code: "LR-TIER-010",
       status: 400,
       message: "Could not read that sheet",
+    },
+    LOCKED: {
+      code: "LR-TIER-011",
+      status: 409,
+      message:
+        "The draft has started, so this tier list is locked. Unlock Draft Rules to change it.",
     },
   },
 

@@ -22,13 +22,14 @@ import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { ID, toID } from "@pkmn/data";
 import { Model, Types } from "mongoose";
+import { DraftRulesLockService, UnlockInput } from "./draft-rules-lock.service";
 import { RevisionKind } from "./tier-list-revision.schema";
 import {
+  OwningLeague,
   ResolvedTierList,
   TierListAccessService,
 } from "./tier-list-access.service";
 import { TierListHistoryService } from "./tier-list-history.service";
-import { TierListInviteRepository } from "./tier-list-invite.repository";
 import { TierListRevisionRepository } from "./tier-list-revision.repository";
 import {
   BrowseTierListsDto,
@@ -47,7 +48,11 @@ import {
   UNTIERED_TIER_NAME,
 } from "./tier-list.domain";
 import { TierListMapper } from "./tier-list.mapper";
-import { normalizeTag, TierListRepository } from "./tier-list.repository";
+import {
+  normalizeTag,
+  TierListRepository,
+  TierListSummary,
+} from "./tier-list.repository";
 import {
   applyState,
   diffStates,
@@ -97,6 +102,7 @@ export function stateFromClient(
     slug: "",
     name: "",
     createdBy: "",
+    owner: { kind: "user", sub: "" },
     pokemon: new Map(),
     tiers: [],
     banned: { moves: bannedMoves, abilities: [] },
@@ -107,12 +113,37 @@ export function stateFromClient(
   return toState(draft);
 }
 
+type PublicTournament = {
+  name: string;
+  tournamentSlug: string;
+  leagueSlug: string | null;
+};
+
+function withTournament(
+  row: TierListSummary,
+  tournaments: Map<string, PublicTournament>,
+): TierListSummary {
+  if (!row.tournament) return row;
+  const tournament = tournaments.get(row.tournament.id);
+  return {
+    ...row,
+    authorName: tournament?.name ?? row.authorName,
+    tournament: {
+      id: row.tournament.id,
+      name: tournament?.name ?? null,
+      tournamentSlug: tournament?.tournamentSlug ?? null,
+      leagueSlug: tournament?.leagueSlug ?? null,
+    },
+  };
+}
+
 export function cloneTierList(tierList: TierList): TierList {
   const clone = new TierList({
     id: tierList.id,
     slug: tierList.slug,
     name: tierList.name,
     createdBy: tierList.createdBy,
+    owner: tierList.owner,
     pokemon: new Map(),
     tiers: [],
     banned: { moves: [], abilities: [] },
@@ -130,12 +161,12 @@ export class TierListService {
     private readonly access: TierListAccessService,
     private readonly history: TierListHistoryService,
     private readonly revisionRepo: TierListRevisionRepository,
-    private readonly inviteRepo: TierListInviteRepository,
     private readonly teamRepo: TeamRepository,
     private readonly logWriter: TournamentLogWriter,
     private readonly transactions: TransactionRunner,
     @InjectModel(HostedTournamentEntity.name)
     private readonly tournamentModel: Model<HostedTournamentDocument>,
+    private readonly lock: DraftRulesLockService,
   ) {}
 
   async getTierList(
@@ -162,16 +193,22 @@ export class TierListService {
   }
 
   private async meta(resolved: ResolvedTierList, sub: string | undefined) {
-    const { tierList, tournament, access } = resolved;
+    const { tierList, tournament, access, league } = resolved;
     const source = tierList.copiedFrom
       ? await this.tierListRepo.findById(tierList.copiedFrom).catch(() => null)
       : null;
-    const sourceVisible =
-      !!source && !source.isTournamentCopy && source.presetAccess(sub) !== "none";
+    const sourceResolved =
+      source && !source.isTournamentCopy
+        ? await this.access.accessTo(source, sub)
+        : null;
+    const sourceVisible = !!sourceResolved && sourceResolved.access !== "none";
 
     return {
       slug: tierList.slug,
-      authorName: tierList.authorName ?? null,
+      authorName: this.access.authorOf(resolved),
+      owner: league
+        ? { kind: "league" as const, slug: league.slug, name: league.name }
+        : { kind: "user" as const },
       visibility: tierList.visibility,
       tags: tierList.tags,
       featured: tierList.featured,
@@ -180,18 +217,19 @@ export class TierListService {
       useCount: tierList.useCount,
       updatedAt: tierList.updatedAt ?? null,
       access,
-      role:
-        sub && tierList.createdBy === sub
-          ? ("owner" as const)
-          : tierList.memberRole(sub),
       retired: !!tierList.retiredAt,
+      locked:
+        !!tournament &&
+        tournament.tierListId === tierList.id &&
+        !tournament.completed &&
+        (await this.lock.isLocked(tournament)),
       copiedFrom: !tierList.copiedFrom
         ? null
-        : sourceVisible && source
+        : sourceVisible && source && sourceResolved
           ? {
               slug: source.slug,
               name: source.name,
-              authorName: source.authorName ?? null,
+              authorName: this.access.authorOf(sourceResolved),
               behind:
                 tierList.copiedFromVersion !== undefined &&
                 source.version > tierList.copiedFromVersion,
@@ -236,11 +274,20 @@ export class TierListService {
     if (dto.format !== undefined) getFormat(dto.format);
     if (dto.ruleset !== undefined) getRuleset(dto.ruleset);
 
-    const authorName = dto.authorName?.trim() || tierList.authorName;
+    const authorName =
+      resolved.league?.name || dto.authorName?.trim() || tierList.authorName;
     if (dto.visibility && dto.visibility !== "private" && !authorName)
       throw new PDZError(ErrorCodes.TIER_LIST.INVALID_DATA, {
         reason: "Add the name to show as the author before sharing this list.",
       });
+
+    const rulesChanged =
+      (dto.format !== undefined && dto.format !== tierList.format.name) ||
+      (dto.ruleset !== undefined && dto.ruleset !== tierList.ruleset.name);
+    const tournament =
+      resolved.tournament?.tierListId === tierList.id ? resolved.tournament : null;
+    const unlockedLock =
+      rulesChanged && tournament ? await this.lock.check(tournament, dto) : false;
 
     const updated = await this.transactions.run(async () => {
       const result = await this.tierListRepo.updateSettings(tierList.id, {
@@ -255,16 +302,16 @@ export class TierListService {
         ...(dto.ruleset !== undefined && { ruleset: dto.ruleset }),
       });
 
-      const rulesChanged =
-        (dto.format !== undefined && dto.format !== tierList.format.name) ||
-        (dto.ruleset !== undefined && dto.ruleset !== tierList.ruleset.name);
-      if (rulesChanged && resolved.tournament && (await this.isLive(resolved.tournament)))
-        await this.logWriter.record(resolved.tournament, sub, {
+      if (tournament && unlockedLock)
+        await this.lock.recordUnlock(tournament, sub, dto.reason);
+      if (rulesChanged && tournament && (await this.isLive(tournament)))
+        await this.logWriter.record(tournament, sub, {
           type: "tier-list.edited",
           summary: `Changed the tier list's format or ruleset to ${result.format.name} · ${result.ruleset.name}`,
           target: { kind: "tier-list", id: tierList.slug, name: tierList.name },
           before: { format: tierList.format.name, ruleset: tierList.ruleset.name },
           after: { format: result.format.name, ruleset: result.ruleset.name },
+          reason: dto.reason,
         });
       return result;
     });
@@ -277,14 +324,23 @@ export class TierListService {
 
   async browse(dto: BrowseTierListsDto, sub: string | undefined) {
     const scope = dto.scope ?? "public";
-    if ((scope === "mine" || scope === "shared") && !sub) {
+    if ((scope === "mine" || scope === "leagues") && !sub) {
       throw new PDZError(ErrorCodes.AUTH.UNAUTHORIZED);
     }
 
     const limit = dto.limit ?? 24;
     const skip = dto.skip ?? 0;
+    const managed = await this.access.managedLeagues(sub);
+    const tournaments =
+      scope === "public"
+        ? await this.publicTournaments()
+        : new Map<string, PublicTournament>();
     const { rows, total } = await this.tierListRepo.browse({
       sub,
+      leagueRoles: new Map(
+        [...managed].map(([id, league]) => [id, league.role]),
+      ),
+      publicTournamentIds: [...tournaments.keys()],
       scope,
       query: dto.q,
       format: dto.format,
@@ -296,7 +352,70 @@ export class TierListService {
       skip,
     });
 
-    return { tierLists: rows, total, limit, skip };
+    const owned = await this.withLeagueOwners(rows, managed);
+    return {
+      tierLists: owned.map((row) => withTournament(row, tournaments)),
+      total,
+      limit,
+      skip,
+    };
+  }
+
+  private async publicTournaments(): Promise<Map<string, PublicTournament>> {
+    const leagues = await this.access.listedLeagues();
+    if (!leagues.length) return new Map();
+    const leagueSlugs = new Map(leagues.map((league) => [league.id, league.slug]));
+    const docs = await this.tournamentModel
+      .find({
+        league: { $in: leagues.map((league) => new Types.ObjectId(league.id)) },
+      })
+      .select("name slug league signUpAccess")
+      .lean()
+      .exec();
+    const live = await Promise.all(
+      docs.map(async (doc) =>
+        doc.signUpAccess !== "closed" ||
+        (await this.teamRepo.countApprovedByTournament(doc._id.toString())) > 0,
+      ),
+    );
+    return new Map(
+      docs
+        .filter((_, index) => live[index])
+        .map((doc) => [
+          doc._id.toString(),
+          {
+            name: doc.name,
+            tournamentSlug: doc.slug,
+            leagueSlug: leagueSlugs.get(doc.league.toString()) ?? null,
+          },
+        ]),
+    );
+  }
+
+  private async withLeagueOwners(
+    rows: TierListSummary[],
+    known: Map<string, OwningLeague>,
+  ): Promise<TierListSummary[]> {
+    const missing = rows.flatMap((row) =>
+      row.owner.kind === "league" && !known.has(row.owner.id) ? [row.owner.id] : [],
+    );
+    const fetched = missing.length
+      ? await this.access.leaguesById(missing)
+      : new Map<string, OwningLeague>();
+    return rows.map((row) => {
+      if (row.owner.kind !== "league") return row;
+      const league = known.get(row.owner.id) ?? fetched.get(row.owner.id);
+      return {
+        ...row,
+        authorName: league?.name,
+        owner: {
+          kind: "league",
+          id: row.owner.id,
+          slug: league?.slug ?? null,
+          name: league?.name ?? null,
+        },
+      };
+    });
   }
 
   async create(dto: CreateTierListDto, sub: string) {
@@ -311,13 +430,15 @@ export class TierListService {
           dto.bannedMoves,
         )
       : emptyState();
+    const { owner, league } = await this.access.ownerFor(sub, dto.league);
 
     const created = await this.transactions.run(async () => {
       const tierList = await this.tierListRepo.create({
         name: dto.name.trim(),
         description: dto.description?.trim() || undefined,
-        authorName: dto.authorName?.trim() || undefined,
+        authorName: league ? undefined : dto.authorName?.trim() || undefined,
         createdBy: sub,
+        owner,
         format: dto.format,
         ruleset: dto.ruleset,
         tags: normalizeTags(dto.tags),
@@ -326,24 +447,31 @@ export class TierListService {
       await this.history.recordCreated({
         tierList,
         actor: sub,
-        actorName: tierList.authorName,
+        actorName: this.access.actorName({ tierList, league }, sub),
         kind: dto.tiers ? "import" : "create",
         summary: dto.tiers ? "Imported from a sheet" : "Created",
       });
       return tierList;
     });
 
-    return { id: created.id, slug: created.slug, name: created.name };
+    return {
+      id: created.id,
+      slug: created.slug,
+      name: created.name,
+      league: league?.slug ?? null,
+    };
   }
 
   async fork(tierListSlug: string, dto: ForkTierListDto, sub: string) {
     const { tierList: source } = await this.access.resolve(tierListSlug, sub, "view");
+    const { owner, league } = await this.access.ownerFor(sub, dto.league);
 
     const created = await this.transactions.run(async () => {
       const tierList = await this.tierListRepo.create({
         name: dto.name?.trim() || `${source.name} (copy)`,
         description: source.description,
         createdBy: sub,
+        owner,
         format: source.format.name,
         ruleset: source.ruleset.name,
         tags: source.isTournamentCopy ? [] : source.tags,
@@ -354,6 +482,7 @@ export class TierListService {
       await this.history.recordCreated({
         tierList,
         actor: sub,
+        actorName: this.access.actorName({ tierList, league }, sub),
         kind: "fork",
         summary: `Forked from ${source.name}`,
       });
@@ -366,14 +495,35 @@ export class TierListService {
       slug: created.slug,
       name: created.name,
       copiedFrom: source.slug,
+      league: league?.slug ?? null,
     };
   }
 
-  async remove(tierListSlug: string, sub: string) {
+  async moveToLeague(tierListSlug: string, sub: string, leagueSlug: string) {
     const { tierList } = await this.access.resolve(tierListSlug, sub, "view");
     if (tierList.isTournamentCopy)
       throw new PDZError(ErrorCodes.TIER_LIST.TOURNAMENT_COPY);
-    if (tierList.createdBy !== sub)
+    if (!tierList.isOwnedBy(sub))
+      throw new PDZError(ErrorCodes.TIER_LIST.FORBIDDEN);
+    const { owner, league } = await this.access.ownerFor(sub, leagueSlug);
+    if (owner.kind !== "league" || !league)
+      throw new PDZError(ErrorCodes.TIER_LIST.FORBIDDEN);
+
+    const moved = await this.tierListRepo.moveToLeague(
+      tierList.id,
+      sub,
+      owner.leagueId,
+    );
+    if (!moved) throw new PDZError(ErrorCodes.TIER_LIST.FORBIDDEN);
+
+    return { slug: tierList.slug, league: league.slug };
+  }
+
+  async remove(tierListSlug: string, sub: string) {
+    const { tierList, access } = await this.access.resolve(tierListSlug, sub, "view");
+    if (tierList.isTournamentCopy)
+      throw new PDZError(ErrorCodes.TIER_LIST.TOURNAMENT_COPY);
+    if (access !== "manage")
       throw new PDZError(ErrorCodes.TIER_LIST.FORBIDDEN);
 
     const dependents = await this.tournamentModel
@@ -393,7 +543,6 @@ export class TierListService {
     await this.transactions.run(async () => {
       await this.tierListRepo.deleteById(tierList.id);
       await this.revisionRepo.deleteForTierList(tierList.id);
-      await this.inviteRepo.deleteForTierList(tierList.id);
     });
     return { message: "Tier list deleted." };
   }
@@ -414,6 +563,7 @@ export class TierListService {
       expectedVersion: dto.version ?? tierList.version,
       kind: dto.kind ?? "edit",
       reason: dto.reason,
+      unlocked: dto.unlocked,
     });
 
     return {
@@ -427,11 +577,10 @@ export class TierListService {
   async save(
     resolved: ResolvedTierList,
     sub: string,
-    input: {
+    input: UnlockInput & {
       next: TierListState;
       expectedVersion: number;
       kind: RevisionKind;
-      reason?: string;
       restoredFrom?: number;
       logType?: TournamentLogType;
       summaryPrefix?: string;
@@ -439,6 +588,8 @@ export class TierListService {
   ) {
     const { tierList, tournament } = resolved;
     const current = !!tournament && tournament.tierListId === tierList.id;
+    const unlockedLock =
+      tournament && current ? await this.lock.check(tournament, input) : false;
     const live = tournament && current ? await this.isLive(tournament) : false;
 
     return this.transactions.run(async () => {
@@ -452,6 +603,8 @@ export class TierListService {
         restoredFrom: input.restoredFrom,
         summaryPrefix: input.summaryPrefix,
       });
+      if (tournament && unlockedLock && saved.changes.length)
+        await this.lock.recordUnlock(tournament, sub, input.reason);
       if (tournament && live && saved.changes.length)
         await this.logWriter.record(tournament, sub, {
           type:
@@ -509,15 +662,17 @@ export class TierListService {
     tierListSlug: string,
     sub: string,
     version: number,
-    expectedVersion: number,
+    input: UnlockInput & { version: number },
   ) {
     const resolved = await this.access.resolve(tierListSlug, sub, "edit");
     const revision = await this.history.revision(resolved.tierList.id, version);
     const saved = await this.save(resolved, sub, {
       next: revision.state,
-      expectedVersion,
+      expectedVersion: input.version,
       kind: "revert",
       restoredFrom: version,
+      reason: input.reason,
+      unlocked: input.unlocked,
     });
     return {
       message: `Restored version ${version}.`,

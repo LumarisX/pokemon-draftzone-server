@@ -8,6 +8,7 @@ function build(pokemon: [string, string][], banned: TierList["banned"]) {
     slug: "tl",
     name: "Legality",
     createdBy: "auth0|owner",
+    owner: { kind: "user", sub: "auth0|owner" },
     pokemon: new Map(
       pokemon.map(([id, name]) => [
         id,

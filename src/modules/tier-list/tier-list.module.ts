@@ -1,4 +1,5 @@
 import { DraftEntity, DraftSchema } from "@modules/draft/draft.schema";
+import { LeagueCoreModule } from "@modules/league/league-core.module";
 import { TeamModule } from "@modules/team/team.module";
 import { TournamentLogCoreModule } from "@modules/tournament-log/tournament-log-core.module";
 import { HostedTournamentCoreModule } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament-core.module";
@@ -12,19 +13,14 @@ import { MongooseModule } from "@nestjs/mongoose";
 import { ImportAliasRepository } from "./import/import-alias.repository";
 import { ImportAliasEntity, ImportAliasSchema } from "./import/import-alias.schema";
 import { TierListImportService } from "./import/tier-list-import.service";
+import { DraftRulesLockService } from "./draft-rules-lock.service";
 import { TierListAccessService } from "./tier-list-access.service";
 import { TierListHistoryService } from "./tier-list-history.service";
-import { TierListInviteRepository } from "./tier-list-invite.repository";
-import {
-  TierListInviteEntity,
-  TierListInviteSchema,
-} from "./tier-list-invite.schema";
 import { TierListRevisionRepository } from "./tier-list-revision.repository";
 import {
   TierListRevisionEntity,
   TierListRevisionSchema,
 } from "./tier-list-revision.schema";
-import { TierListSharingService } from "./tier-list-sharing.service";
 import { TierListController } from "./tier-list.controller";
 import { TierListRepository } from "./tier-list.repository";
 import { TierListEntity, TierListSchema } from "./tier-list.schema";
@@ -37,12 +33,12 @@ import { TournamentTierListService } from "./tournament-tier-list.service";
     MongooseModule.forFeature([
       { name: TierListEntity.name, schema: TierListSchema },
       { name: TierListRevisionEntity.name, schema: TierListRevisionSchema },
-      { name: TierListInviteEntity.name, schema: TierListInviteSchema },
       { name: ImportAliasEntity.name, schema: ImportAliasSchema },
       { name: HostedTournamentEntity.name, schema: HostedTournamentSchema },
       { name: DraftEntity.name, schema: DraftSchema },
     ]),
     HostedTournamentCoreModule,
+    LeagueCoreModule,
     TeamModule,
     TournamentLogCoreModule,
     UserModule,
@@ -52,11 +48,10 @@ import { TournamentTierListService } from "./tournament-tier-list.service";
     TierListService,
     TierListRepository,
     TierListRevisionRepository,
-    TierListInviteRepository,
     ImportAliasRepository,
     TierListAccessService,
+    DraftRulesLockService,
     TierListHistoryService,
-    TierListSharingService,
     TierListImportService,
     TournamentTierListService,
   ],

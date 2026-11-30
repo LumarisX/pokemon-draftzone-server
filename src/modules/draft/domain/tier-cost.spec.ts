@@ -25,6 +25,7 @@ function buildTierList(overrides: Partial<ConstructorParameters<typeof TierList>
     slug: "tierlist1",
     name: "Spring Tier List",
     createdBy: "auth0|owner",
+    owner: { kind: "user", sub: overrides.createdBy ?? "auth0|owner" },
     pokemon: new Map([
       ["pikachu", new TierListPokemon({ name: "Pikachu", tierId: tierId("S") })],
       [

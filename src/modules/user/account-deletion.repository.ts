@@ -1,3 +1,4 @@
+import { ownedByUser } from "@modules/tier-list/tier-list.schema";
 import { Injectable } from "@nestjs/common";
 import { InjectConnection } from "@nestjs/mongoose";
 import { Connection, Types } from "mongoose";
@@ -138,7 +139,7 @@ export class AccountDeletionRepository {
   async purgeTierLists(accountId: string): Promise<void> {
     const lists = this.connection.collection("leaguetierlists");
     const created = await lists
-      .find({ createdBy: { $eq: accountId } } as never, {
+      .find(ownedByUser(accountId) as never, {
         projection: { _id: 1, tournament: 1 },
       })
       .toArray();
@@ -162,9 +163,6 @@ export class AccountDeletionRepository {
         await this.connection
           .collection("tierlistrevisions")
           .deleteMany({ tierList: { $in: dropped } } as never);
-        await this.connection
-          .collection("tierlistinvites")
-          .deleteMany({ tierList: { $in: dropped } } as never);
       }
       if (kept.length > 0) {
         await lists.updateMany(
@@ -173,14 +171,6 @@ export class AccountDeletionRepository {
         );
       }
     }
-    await lists.updateMany(
-      { "members.sub": { $eq: accountId } } as never,
-      { $pull: { members: { sub: accountId } } } as never,
-    );
-    await lists.updateMany(
-      { collaborators: { $eq: accountId } } as never,
-      { $pull: { collaborators: accountId } } as never,
-    );
   }
 
   async scrubSharedRecords(accountId: string): Promise<void> {

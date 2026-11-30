@@ -8,8 +8,9 @@ import {
   scoreEntry,
   StatScores,
 } from "@modules/data/domain/specie-stats";
+import { LeagueRole } from "@modules/league/league-access";
 import { Types } from "mongoose";
-import { TierListRole, TierListVisibility } from "./tier-list.schema";
+import { TierListVisibility } from "./tier-list.schema";
 
 export const UNTIERED_TIER_NAME = "Untiered";
 export const BANNED_TIER_NAME = "Banned";
@@ -80,13 +81,11 @@ export class DraftCount {
   }
 }
 
-export type TierListMember = {
-  sub: string;
-  name?: string;
-  role: TierListRole;
-};
-
 export type TierListAccess = "manage" | "edit" | "view" | "none";
+
+export type TierListOwner =
+  | { kind: "user"; sub: string }
+  | { kind: "league"; leagueId: string };
 
 export function upstreamOf(source: {
   id: string;
@@ -122,6 +121,7 @@ export class TierList {
   name: string;
   description?: string;
   createdBy: string;
+  owner: TierListOwner;
   authorName?: string;
   copiedFrom?: string;
   copiedFromVersion?: number;
@@ -133,7 +133,6 @@ export class TierList {
   format: Format;
   ruleset: Ruleset;
   visibility: TierListVisibility;
-  members: TierListMember[];
   tags: string[];
   featured: boolean;
   version: number;
@@ -147,6 +146,7 @@ export class TierList {
     name: string;
     description?: string;
     createdBy: string;
+    owner: TierListOwner;
     authorName?: string;
     copiedFrom?: string;
     copiedFromVersion?: number;
@@ -158,7 +158,6 @@ export class TierList {
     format: string;
     ruleset: string;
     visibility?: TierListVisibility;
-    members?: TierListMember[];
     tags?: string[];
     featured?: boolean;
     version?: number;
@@ -171,6 +170,7 @@ export class TierList {
     this.name = props.name;
     this.description = props.description;
     this.createdBy = props.createdBy;
+    this.owner = props.owner;
     this.authorName = props.authorName;
     this.copiedFrom = props.copiedFrom;
     this.copiedFromVersion = props.copiedFromVersion;
@@ -182,7 +182,6 @@ export class TierList {
     this.format = getFormat(props.format);
     this.ruleset = getRuleset(props.ruleset);
     this.visibility = props.visibility ?? "private";
-    this.members = props.members ?? [];
     this.tags = props.tags ?? [];
     this.featured = props.featured ?? false;
     this.version = props.version ?? 0;
@@ -195,16 +194,16 @@ export class TierList {
     return !!this.tournamentId;
   }
 
-  memberRole(sub: string | undefined): TierListRole | null {
-    if (!sub) return null;
-    return this.members.find((member) => member.sub === sub)?.role ?? null;
+  isOwnedBy(sub: string | undefined): boolean {
+    return !!sub && this.owner.kind === "user" && this.owner.sub === sub;
   }
 
-  presetAccess(sub: string | undefined): TierListAccess {
-    if (sub && this.createdBy === sub) return "manage";
-    const role = this.memberRole(sub);
-    if (role === "editor") return "edit";
-    if (role === "viewer") return "view";
+  ownerAccess(
+    sub: string | undefined,
+    leagueRole: LeagueRole | null = null,
+  ): TierListAccess {
+    if (this.owner.kind === "league" ? !!leagueRole : this.isOwnedBy(sub))
+      return "manage";
     return this.visibility === "private" ? "none" : "view";
   }
 

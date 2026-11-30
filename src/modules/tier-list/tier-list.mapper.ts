@@ -1,7 +1,7 @@
 import {
   Tier,
   TierList,
-  TierListMember,
+  TierListOwner,
   TierListPokemon,
   TierListPokemonAddon,
 } from "./tier-list.domain";
@@ -9,6 +9,7 @@ import { Types } from "mongoose";
 import {
   TierEntity,
   TierListDocument,
+  TierListOwnerEntity,
   TierListPokemonAddonEntity,
   TierListPokemonEntity,
   TierListVisibility,
@@ -44,6 +45,7 @@ export class TierListMapper {
       name: doc.name,
       description: doc.description,
       createdBy: doc.createdBy,
+      owner: TierListMapper.ownerOf(doc),
       authorName: doc.authorName,
       copiedFrom: doc.copiedFrom?.toString(),
       copiedFromVersion: doc.copiedFromVersion,
@@ -66,7 +68,6 @@ export class TierListMapper {
       format: doc.format,
       ruleset: doc.ruleset,
       visibility: TierListMapper.visibilityOf(doc),
-      members: TierListMapper.membersOf(doc),
       tags: [...(doc.tags ?? [])],
       featured: doc.featured ?? false,
       version: doc.version ?? 0,
@@ -76,23 +77,22 @@ export class TierListMapper {
     });
   }
 
+  static ownerOf(doc: Pick<TierListDocument, "owner">): TierListOwner {
+    return doc.owner.kind === "league"
+      ? { kind: "league", leagueId: String(doc.owner.league) }
+      : { kind: "user", sub: doc.owner.sub ?? "" };
+  }
+
+  static toOwnerEntity(owner: TierListOwner): TierListOwnerEntity {
+    return owner.kind === "league"
+      ? { kind: "league", league: new Types.ObjectId(owner.leagueId) }
+      : { kind: "user", sub: owner.sub };
+  }
+
   static visibilityOf(doc: Pick<TierListDocument, "settings">): TierListVisibility {
     return (
       doc.settings?.visibility ?? (doc.settings?.isPublic ? "public" : "private")
     );
-  }
-
-  static membersOf(
-    doc: Pick<TierListDocument, "members" | "collaborators">,
-  ): TierListMember[] {
-    const members: TierListMember[] = (doc.members ?? []).map(
-      ({ sub, name, role }) => ({ sub, name, role }),
-    );
-    for (const sub of doc.collaborators ?? []) {
-      if (!members.some((member) => member.sub === sub))
-        members.push({ sub, role: "editor" });
-    }
-    return members;
   }
 
   static toSettingsPayload(tierList: TierList) {

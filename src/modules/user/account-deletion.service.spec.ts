@@ -104,15 +104,10 @@ function initialCollections(): Collections {
     [
       "leaguetierlists",
       [
-        { _id: "tl-free", createdBy: ACC, authorName: "Ash", members: [] },
-        { _id: "tl-used", createdBy: ACC, authorName: "Ash", members: [] },
+        { _id: "tl-free", createdBy: ACC, authorName: "Ash" },
+        { _id: "tl-used", createdBy: ACC, authorName: "Ash" },
         { _id: "tl-copy", createdBy: ACC, authorName: "Ash", tournament: "tour-1" },
-        {
-          _id: "tl-other",
-          createdBy: OTHER,
-          members: [{ sub: ACC, role: "editor" }, { sub: OTHER, role: "viewer" }],
-          collaborators: [ACC, OTHER],
-        },
+        { _id: "tl-other", createdBy: OTHER, authorName: "Misty" },
       ],
     ],
     ["leaguetournaments", [{ _id: "tour-2", tierList: "tl-used", staff: [] }]],
@@ -243,14 +238,6 @@ function setup(options: Options = {}) {
       );
       for (const list of docs("leaguetierlists")) {
         if (list.createdBy === ACC) delete list.authorName;
-        if (Array.isArray(list.members)) {
-          list.members = (list.members as Doc[]).filter((m) => m.sub !== ACC);
-        }
-        if (Array.isArray(list.collaborators)) {
-          list.collaborators = (list.collaborators as string[]).filter(
-            (sub) => sub !== ACC,
-          );
-        }
       }
     }),
     scrubSharedRecords: jest.fn(async () => {
@@ -526,12 +513,13 @@ describe("AccountDeletionService purge", () => {
     expect(used).not.toHaveProperty("authorName");
   });
 
-  it("removes the account from other tier lists and from league admins", async () => {
+  it("leaves other people's tier lists alone and removes the account from league admins", async () => {
     const { ctx } = await run();
 
-    const other = find(ctx.collections, "leaguetierlists", "tl-other")!;
-    expect(other.members).toEqual([{ sub: OTHER, role: "viewer" }]);
-    expect(other.collaborators).toEqual([OTHER]);
+    expect(find(ctx.collections, "leaguetierlists", "tl-other")).toMatchObject({
+      createdBy: OTHER,
+      authorName: "Misty",
+    });
     expect(find(ctx.collections, "leagues", "lg1")!.admins).toEqual([{ sub: OTHER }]);
   });
 

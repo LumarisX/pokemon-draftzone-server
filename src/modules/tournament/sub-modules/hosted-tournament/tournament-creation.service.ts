@@ -163,6 +163,7 @@ export class TournamentCreationService {
         const copyId = await this.copyTierList(
           sourceTierList,
           tournament._id,
+          league._id,
           sub,
           creatorName,
         );
@@ -183,6 +184,7 @@ export class TournamentCreationService {
   private async copyTierList(
     source: TierList,
     tournamentId: Types.ObjectId,
+    leagueId: Types.ObjectId,
     sub: string,
     actorName: string,
   ): Promise<Types.ObjectId> {
@@ -191,6 +193,7 @@ export class TournamentCreationService {
       name: source.name,
       description: source.description,
       createdBy: sub,
+      owner: { kind: "league", leagueId: leagueId.toString() },
       format: source.format.name,
       ruleset: source.ruleset.name,
       tournament: tournamentId,

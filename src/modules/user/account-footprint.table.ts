@@ -31,12 +31,8 @@ export const ACCOUNT_FOOTPRINT: readonly FootprintSource[] = [
   { collection: "teamidentities", fields: ["owner"] },
   { collection: "teambuilderteams", fields: ["userSub"] },
   { collection: "tierlistimportaliases", fields: ["owner"] },
-  { collection: "tierlistinvites", fields: ["createdBy", "acceptedBy"] },
   { collection: "tierlistrevisions", fields: ["actor"] },
-  {
-    collection: "leaguetierlists",
-    fields: ["createdBy", "members.sub", "collaborators"],
-  },
+  { collection: "leaguetierlists", fields: ["createdBy", "owner.sub"] },
   { collection: "leagueads", fields: ["owner"] },
   { collection: "drafts", fields: ["owner"] },
   { collection: "archives", fields: ["owner"] },

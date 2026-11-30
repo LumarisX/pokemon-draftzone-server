@@ -9,6 +9,7 @@ import {
   MinLength,
   ValidateNested,
 } from "class-validator";
+import { TierListOwnerDto, UnlockableDto } from "./tier-list.dto";
 
 export class BlankTierListDto {
   @IsString()
@@ -25,7 +26,7 @@ export class BlankTierListDto {
   ruleset!: string;
 }
 
-export class AttachTierListDto {
+export class AttachTierListDto extends UnlockableDto {
   @IsString()
   @IsOptional()
   tierListSlug?: string;
@@ -34,11 +35,6 @@ export class AttachTierListDto {
   @Type(() => BlankTierListDto)
   @IsOptional()
   blank?: BlankTierListDto;
-
-  @IsString()
-  @MaxLength(300)
-  @IsOptional()
-  reason?: string;
 }
 
 export class SwapPreviewDto {
@@ -47,7 +43,7 @@ export class SwapPreviewDto {
   from!: string;
 }
 
-export class PullTierListDto {
+export class PullTierListDto extends UnlockableDto {
   @IsInt()
   @Min(0)
   version!: number;
@@ -55,14 +51,9 @@ export class PullTierListDto {
   @IsObject()
   @IsOptional()
   resolutions?: Record<string, "source" | "current">;
-
-  @IsString()
-  @MaxLength(300)
-  @IsOptional()
-  reason?: string;
 }
 
-export class SaveAsPresetDto {
+export class SaveAsPresetDto extends TierListOwnerDto {
   @IsString()
   @MinLength(1)
   @MaxLength(100)

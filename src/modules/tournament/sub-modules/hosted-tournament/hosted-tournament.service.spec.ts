@@ -1588,6 +1588,7 @@ function buildSettingsTierList(
     slug: "tier1",
     name: "Spring Tier List",
     createdBy: "auth0|owner",
+    owner: { kind: "user", sub: overrides.createdBy ?? "auth0|owner" },
     pokemon: new Map(),
     tiers: [new Tier({ id: tierId("S"), name: "S", cost: 10 }), new Tier({ id: tierId("A"), name: "A", cost: 5 })],
     banned: { moves: [], abilities: [] },

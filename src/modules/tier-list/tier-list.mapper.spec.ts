@@ -15,6 +15,7 @@ function buildDoc(overrides: Record<string, unknown> = {}): TierListDocument {
     name: "Spring Tier List",
     description: "A spring tier list",
     createdBy: "auth0|owner",
+    owner: { kind: "user", sub: "auth0|owner" },
     copiedFrom: undefined,
     pokemon: new Map([
       [
@@ -33,7 +34,6 @@ function buildDoc(overrides: Record<string, unknown> = {}): TierListDocument {
     format: "Singles",
     ruleset: "Gen9 NatDex",
     settings: { isPublic: true, shareToken: "token-123" },
-    collaborators: ["auth0|collab-1"],
     ...overrides,
   } as unknown as TierListDocument;
 }
@@ -49,6 +49,7 @@ describe("TierListMapper.fromDatabase", () => {
     expect(result.name).toBe("Spring Tier List");
     expect(result.description).toBe("A spring tier list");
     expect(result.createdBy).toBe("auth0|owner");
+    expect(result.owner).toEqual({ kind: "user", sub: "auth0|owner" });
     expect(result.format.name).toBe("Singles");
     expect(result.ruleset.name).toBe("Gen9 NatDex");
   });
@@ -110,19 +111,6 @@ describe("TierListMapper.fromDatabase", () => {
         buildDoc({ settings: { isPublic: false, visibility: "unlisted" } }),
       ).visibility,
     ).toBe("unlisted");
-  });
-
-  it("reads legacy collaborators as editors alongside members", () => {
-    const result = TierListMapper.fromDatabase(
-      buildDoc({
-        members: [{ sub: "auth0|viewer", name: "Misty", role: "viewer" }],
-      }),
-    );
-
-    expect(result.members).toEqual([
-      { sub: "auth0|viewer", name: "Misty", role: "viewer" },
-      { sub: "auth0|collab-1", role: "editor" },
-    ]);
   });
 
   it("maps the tournament a copy belongs to and treats a missing version as 0", () => {
