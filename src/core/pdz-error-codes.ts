@@ -22,32 +22,37 @@ export const ErrorCodes = {
       status: 403,
       message: "Only the league owner can do this.",
     },
-    NOT_ADMIN: {
+    NOT_ORGANIZER: {
       code: "LR-005",
       status: 403,
-      message: "Only the league owner or a league admin can do this.",
+      message: "Only the league's organizers can do this.",
     },
-    ADMIN_INVITE_INVALID: {
+    ORGANIZER_INVITE_INVALID: {
       code: "LR-006",
       status: 404,
       message:
-        "This admin invite is invalid, has expired, or has already been used.",
+        "This organizer invite is invalid, has expired, or has already been used.",
     },
-    ADMIN_INVITE_LIMIT: {
+    ORGANIZER_INVITE_LIMIT: {
       code: "LR-007",
       status: 400,
       message:
-        "This league has too many pending admin invites. Revoke one before creating another.",
+        "This league has too many pending organizer invites. Revoke one before creating another.",
     },
-    ALREADY_ADMIN: {
+    ALREADY_ORGANIZER: {
       code: "LR-008",
       status: 400,
-      message: "You already run this league.",
+      message: "You already organize this league.",
     },
-    ADMIN_NOT_FOUND: {
+    ORGANIZER_NOT_FOUND: {
       code: "LR-009",
       status: 404,
-      message: "That person is not an admin of this league.",
+      message: "That person is not an organizer of this league.",
+    },
+    ORGANIZER_IS_OWNER: {
+      code: "LR-010",
+      status: 400,
+      message: "The league owner is always an organizer.",
     },
   },
   TEAM: {
@@ -637,33 +642,6 @@ export const ErrorCodes = {
       status: 400,
       message:
         "This team has already played matches. Set their status to dropped instead of removing them.",
-    },
-    ORGANIZER_NOT_FOUND: {
-      code: "TRN-011",
-      status: 404,
-      message: "No participant found to add as an organizer",
-    },
-    ORGANIZER_IS_OWNER: {
-      code: "TRN-012",
-      status: 400,
-      message: "The tournament owner is always an organizer",
-    },
-    ORGANIZER_INVITE_INVALID: {
-      code: "TRN-013",
-      status: 404,
-      message:
-        "This organizer invite is invalid, has expired, or has already been used.",
-    },
-    ORGANIZER_INVITE_LIMIT: {
-      code: "TRN-014",
-      status: 400,
-      message:
-        "This tournament has too many pending organizer invites. Revoke one before creating another.",
-    },
-    ALREADY_ORGANIZER: {
-      code: "TRN-015",
-      status: 400,
-      message: "You are already an organizer of this tournament.",
     },
     INVITE_REQUIRED: {
       code: "TRN-016",

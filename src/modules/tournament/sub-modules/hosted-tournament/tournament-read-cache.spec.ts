@@ -1,3 +1,4 @@
+import { LeagueSchema } from "@modules/league/league.schema";
 import { StageSchema } from "@modules/stage/stage.schema";
 import mongoose, { Types } from "mongoose";
 import { HostedTournamentMapper } from "./hosted-tournament.mapper";
@@ -8,7 +9,13 @@ describe("TournamentReadCache", () => {
   const db = new mongoose.Mongoose();
   const Tournament = db.model("ReadCacheTournament", HostedTournamentSchema);
   const Stage = db.model("ReadCacheStage", StageSchema);
-  const league = { owner: "auth0|owner", slug: "pdz", name: "PDZ" };
+  const league = {
+    owner: "auth0|owner",
+    slug: "pdz",
+    name: "PDZ",
+    ownerName: "Oak",
+    organizers: [{ sub: "auth0|organizer", name: "Org" }],
+  };
 
   function fixture() {
     const doc = new Tournament({
@@ -16,7 +23,6 @@ describe("TournamentReadCache", () => {
       slug: "spring-cup",
       signUpDeadline: new Date("2026-09-01T00:00:00Z"),
       league: new Types.ObjectId(),
-      staff: [{ sub: "auth0|organizer", name: "Org", role: "organizer" }],
       tierList: new Types.ObjectId(),
       rules: [{ title: "Bans", body: "No Shedinja" }],
       rounds: [{ name: "Week 1" }],
@@ -79,11 +85,27 @@ describe("TournamentReadCache", () => {
     const { doc } = fixture();
     cache.set("k", { doc: doc.toObject(), league, stages: [], meta: null });
 
-    const first = cache.get("k")! as { doc: { staff: unknown[] } };
-    first.doc.staff.length = 0;
+    const first = cache.get("k")!;
+    (first.doc as { rules: unknown[] }).rules.length = 0;
+    (first.league.organizers as unknown[]).length = 0;
 
-    const second = cache.get("k")! as { doc: { staff: unknown[] } };
-    expect(second.doc.staff).toHaveLength(1);
+    const second = cache.get("k")!;
+    expect((second.doc as { rules: unknown[] }).rules).toHaveLength(1);
+    expect(second.league.organizers).toHaveLength(1);
+  });
+
+  it("gives the rebuilt tournament the league's organizers as its staff", () => {
+    const { doc } = fixture();
+    const tournament = HostedTournamentMapper.fromDatabase(doc, league, [], null);
+
+    expect(tournament.staff).toEqual([
+      { sub: "auth0|organizer", name: "Org", role: "organizer" },
+    ]);
+    expect(tournament.staffName("auth0|owner")).toBe("Oak");
+    expect(tournament.organizersNow()).toEqual([
+      { sub: "auth0|owner", name: "Oak", owner: true },
+      { sub: "auth0|organizer", name: "Org", owner: false },
+    ]);
   });
 
   it("expires entries after the time to live", () => {
@@ -106,6 +128,24 @@ describe("TournamentReadCache", () => {
     ).s.hooks._posts;
 
     for (const name of ["updateOne", "findOneAndUpdate", "save"]) {
+      tournamentReadCache.set("k", { doc: {}, league, stages: [], meta: null });
+      const ours = (hooks.get(name) ?? []).filter(
+        (hook) => hook.fn.name === "clearTournamentReads",
+      );
+      expect(ours).toHaveLength(1);
+      ours[0].fn();
+      expect(tournamentReadCache.size).toBe(0);
+    }
+  });
+
+  it("is cleared by any write to a league, since organizers live there", () => {
+    const hooks = (
+      LeagueSchema as unknown as {
+        s: { hooks: { _posts: Map<string, { fn: () => void }[]> } };
+      }
+    ).s.hooks._posts;
+
+    for (const name of ["updateOne", "updateMany", "save"]) {
       tournamentReadCache.set("k", { doc: {}, league, stages: [], meta: null });
       const ours = (hooks.get(name) ?? []).filter(
         (hook) => hook.fn.name === "clearTournamentReads",

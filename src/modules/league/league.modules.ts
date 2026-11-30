@@ -17,18 +17,21 @@ import { MySeasonsService } from "./my-seasons.service";
 import { SeasonRanksService } from "./season-ranks.service";
 import { LeagueController } from "./league.controller";
 import { LeagueCoreModule } from "./league-core.module";
-import { LeagueAdminController } from "./league-admin.controller";
-import { LeagueAdminService } from "./league-admin.service";
-import { LeagueAdminInviteRepository } from "./league-admin-invite.repository";
+import { LeagueOrganizerController } from "./league-organizer.controller";
+import { LeagueOrganizerService } from "./league-organizer.service";
+import { LeagueOrganizerInviteRepository } from "./league-organizer-invite.repository";
 import {
-  LeagueAdminInviteEntity,
-  LeagueAdminInviteSchema,
-} from "./league-admin-invite.schema";
+  LeagueOrganizerInviteEntity,
+  LeagueOrganizerInviteSchema,
+} from "./league-organizer-invite.schema";
 
 @Module({
   imports: [
     MongooseModule.forFeature([
-      { name: LeagueAdminInviteEntity.name, schema: LeagueAdminInviteSchema },
+      {
+        name: LeagueOrganizerInviteEntity.name,
+        schema: LeagueOrganizerInviteSchema,
+      },
     ]),
     LeagueCoreModule,
     HostedTournamentCoreModule,
@@ -42,13 +45,17 @@ import {
     StageCoreModule,
     UserModule,
   ],
-  controllers: [LeagueController, LeagueAdminController, HallOfFameController],
+  controllers: [
+    LeagueController,
+    LeagueOrganizerController,
+    HallOfFameController,
+  ],
   providers: [
     LeagueService,
     MySeasonsService,
     SeasonRanksService,
-    LeagueAdminService,
-    LeagueAdminInviteRepository,
+    LeagueOrganizerService,
+    LeagueOrganizerInviteRepository,
     HallOfFameService,
   ],
   exports: [LeagueService, MySeasonsService, LeagueCoreModule],

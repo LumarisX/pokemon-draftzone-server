@@ -1,5 +1,6 @@
 import { AppCacheService } from "@core/cache/app-cache.service";
 import { CacheKeys } from "@core/cache/cache-keys";
+import { EventEmitter2 } from "@nestjs/event-emitter";
 import { createCache } from "cache-manager";
 import { AccountIdentityService } from "./account-identity.service";
 import { DiscordConnectService } from "./discord-connect.service";
@@ -39,6 +40,7 @@ describe("UserService.resolveAccount", () => {
       identity(mode),
       signIns as unknown as UserSignInRepository,
       {} as DiscordConnectService,
+      new EventEmitter2(),
     );
   }
 
@@ -185,6 +187,7 @@ describe("UserService.resolveAccount", () => {
       identity("internal"),
       signIns as unknown as UserSignInRepository,
       {} as DiscordConnectService,
+      new EventEmitter2(),
     );
 
     await service.invalidateSignIn("google-oauth2|1", ACCOUNT, TARGET);
@@ -219,6 +222,7 @@ describe("UserService.syncUser invalidation", () => {
       identity(mode),
       signIns as unknown as UserSignInRepository,
       {} as DiscordConnectService,
+      new EventEmitter2(),
     );
     return { repo, cache, signIns, service };
   }

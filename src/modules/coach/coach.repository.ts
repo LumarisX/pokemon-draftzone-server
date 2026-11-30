@@ -96,6 +96,20 @@ export class CoachRepository {
     return result.modifiedCount;
   }
 
+  async setName(
+    coachIds: (Types.ObjectId | string)[],
+    name: string,
+  ): Promise<number> {
+    if (coachIds.length === 0) return 0;
+    const result = await this.coachModel
+      .updateMany(
+        { _id: { $in: coachIds.map((id) => this.toObjectId(id)) } },
+        { $set: { name } },
+      )
+      .exec();
+    return result.modifiedCount;
+  }
+
   async setDiscordIdentity(
     coachIds: (Types.ObjectId | string)[],
     discordName: string,

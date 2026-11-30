@@ -7,6 +7,7 @@ import { TierListAccessService } from "@modules/tier-list/tier-list-access.servi
 import { TierListHistoryService } from "@modules/tier-list/tier-list-history.service";
 import { Tier, TierList } from "@modules/tier-list/tier-list.domain";
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
+import { UserService } from "@modules/user/user.service";
 import { Types } from "mongoose";
 import { CreateTournamentDto } from "./hosted-tournament.dto";
 import { HostedTournamentRepository } from "./hosted-tournament.repository";
@@ -54,7 +55,6 @@ function buildSource(overrides: Record<string, unknown> = {}) {
     pointTotal: 100,
     tierList: sourceTierListId,
     tierRequirements: [{ tierId, required: 1 }],
-    staff: [{ sub: "auth0|helper", role: "organizer" }],
     discordSettings: { guildId: "guild" },
     signUpToken: "secret",
     signUpAccess: "invite",
@@ -85,7 +85,6 @@ function sourceTierList(
 function dto(overrides: Partial<CreateTournamentDto> = {}): CreateTournamentDto {
   return {
     name: "Season 2",
-    ownerName: "Host",
     signUpDeadline: new Date("2026-10-01"),
     diffMode: "pokemon",
     draftCount: { min: 8, max: 10 },
@@ -101,6 +100,7 @@ describe("TournamentCreationService", () => {
   let draftRepo: jest.Mocked<DraftRepository>;
   let access: jest.Mocked<TierListAccessService>;
   let history: jest.Mocked<TierListHistoryService>;
+  let users: jest.Mocked<UserService>;
   let service: TournamentCreationService;
 
   beforeEach(() => {
@@ -139,6 +139,11 @@ describe("TournamentCreationService", () => {
     history = {
       recordCreated: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<TierListHistoryService>;
+    users = {
+      displayNameOf: jest.fn(async (sub: string) =>
+        sub === "auth0|owner" ? "Owner Display" : "Admin Display",
+      ),
+    } as unknown as jest.Mocked<UserService>;
     service = new TournamentCreationService(
       leagueRepo,
       tournamentRepo,
@@ -148,7 +153,16 @@ describe("TournamentCreationService", () => {
       draftRepo,
       access,
       history,
+      users,
     );
+  });
+
+  it("leaves organizers on the league instead of the new tournament", async () => {
+    await service.createTournament("league", "auth0|owner", dto());
+
+    const created = tournamentRepo.create.mock.calls[0][0];
+    expect(created).not.toHaveProperty("staff");
+    expect(created).not.toHaveProperty("ownerName");
   });
 
   it("gives a new tournament one draft pool so its pool settings are reachable", async () => {
@@ -160,35 +174,31 @@ describe("TournamentCreationService", () => {
     });
   });
 
-  it("only lets the league owner or an admin create a tournament", async () => {
+  it("only lets the league owner or an organizer create a tournament", async () => {
     await expect(
       service.createTournament("league", "auth0|other", dto()),
     ).rejects.toMatchObject({ code: "LR-005" });
     expect(tournamentRepo.create).not.toHaveBeenCalled();
   });
 
-  it("lets a league admin create a tournament without the hosting role and seats them as an organizer", async () => {
+  it("lets a league organizer create a tournament without the hosting role, credited by their organizer name", async () => {
     leagueRepo.findBySlug.mockResolvedValue({
       _id: leagueId,
       owner: "auth0|owner",
-      admins: [{ sub: "auth0|admin", name: "Brock" }],
+      organizers: [{ sub: "auth0|organizer", name: "Brock" }],
     } as never);
-    tournamentRepo.findPlainInLeague.mockResolvedValue(
-      buildSource({ ownerName: { sub: "auth0|owner", name: "Host" } }),
-    );
+    tournamentRepo.findPlainInLeague.mockResolvedValue(buildSource());
 
     await service.createTournament(
       "league",
-      "auth0|admin",
-      dto({ ownerName: "Brock", copyFrom: "season1" }),
+      "auth0|organizer",
+      dto({ copyFrom: "season1" }),
     );
 
     expect(hosting.assertCanCreateTournament).not.toHaveBeenCalled();
-    expect(tournamentRepo.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        ownerName: { sub: "auth0|owner", name: "Host" },
-        staff: [{ sub: "auth0|admin", name: "Brock", role: "organizer" }],
-      }),
+    expect(tournamentRepo.create).toHaveBeenCalled();
+    expect(history.recordCreated).toHaveBeenCalledWith(
+      expect.objectContaining({ actor: "auth0|organizer" }),
     );
   });
 
@@ -206,7 +216,7 @@ describe("TournamentCreationService", () => {
     expect(tournamentRepo.create).not.toHaveBeenCalled();
   });
 
-  it("creates a blank tournament with sign-ups closed and the owner's name", async () => {
+  it("creates a blank tournament with sign-ups closed", async () => {
     const result = await service.createTournament(
       "league",
       "auth0|owner",
@@ -218,7 +228,6 @@ describe("TournamentCreationService", () => {
       expect.objectContaining({
         name: "Season 2",
         league: leagueId,
-        ownerName: { sub: "auth0|owner", name: "Host" },
         signUpAccess: "closed",
         forfeit: { gameDiff: 0, pokemonDiff: 0 },
         diffMode: "pokemon",
@@ -276,7 +285,7 @@ describe("TournamentCreationService", () => {
     );
   });
 
-  it("copies settings and forks the tier list, but not staff, Discord or access", async () => {
+  it("copies settings and forks the tier list, but not Discord or access", async () => {
     tournamentRepo.findPlainInLeague.mockResolvedValue(buildSource());
 
     await service.createTournament(
@@ -316,7 +325,6 @@ describe("TournamentCreationService", () => {
         pointTotal: 100,
         tierRequirements: [{ tierId, required: 1 }],
         signUpAccess: "closed",
-        staff: [],
         adSettings: { advertise: false, platforms: ["showdown"] },
       }),
     );

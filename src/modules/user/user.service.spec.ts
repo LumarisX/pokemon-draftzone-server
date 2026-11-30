@@ -1,6 +1,7 @@
 import { AppCacheService } from "@core/cache/app-cache.service";
 import { PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
+import { EventEmitter2 } from "@nestjs/event-emitter";
 import { createCache } from "cache-manager";
 import { AccountIdentityService } from "./account-identity.service";
 import { DiscordConnectService } from "./discord-connect.service";
@@ -22,6 +23,7 @@ function buildUser(overrides: Partial<ConstructorParameters<typeof User>[0]> = {
 describe("UserService", () => {
   let userRepo: jest.Mocked<UserRepository>;
   let discordConnect: jest.Mocked<DiscordConnectService>;
+  let events: EventEmitter2;
   let service: UserService;
 
   beforeEach(() => {
@@ -38,12 +40,15 @@ describe("UserService", () => {
     discordConnect = {
       reconcile: jest.fn(async (_sub: string, user: User) => user),
     } as unknown as jest.Mocked<DiscordConnectService>;
+    events = new EventEmitter2();
+    jest.spyOn(events, "emit");
     service = new UserService(
       userRepo,
       new AppCacheService(createCache()),
       new AccountIdentityService({ get: () => undefined } as any),
       {} as UserSignInRepository,
       discordConnect,
+      events,
     );
   });
 
@@ -349,6 +354,27 @@ describe("UserService", () => {
       expect(userRepo.getOrCreateUserBySub).toHaveBeenCalledTimes(2);
     });
 
+    it("announces the reset so default nicknames follow it", async () => {
+      userRepo.profileOwnerSub.mockResolvedValue("auth0|target");
+      userRepo.findNamesByAccounts.mockResolvedValue(
+        new Map([
+          [
+            "auth0|target",
+            { profileId: PROFILE_ID, displayName: "Rude", username: null },
+          ],
+        ]),
+      );
+      userRepo.applyChanges.mockResolvedValue(buildUser());
+
+      const result = await service.resetDisplayName(PROFILE_ID);
+
+      expect(events.emit).toHaveBeenCalledWith("user.displayName.changed", {
+        accountId: "auth0|target",
+        previous: "Rude",
+        next: result.displayName,
+      });
+    });
+
     it("answers 404 for an unknown profile id and changes nothing", async () => {
       userRepo.profileOwnerSub.mockResolvedValue(null);
 
@@ -511,6 +537,30 @@ describe("UserService", () => {
         set: { displayName: "Ash K" },
         unset: [],
       });
+    });
+
+    it("announces a changed display name so default nicknames follow it", async () => {
+      userRepo.getOrCreateUserBySub.mockResolvedValue(
+        buildUser({ displayName: "Ash" }),
+      );
+
+      await service.updateProfile("auth0|user-1", { displayName: "Ash K" });
+
+      expect(events.emit).toHaveBeenCalledWith("user.displayName.changed", {
+        accountId: "auth0|user-1",
+        previous: "Ash",
+        next: "Ash K",
+      });
+    });
+
+    it("stays quiet when the display name is saved unchanged", async () => {
+      userRepo.getOrCreateUserBySub.mockResolvedValue(
+        buildUser({ displayName: "Ash" }),
+      );
+
+      await service.updateProfile("auth0|user-1", { displayName: "Ash" });
+
+      expect(events.emit).not.toHaveBeenCalled();
     });
 
     it("rejects an invalid display name", async () => {

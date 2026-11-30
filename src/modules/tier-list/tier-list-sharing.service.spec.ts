@@ -1,3 +1,4 @@
+import { UserService } from "@modules/user/user.service";
 import { Types } from "mongoose";
 import { TierListAccessService } from "./tier-list-access.service";
 import { TierListInviteRepository } from "./tier-list-invite.repository";
@@ -30,6 +31,7 @@ function list(overrides: Partial<ConstructorParameters<typeof TierList>[0]> = {}
 describe("TierListSharingService", () => {
   let tierListRepo: jest.Mocked<TierListRepository>;
   let inviteRepo: jest.Mocked<TierListInviteRepository>;
+  let users: jest.Mocked<UserService>;
   let service: TierListSharingService;
   let current: TierList;
 
@@ -54,10 +56,14 @@ describe("TierListSharingService", () => {
       claim: jest.fn(),
       release: jest.fn(),
     } as unknown as jest.Mocked<TierListInviteRepository>;
+    users = {
+      displayNameOf: jest.fn().mockResolvedValue("Ash Display"),
+    } as unknown as jest.Mocked<UserService>;
     service = new TierListSharingService(
       new TierListAccessService(tierListRepo, {} as never),
       tierListRepo,
       inviteRepo,
+      users,
     );
   });
 
@@ -93,6 +99,19 @@ describe("TierListSharingService", () => {
     expect(tierListRepo.addMember).toHaveBeenCalledWith(current.id, {
       sub: "auth0|friend",
       name: "Ash",
+      role: "viewer",
+    });
+  });
+
+  it("uses the invitee's display name when they leave the nickname blank", async () => {
+    inviteRepo.findOpenByHash.mockResolvedValue({ tierList: new Types.ObjectId(current.id) } as never);
+    inviteRepo.claim.mockResolvedValue({ _id: new Types.ObjectId(), role: "viewer" } as never);
+
+    await service.acceptInvite("token", "auth0|friend");
+
+    expect(tierListRepo.addMember).toHaveBeenCalledWith(current.id, {
+      sub: "auth0|friend",
+      name: "Ash Display",
       role: "viewer",
     });
   });
@@ -151,7 +170,7 @@ describe("TierListSharingService", () => {
         completed: false,
       }),
     } as never);
-    service = new TierListSharingService(access, tierListRepo, inviteRepo);
+    service = new TierListSharingService(access, tierListRepo, inviteRepo, users);
 
     await expect(service.members("list", "auth0|owner")).rejects.toMatchObject({
       code: "LR-TIER-008",

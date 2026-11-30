@@ -45,6 +45,7 @@ beforeEach(() => {
   userService = {
     claimSignUpDiscord: jest.fn().mockResolvedValue({}),
     profileIdsFor: jest.fn().mockResolvedValue(new Map()),
+    displayNameOf: jest.fn().mockResolvedValue("Ash Display"),
   } as unknown as jest.Mocked<UserService>;
   identityRepo = {
     record: jest.fn().mockResolvedValue(IDENTITY_ID),
@@ -366,6 +367,23 @@ describe("HostedTournamentService signup", () => {
         "experience",
         "droppedBefore",
       ]);
+    });
+
+    it("signs up under the display name when no nickname is given", async () => {
+      applicationRepo.create.mockResolvedValue({
+        _id: new Types.ObjectId(),
+        status: "pending",
+      } as any);
+
+      await service.createSignup(
+        LEAGUE_KEY,
+        TOURNAMENT_KEY,
+        SUB,
+        buildSignUpDto({ name: undefined }),
+      );
+
+      expect(userService.displayNameOf).toHaveBeenCalledWith(SUB);
+      expect(applicationRepo.create.mock.calls[0][0].name).toBe("Ash Display");
     });
 
     it("rejects an answer to a question this tournament does not ask", async () => {
@@ -2113,8 +2131,12 @@ describe("HostedTournamentService coach details", () => {
         _id: COACH_ID,
         auth0Id: "auth0|coach",
         teamId: TEAM_ID,
+        name: "Ash",
       }),
-      update: jest.fn().mockResolvedValue(undefined),
+      update: jest.fn(async (_id: unknown, changes: { name?: string }) => ({
+        _id: COACH_ID,
+        name: changes.name ?? "Ash",
+      })),
     } as unknown as jest.Mocked<CoachRepository>;
     applicationRepo = {
       findAllByTournament: jest.fn().mockResolvedValue([]),
@@ -2209,6 +2231,22 @@ describe("HostedTournamentService coach details", () => {
 
     expect(coachRepo.update).toHaveBeenCalledWith(COACH_ID, { name: "Ash" });
     expect(teamRepo.update).not.toHaveBeenCalled();
+  });
+
+  it("goes back to the coach's display name when the nickname is cleared", async () => {
+    const result = await service.updateCoachDetails(
+      LEAGUE_KEY,
+      TOURNAMENT_KEY,
+      COACH_ID.toString(),
+      "auth0|coach",
+      { name: "" },
+    );
+
+    expect(userService.displayNameOf).toHaveBeenCalledWith("auth0|coach");
+    expect(coachRepo.update).toHaveBeenCalledWith(COACH_ID, {
+      name: "Ash Display",
+    });
+    expect(result.name).toBe("Ash Display");
   });
 
   it("writes nothing when the payload is empty", async () => {
@@ -3837,7 +3875,11 @@ describe("HostedTournamentService completing a tournament", () => {
   function build(completedAt?: Date) {
     transactions = recordTransactions();
     const { track } = transactions;
-    const tournament = buildTournament({ completedAt });
+    const tournament = buildTournament({
+      completedAt,
+      ownerName: "Oak",
+      staff: [{ sub: "auth0|brock", name: "Brock", role: "organizer" }],
+    });
     tournamentRepo = {
       findBySlug: jest.fn().mockResolvedValue(tournament),
       updateSettings: jest.fn(track("updateSettings", () => undefined)),
@@ -3901,11 +3943,31 @@ describe("HostedTournamentService completing a tournament", () => {
     );
   });
 
+  it("stores who organized the season so removing someone later keeps the record", async () => {
+    build();
+
+    await save(true);
+
+    expect(tournamentRepo.updateSettings).toHaveBeenCalledWith(
+      "tournament-1",
+      expect.objectContaining({
+        finalOrganizers: [
+          { sub: "auth0|owner", name: "Oak", owner: true },
+          { sub: "auth0|brock", name: "Brock", owner: false },
+        ],
+      }),
+    );
+  });
+
   it("clears outcomes inside the same transaction when reopening", async () => {
     build(new Date("2026-01-01"));
 
     await save(false);
 
+    expect(tournamentRepo.updateSettings).toHaveBeenCalledWith(
+      "tournament-1",
+      expect.objectContaining({ finalOrganizers: null }),
+    );
     expect(computeOutcomes).not.toHaveBeenCalled();
     expect(transactions.log).toEqual([
       "begin",

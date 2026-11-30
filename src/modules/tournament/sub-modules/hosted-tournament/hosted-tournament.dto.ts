@@ -40,6 +40,9 @@ import { applyDecorators } from "@nestjs/common";
 const trimString = ({ value }: { value: unknown }) =>
   typeof value === "string" ? value.trim() : value;
 
+const blankToUndefined = ({ value }: { value: unknown }) =>
+  typeof value === "string" ? value.trim() || undefined : value;
+
 export const LOCKABLE_SECTIONS = ["draft", "standings"] as const;
 export type LockableSection = (typeof LOCKABLE_SECTIONS)[number];
 
@@ -72,10 +75,11 @@ export class TeamIdentityRefDto {
 }
 
 export class SignUpDto {
+  @Transform(blankToUndefined)
   @IsString()
-  @MinLength(1)
   @MaxLength(SIGN_UP_LIMITS.name)
-  name!: string;
+  @IsOptional()
+  name?: string;
 
   @IsString()
   @MinLength(1)
@@ -266,8 +270,8 @@ export class UpdateTeamDto {
 }
 
 export class UpdateCoachDetailsDto {
+  @Transform(trimString)
   @IsString()
-  @MinLength(1)
   @MaxLength(SIGN_UP_LIMITS.name)
   @IsOptional()
   name?: string;
@@ -615,12 +619,6 @@ export class UpdateHostedTournamentSettingsDto {
   reason?: string;
 }
 
-export class AddOrganizerDto {
-  @IsString()
-  @MinLength(1)
-  coachId!: string;
-}
-
 export const ORGANIZER_NAME_MIN = 3;
 export const ORGANIZER_NAME_MAX = 24;
 export const ORGANIZER_NAME_PATTERN = /^[\p{L}\p{N}](?:[^\p{C}]*[\p{L}\p{N}])?$/u;
@@ -635,9 +633,20 @@ export const IsOrganizerName = () =>
     }),
   );
 
+export const IsNickname = () =>
+  applyDecorators(
+    Transform(blankToUndefined),
+    IsOptional(),
+    IsString(),
+    Length(ORGANIZER_NAME_MIN, ORGANIZER_NAME_MAX),
+    Matches(ORGANIZER_NAME_PATTERN, {
+      message: "name must start and end with a letter or number",
+    }),
+  );
+
 export class OrganizerNameDto {
-  @IsOrganizerName()
-  name!: string;
+  @IsNickname()
+  name?: string;
 }
 
 export class CreateTournamentDto {
@@ -646,9 +655,6 @@ export class CreateTournamentDto {
   @MinLength(1)
   @MaxLength(80)
   name!: string;
-
-  @IsOrganizerName()
-  ownerName!: string;
 
   @IsDate()
   @Type(() => Date)
@@ -683,7 +689,10 @@ export class CreateTournamentDto {
   tierListSlug?: string;
 }
 
-export class CreateOrganizerInviteDto extends OrganizerNameDto {}
+export class CreateOrganizerInviteDto {
+  @IsOrganizerName()
+  name!: string;
+}
 
 export class OrganizerInviteTokenDto {
   @IsString()
@@ -693,7 +702,6 @@ export class OrganizerInviteTokenDto {
 }
 
 export class AcceptOrganizerInviteDto extends OrganizerInviteTokenDto {
-  @IsOrganizerName()
-  @IsOptional()
+  @IsNickname()
   name?: string;
 }

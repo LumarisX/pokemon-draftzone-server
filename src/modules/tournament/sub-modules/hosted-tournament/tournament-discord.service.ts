@@ -11,7 +11,7 @@ import {
   SlashCommandBuilder,
 } from "discord.js";
 import { HostedTournamentRepository } from "./hosted-tournament.repository";
-import { hashInviteToken } from "./tournament-organizer.service";
+import { hashInviteToken } from "@core/invite-token";
 
 export const DISCORD_LINK_CODE_TTL_MS = 15 * 60 * 1000;
 const DISCORD_LINK_CODE_LENGTH = 12;

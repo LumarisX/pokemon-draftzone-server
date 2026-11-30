@@ -1,7 +1,9 @@
 import { CoachRepository } from "@modules/coach/coach.repository";
+import { CoachDocument } from "@modules/coach/coach.schema";
 import { TeamRepository } from "@modules/team/team.repository";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { TournamentApplicationRepository } from "@modules/tournament-application/tournament-application.repository";
+import { TournamentApplicationDocument } from "@modules/tournament-application/tournament-application.schema";
 import { Injectable } from "@nestjs/common";
 
 export interface DiscordNameSyncResult {
@@ -66,6 +68,19 @@ export class DiscordNameSyncService {
     runningCoachIds: string[];
     runningApplicationIds: string[];
   }> {
+    const { coaches, applications } = await this.findRunningSignUps(accountId);
+    return {
+      runningCoachIds: coaches.map((coach) => coach._id.toString()),
+      runningApplicationIds: applications.map((application) =>
+        application._id.toString(),
+      ),
+    };
+  }
+
+  async findRunningSignUps(accountId: string): Promise<{
+    coaches: CoachDocument[];
+    applications: TournamentApplicationDocument[];
+  }> {
     const [coaches, applications] = await Promise.all([
       this.coachRepo.findRunningByAuth0Id(accountId),
       this.applicationRepo.findAllByApplicant(accountId),
@@ -86,27 +101,25 @@ export class DiscordNameSyncService {
       ...candidateTournamentIds,
     ]);
 
-    const runningCoachIds = coaches
-      .filter((coach) => {
-        const tournamentId = tournamentByTeam.get(coach.teamId.toString());
-        return tournamentId !== undefined && !finished.has(tournamentId);
-      })
-      .map((coach) => coach._id.toString());
-    const runningCoachSet = new Set(runningCoachIds);
+    const runningCoaches = coaches.filter((coach) => {
+      const tournamentId = tournamentByTeam.get(coach.teamId.toString());
+      return tournamentId !== undefined && !finished.has(tournamentId);
+    });
+    const runningCoachSet = new Set(
+      runningCoaches.map((coach) => coach._id.toString()),
+    );
 
-    const runningApplicationIds = applications
-      .filter((application) => {
-        if (finished.has(application.tournamentId.toString())) return false;
-        if (application.status === "pending") return true;
-        if (application.status === "waitlisted") return true;
-        return (
-          application.status === "approved" &&
-          !!application.resultingCoachId &&
-          runningCoachSet.has(application.resultingCoachId.toString())
-        );
-      })
-      .map((application) => application._id.toString());
+    const runningApplications = applications.filter((application) => {
+      if (finished.has(application.tournamentId.toString())) return false;
+      if (application.status === "pending") return true;
+      if (application.status === "waitlisted") return true;
+      return (
+        application.status === "approved" &&
+        !!application.resultingCoachId &&
+        runningCoachSet.has(application.resultingCoachId.toString())
+      );
+    });
 
-    return { runningCoachIds, runningApplicationIds };
+    return { coaches: runningCoaches, applications: runningApplications };
   }
 }

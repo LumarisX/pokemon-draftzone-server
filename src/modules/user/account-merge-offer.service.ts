@@ -114,8 +114,8 @@ export class AccountMergeOfferService {
     ] = await Promise.all([
       this.repository.participantTournaments(first),
       this.repository.participantTournaments(second),
-      this.repository.staffTournaments(first),
-      this.repository.staffTournaments(second),
+      this.repository.organizedLeagues(first),
+      this.repository.organizedLeagues(second),
       this.repository.liveDraftTournaments(first),
       this.repository.liveDraftTournaments(second),
       this.repository.planCounts(first),
@@ -130,15 +130,18 @@ export class AccountMergeOfferService {
     const bothStaff = shared(firstStaff, secondStaff);
     const live = [...new Set([...firstLive, ...secondLive])];
 
-    const names = await this.repository.tournamentNames([
-      ...new Set([...bothParticipate, ...bothStaff, ...live]),
+    const [names, leagueNames] = await Promise.all([
+      this.repository.tournamentNames([
+        ...new Set([...bothParticipate, ...live]),
+      ]),
+      this.repository.leagueNames(bothStaff),
     ]);
     return [
       ...bothParticipate.map(
         (id) => `Both accounts are in ${bothNamed(names, id)}.`,
       ),
       ...bothStaff.map(
-        (id) => `Both accounts hold a staff seat in ${bothNamed(names, id)}.`,
+        (id) => `Both accounts organize ${leagueNames.get(id) ?? "a league"}.`,
       ),
       ...live.map(
         (id) =>

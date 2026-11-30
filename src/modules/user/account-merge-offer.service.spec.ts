@@ -57,11 +57,14 @@ function setup(internal = true) {
       plans: 6,
     })),
     participantTournaments: jest.fn(async (id: string) => participants[id]),
-    staffTournaments: jest.fn(async (id: string) => staff[id]),
+    organizedLeagues: jest.fn(async (id: string) => staff[id]),
     liveDraftTournaments: jest.fn(async (id: string) => live[id]),
     tournamentNames: jest.fn(
       async (ids: string[]) =>
         new Map(ids.map((id) => [id, id === "t1" ? "Spring Cup" : "Fall Cup"])),
+    ),
+    leagueNames: jest.fn(
+      async (ids: string[]) => new Map(ids.map((id) => [id, "Kanto League"])),
     ),
   };
   const cache = new AppCacheService(createCache());
@@ -155,16 +158,14 @@ describe("AccountMergeOfferService", () => {
     expect(offer!.blockers).toEqual(["Both accounts are in Spring Cup."]);
   });
 
-  it("blocks when both accounts hold a staff seat in the same tournament", async () => {
+  it("blocks when both accounts organize the same league", async () => {
     const ctx = setup();
-    ctx.staff[CURRENT] = ["t2"];
-    ctx.staff[OTHER] = ["t2", "t3"];
+    ctx.staff[CURRENT] = ["l2"];
+    ctx.staff[OTHER] = ["l2", "l3"];
 
     const offer = await ctx.service.create(CURRENT, OTHER, DISCORD);
 
-    expect(offer!.blockers).toEqual([
-      "Both accounts hold a staff seat in Fall Cup.",
-    ]);
+    expect(offer!.blockers).toEqual(["Both accounts organize Kanto League."]);
   });
 
   it("blocks while either account is coaching in a draft in progress", async () => {

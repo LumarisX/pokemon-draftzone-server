@@ -881,6 +881,8 @@ export class HostedTournamentService {
 
     const { discordName, discordId } =
       await this.userService.claimSignUpDiscord(sub, tournament.requireDiscord);
+    const name =
+      dto.name ?? (await this.userService.displayNameOf(sub)) ?? "Coach";
 
     const identity = dto.identity
       ? await this.identityFor(dto.identity, sub)
@@ -913,7 +915,7 @@ export class HostedTournamentService {
     const application = await this.applicationRepo.create({
       tournamentId: tournament.id,
       auth0Id: sub,
-      name: dto.name,
+      name,
       gameName: dto.gameName,
       discordName,
       discordId,
@@ -932,7 +934,7 @@ export class HostedTournamentService {
 
     this.events.emit(TOURNAMENT_EVENTS.applicationSubmitted, {
       tournament,
-      signUp: { ...dto, discordName, teamName, logo },
+      signUp: { ...dto, name, discordName, teamName, logo },
       answers,
     } satisfies ApplicationSubmittedEvent);
 
@@ -1586,14 +1588,19 @@ export class HostedTournamentService {
       sub,
     );
 
-    const changes = Object.fromEntries(
+    const changes: Record<string, unknown> = Object.fromEntries(
       Object.entries(dto).filter(([, value]) => value !== undefined),
     );
-    if (Object.keys(changes).length) {
-      await this.coachRepo.update(coach._id, changes);
+    if (changes["name"] === "") {
+      const displayName = await this.userService.displayNameOf(coach.auth0Id);
+      if (displayName) changes["name"] = displayName;
+      else delete changes["name"];
     }
+    const saved = Object.keys(changes).length
+      ? await this.coachRepo.update(coach._id, changes)
+      : coach;
 
-    return { message: "Details updated." };
+    return { message: "Details updated.", name: saved.name };
   }
 
   private async loadCoachForEdit(
@@ -1982,10 +1989,12 @@ export class HostedTournamentService {
         .results;
       outcomeWrite = "record";
       update["completedAt"] = new Date();
+      update["finalOrganizers"] = tournament.organizersNow();
     } else if (dto.completed === false && tournament.completed) {
       outcomeWrite = "clear";
       update["completedAt"] = null;
       update["archived"] = null;
+      update["finalOrganizers"] = null;
     }
     if (dto.matchSettings !== undefined)
       update["matchSettings"] = {

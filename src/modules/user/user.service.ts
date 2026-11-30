@@ -3,12 +3,15 @@ import { CacheKeys } from "@core/cache/cache-keys";
 import { PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
 import { Injectable } from "@nestjs/common";
+import { EventEmitter2 } from "@nestjs/event-emitter";
 import { AccountIdentityService } from "./account-identity.service";
 import { DiscordConnectService } from "./discord-connect.service";
 import { UserSignInRepository } from "./user-sign-in.repository";
 import { User, UserSettings } from "./user.domain";
 import { UpdateProfileDto, UserSettingsDto } from "./user.dto";
+import { DisplayNameChangedEvent, USER_EVENTS } from "./user.events";
 import {
+  displayNameOrFallback,
   GAME_NAME_MAX,
   isValidTimeZone,
   normalizeDisplayName,
@@ -29,9 +32,29 @@ export class UserService {
     private readonly identity: AccountIdentityService,
     private readonly signIns: UserSignInRepository,
     private readonly discordConnect: DiscordConnectService,
+    private readonly events: EventEmitter2,
   ) {}
 
   private readonly signInEpochs = new Map<string, number>();
+
+  async displayNameOf(accountId: string): Promise<string | null> {
+    const person = (await this.namesFor([accountId])).get(accountId);
+    if (!person) return null;
+    return displayNameOrFallback(person.displayName, person.username);
+  }
+
+  private announceDisplayName(
+    accountId: string,
+    previous: string,
+    next: string,
+  ): void {
+    if (previous === next) return;
+    this.events.emit(USER_EVENTS.displayNameChanged, {
+      accountId,
+      previous,
+      next,
+    } satisfies DisplayNameChangedEvent);
+  }
 
   async namesFor(
     accountIds: ReadonlyArray<string | null | undefined>,
@@ -75,11 +98,13 @@ export class UserService {
     const accountId = await this.userRepository.profileOwnerSub(profileId);
     if (!accountId) throw new PDZError(ErrorCodes.USER.ACCOUNT_NOT_FOUND);
 
+    const previous = await this.displayNameOf(accountId);
     const displayName = randomCoachName();
     await this.userRepository.applyChanges(accountId, {
       set: { displayName },
     });
     await this.appCache.invalidate(CacheKeys.user(accountId));
+    if (previous) this.announceDisplayName(accountId, previous, displayName);
     return { accountId, profileId, displayName };
   }
 
@@ -272,6 +297,13 @@ export class UserService {
       unset,
     });
     await this.appCache.invalidate(CacheKeys.user(sub));
+    if (typeof set.displayName === "string") {
+      this.announceDisplayName(
+        sub,
+        displayNameOrFallback(user.displayName, user.username),
+        set.displayName,
+      );
+    }
     return updated;
   }
 

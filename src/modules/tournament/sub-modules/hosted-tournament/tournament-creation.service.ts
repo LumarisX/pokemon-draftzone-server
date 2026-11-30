@@ -2,13 +2,14 @@ import { TransactionRunner } from "@core/database/transaction-runner";
 import { nullIfNotFound, PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
 import { DraftRepository } from "@modules/draft/draft.repository";
-import { leagueRole } from "@modules/league/league-access";
+import { leagueRole, organizerName } from "@modules/league/league-access";
 import { LeagueRepository } from "@modules/league/league.repository";
 import { TierListAccessService } from "@modules/tier-list/tier-list-access.service";
 import { TierListHistoryService } from "@modules/tier-list/tier-list-history.service";
 import { TierList, upstreamOf } from "@modules/tier-list/tier-list.domain";
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
 import { toState } from "@modules/tier-list/tier-list.state";
+import { UserService } from "@modules/user/user.service";
 import { Injectable } from "@nestjs/common";
 import { Types } from "mongoose";
 import { assertRosterRules } from "./hosted-tournament.domain";
@@ -79,6 +80,7 @@ export class TournamentCreationService {
     private readonly draftRepo: DraftRepository,
     private readonly tierListAccess: TierListAccessService,
     private readonly tierListHistory: TierListHistoryService,
+    private readonly userService: UserService,
   ) {}
 
   async createTournament(
@@ -88,7 +90,8 @@ export class TournamentCreationService {
   ) {
     const league = await this.leagueRepo.findBySlug(leagueSlug);
     const role = leagueRole(league, sub);
-    if (!role) throw new PDZError(ErrorCodes.LEAGUE.NOT_ADMIN, { leagueSlug });
+    if (!role)
+      throw new PDZError(ErrorCodes.LEAGUE.NOT_ORGANIZER, { leagueSlug });
     if (role === "owner") await this.hosting.assertCanCreateTournament(sub);
 
     const source = dto.copyFrom
@@ -139,20 +142,16 @@ export class TournamentCreationService {
       })),
     });
 
+    const creatorName =
+      organizerName(league, sub) ??
+      (await this.userService.displayNameOf(sub)) ??
+      "Organizer";
+
     const created = await this.transactions.run(async () => {
       const tournament = await this.tournamentRepo.create({
         ...(source ? carriedSettings(source) : {}),
         name: dto.name,
         league: league._id,
-        ...(role === "owner"
-          ? { ownerName: { sub, name: dto.ownerName }, staff: [] }
-          : {
-              ownerName:
-                source?.ownerName?.sub === league.owner
-                  ? source.ownerName
-                  : undefined,
-              staff: [{ sub, name: dto.ownerName, role: "organizer" as const }],
-            }),
         signUpDeadline: dto.signUpDeadline ?? defaultSignUpDeadline(),
         signUpAccess: "closed",
         forfeit: source?.forfeit ?? { gameDiff: 0, pokemonDiff: 0 },
@@ -165,7 +164,7 @@ export class TournamentCreationService {
           sourceTierList,
           tournament._id,
           sub,
-          dto.ownerName,
+          creatorName,
         );
         await this.tournamentRepo.updateSettings(tournament._id, {
           tierList: copyId,

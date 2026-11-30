@@ -125,6 +125,20 @@ export class TournamentApplicationRepository {
     return result.modifiedCount;
   }
 
+  async setName(
+    applicationIds: (Types.ObjectId | string)[],
+    name: string,
+  ): Promise<number> {
+    if (applicationIds.length === 0) return 0;
+    const result = await this.applicationModel
+      .updateMany(
+        { _id: { $in: applicationIds.map((id) => this.toObjectId(id)) } },
+        { $set: { name } },
+      )
+      .exec();
+    return result.modifiedCount;
+  }
+
   async setDiscordIdentity(
     applicationIds: (Types.ObjectId | string)[],
     discordName: string,

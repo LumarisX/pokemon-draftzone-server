@@ -1,7 +1,6 @@
 import { generateSlug } from "@core/slug";
 import { LeagueEntity } from "@modules/league/league.schema";
 import { TIEBREAKERS, Tiebreaker } from "@modules/stage/domain/scoring";
-import { STAFF_ROLES, StaffRole } from "@modules/tournament/tournament-policy";
 import {
   DraftCountEntity,
   DraftCountSchema,
@@ -11,30 +10,18 @@ import { HydratedDocument, SchemaTypes, Types } from "mongoose";
 import { tournamentReadCache } from "./tournament-read-cache";
 
 @Schema({ _id: false })
-export class OrganizerNameEntity {
+export class FinalOrganizerEntity {
   @Prop({ required: true })
   sub!: string;
 
-  @Prop({ required: true })
-  name!: string;
+  @Prop({ type: String })
+  name?: string | null;
+
+  @Prop({ default: false })
+  owner!: boolean;
 }
-export const OrganizerNameSchema =
-  SchemaFactory.createForClass(OrganizerNameEntity);
-
-@Schema({ _id: false })
-export class TournamentStaffEntity {
-  @Prop({ required: true })
-  sub!: string;
-
-  @Prop()
-  name?: string;
-
-  @Prop({ type: String, enum: STAFF_ROLES, required: true })
-  role!: StaffRole;
-}
-export const TournamentStaffSchema = SchemaFactory.createForClass(
-  TournamentStaffEntity,
-);
+export const FinalOrganizerSchema =
+  SchemaFactory.createForClass(FinalOrganizerEntity);
 
 @Schema({ _id: false })
 export class TierRequirementEntity {
@@ -372,11 +359,8 @@ export class HostedTournamentEntity {
   })
   league!: Types.ObjectId;
 
-  @Prop({ type: [TournamentStaffSchema], default: [] })
-  staff!: TournamentStaffEntity[];
-
-  @Prop({ type: OrganizerNameSchema })
-  ownerName?: OrganizerNameEntity;
+  @Prop({ type: [FinalOrganizerSchema], default: undefined })
+  finalOrganizers?: FinalOrganizerEntity[];
 
   @Prop({ type: SchemaTypes.ObjectId })
   tierList?: Types.ObjectId;
@@ -490,7 +474,6 @@ export const HostedTournamentSchema = SchemaFactory.createForClass(
 );
 
 HostedTournamentSchema.index({ "discordLinkCode.hash": 1 }, { sparse: true });
-HostedTournamentSchema.index({ "staff.sub": 1 });
 HostedTournamentSchema.index({ "adSettings.advertise": 1, signUpDeadline: 1 });
 
 const clearTournamentReads = () => tournamentReadCache.clear();

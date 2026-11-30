@@ -8,7 +8,7 @@ import {
   DRAFTZONE_COMMAND,
   TournamentDiscordService,
 } from "./tournament-discord.service";
-import { hashInviteToken } from "./tournament-organizer.service";
+import { hashInviteToken } from "@core/invite-token";
 
 const GUILD_ID = "111111111111111111";
 

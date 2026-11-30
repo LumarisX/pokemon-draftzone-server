@@ -7,11 +7,13 @@ export const ACCOUNT_FOOTPRINT: readonly FootprintSource[] = [
   { collection: "leaguecoaches", fields: ["auth0Id"] },
   { collection: "tournamentapplications", fields: ["auth0Id", "decidedBy"] },
   { collection: "tournamentmessages", fields: ["author", "deletedBy"] },
-  { collection: "leagues", fields: ["owner", "admins.sub"] },
+  { collection: "leagues", fields: ["owner", "organizers.sub", "admins.sub"] },
+  { collection: "leagueorganizerinvites", fields: ["createdBy", "acceptedBy"] },
   { collection: "leagueadmininvites", fields: ["createdBy", "acceptedBy"] },
   {
     collection: "leaguetournaments",
     fields: [
+      "finalOrganizers.sub",
       "ownerName.sub",
       "staff.sub",
       "trades.submittedBy",

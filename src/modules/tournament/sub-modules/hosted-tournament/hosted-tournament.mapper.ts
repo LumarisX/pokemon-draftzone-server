@@ -12,7 +12,26 @@ import {
 } from "./hosted-tournament.domain";
 import { HostedTournamentDocument } from "./hosted-tournament.schema";
 
-export type TournamentLeague = { owner: string; slug: string; name: string };
+export type TournamentLeague = {
+  owner: string;
+  slug: string;
+  name: string;
+  ownerName?: string | null;
+  organizers?: readonly { sub: string; name: string }[];
+};
+
+export function tournamentLeague(league: TournamentLeague): TournamentLeague {
+  return {
+    owner: league.owner,
+    slug: league.slug,
+    name: league.name,
+    ownerName: league.ownerName ?? null,
+    organizers: (league.organizers ?? []).map(({ sub, name }) => ({
+      sub,
+      name,
+    })),
+  };
+}
 
 export type TournamentTierListMeta = { format: string; ruleset: string } | null;
 
@@ -49,14 +68,15 @@ export class HostedTournamentMapper {
       leagueSlug: league.slug,
       leagueName: league.name,
       completedAt: HostedTournamentMapper.completedAt(doc),
-      staff: (doc.staff ?? []).map(({ sub, name, role }) => ({
+      staff: (league.organizers ?? [])
+        .filter(({ sub }) => sub !== league.owner)
+        .map(({ sub, name }) => ({ sub, name, role: "organizer" as const })),
+      ownerName: league.ownerName ?? undefined,
+      finalOrganizers: doc.finalOrganizers?.map(({ sub, name, owner }) => ({
         sub,
-        name,
-        role,
+        name: name ?? null,
+        owner: owner === true,
       })),
-      ownerName: doc.ownerName
-        ? { sub: doc.ownerName.sub, name: doc.ownerName.name }
-        : undefined,
       tierListId: doc.tierList?.toString() ?? "",
       rules: doc.rules.map(
         (rule) => new TournamentRule({ title: rule.title, body: rule.body }),

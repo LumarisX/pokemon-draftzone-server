@@ -6,9 +6,11 @@ const PLAN_INVENTORY: Record<string, string[]> = {
   leaguecoaches: ["auth0Id"],
   tournamentapplications: ["auth0Id", "decidedBy"],
   tournamentmessages: ["author", "deletedBy"],
-  leagues: ["owner", "admins.sub"],
+  leagues: ["owner", "organizers.sub", "admins.sub"],
+  leagueorganizerinvites: ["createdBy", "acceptedBy"],
   leagueadmininvites: ["createdBy", "acceptedBy"],
   leaguetournaments: [
+    "finalOrganizers.sub",
     "ownerName.sub",
     "staff.sub",
     "trades.submittedBy",
@@ -45,15 +47,15 @@ describe("ACCOUNT_FOOTPRINT", () => {
     expect(table).toEqual(expected);
   });
 
-  it("covers 36 fields in 23 collections once the users row is counted", () => {
+  it("covers 40 fields in 24 collections once the users row is counted", () => {
     const fields = ACCOUNT_FOOTPRINT.reduce(
       (total, source) => total + source.fields.length,
       1,
     );
 
-    expect(fields).toBe(36);
-    expect(ACCOUNT_FOOTPRINT.length + 1).toBe(23);
-    expect(Object.values(PLAN_INVENTORY).flat()).toHaveLength(36);
+    expect(fields).toBe(40);
+    expect(ACCOUNT_FOOTPRINT.length + 1).toBe(24);
+    expect(Object.values(PLAN_INVENTORY).flat()).toHaveLength(40);
   });
 
   it("never lists a collection twice", () => {

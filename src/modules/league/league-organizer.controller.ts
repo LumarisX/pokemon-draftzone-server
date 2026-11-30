@@ -18,76 +18,81 @@ import {
   Post,
   UseGuards,
 } from "@nestjs/common";
-import { LeagueAdminService } from "./league-admin.service";
+import { LeagueOrganizerService } from "./league-organizer.service";
 
 @Controller("leagues/:leagueSlug")
 @UseGuards(JwtAuthGuard)
-export class LeagueAdminController {
-  constructor(private readonly adminService: LeagueAdminService) {}
+export class LeagueOrganizerController {
+  constructor(private readonly organizerService: LeagueOrganizerService) {}
 
-  @Get("admins")
-  async getAdmins(
+  @Get("organizers")
+  async getOrganizers(
     @Param("leagueSlug") leagueSlug: string,
     @User() sub: string,
   ) {
-    return this.adminService.getAdmins(leagueSlug, sub);
+    return this.organizerService.getOrganizers(leagueSlug, sub);
   }
 
-  @Delete("admins/:adminSub")
-  async removeAdmin(
+  @Delete("organizers/:organizerSub")
+  async removeOrganizer(
     @Param("leagueSlug") leagueSlug: string,
-    @Param("adminSub") adminSub: string,
+    @Param("organizerSub") organizerSub: string,
     @User() sub: string,
   ) {
-    return this.adminService.removeAdmin(leagueSlug, sub, adminSub);
+    return this.organizerService.removeOrganizer(leagueSlug, sub, organizerSub);
   }
 
-  @Patch("admins/:adminSub/name")
-  async renameAdmin(
+  @Patch("organizers/:organizerSub/name")
+  async renameOrganizer(
     @Param("leagueSlug") leagueSlug: string,
-    @Param("adminSub") adminSub: string,
+    @Param("organizerSub") organizerSub: string,
     @User() sub: string,
     @Body() body: OrganizerNameDto,
   ) {
-    return this.adminService.renameAdmin(leagueSlug, sub, adminSub, body.name);
+    return this.organizerService.renameOrganizer(
+      leagueSlug,
+      sub,
+      organizerSub,
+      body.name,
+    );
   }
 
-  @Post("admins/invites")
+  @Post("organizers/invites")
   async createInvite(
     @Param("leagueSlug") leagueSlug: string,
     @User() sub: string,
     @Body() body: CreateOrganizerInviteDto,
   ) {
-    return this.adminService.createInvite(leagueSlug, sub, body.name);
+    return this.organizerService.createInvite(leagueSlug, sub, body.name);
   }
 
-  @Delete("admins/invites/:inviteId")
+  @Delete("organizers/invites/:inviteId")
   async revokeInvite(
     @Param("leagueSlug") leagueSlug: string,
     @Param("inviteId") inviteId: string,
     @User() sub: string,
   ) {
-    return this.adminService.revokeInvite(leagueSlug, sub, inviteId);
+    return this.organizerService.revokeInvite(leagueSlug, sub, inviteId);
   }
 
-  @Post("admin-invites/preview")
+  @Post("organizer-invites/preview")
   @HttpCode(HttpStatus.OK)
   async previewInvite(
     @Param("leagueSlug") leagueSlug: string,
     @User() sub: string,
     @Body() body: OrganizerInviteTokenDto,
   ) {
-    return this.adminService.previewInvite(leagueSlug, sub, body.token);
+    return this.organizerService.previewInvite(leagueSlug, sub, body.token);
   }
 
-  @Post("admin-invites/accept")
+  @Post("organizer-invites/accept")
   @HttpCode(HttpStatus.OK)
   async acceptInvite(
     @Param("leagueSlug") leagueSlug: string,
     @User() sub: string,
     @Body() body: AcceptOrganizerInviteDto,
   ) {
-    return this.adminService.acceptInvite(
+    return this.organizerService.acceptInvite(
       leagueSlug,
       sub,
       body.token,

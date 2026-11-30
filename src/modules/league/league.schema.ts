@@ -1,11 +1,12 @@
 import { generateSlug } from "@core/slug";
+import { tournamentReadCache } from "@modules/tournament/sub-modules/hosted-tournament/tournament-read-cache";
 import { Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
 import { HydratedDocument } from "mongoose";
 
 export type LeagueDocument = HydratedDocument<LeagueEntity>;
 
 @Schema({ _id: false })
-export class LeagueAdminEntity {
+export class LeagueOrganizerEntity {
   @Prop({ required: true })
   sub!: string;
 
@@ -13,7 +14,9 @@ export class LeagueAdminEntity {
   name!: string;
 }
 
-const LeagueAdminSchema = SchemaFactory.createForClass(LeagueAdminEntity);
+const LeagueOrganizerSchema = SchemaFactory.createForClass(
+  LeagueOrganizerEntity,
+);
 
 @Schema({
   timestamps: true,
@@ -32,8 +35,11 @@ export class LeagueEntity {
   @Prop({ required: true })
   owner!: string;
 
-  @Prop({ type: [LeagueAdminSchema], default: [] })
-  admins!: LeagueAdminEntity[];
+  @Prop()
+  ownerName?: string;
+
+  @Prop({ type: [LeagueOrganizerSchema], default: [] })
+  organizers!: LeagueOrganizerEntity[];
 
   @Prop()
   logo?: string;
@@ -43,4 +49,20 @@ export class LeagueEntity {
 }
 
 export const LeagueSchema = SchemaFactory.createForClass(LeagueEntity);
-LeagueSchema.index({ "admins.sub": 1 });
+LeagueSchema.index({ "organizers.sub": 1 });
+
+const clearTournamentReads = () => tournamentReadCache.clear();
+LeagueSchema.post("save", clearTournamentReads);
+LeagueSchema.post(
+  [
+    "updateOne",
+    "updateMany",
+    "findOneAndUpdate",
+    "findOneAndReplace",
+    "replaceOne",
+    "deleteOne",
+    "deleteMany",
+    "findOneAndDelete",
+  ],
+  clearTournamentReads,
+);

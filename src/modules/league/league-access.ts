@@ -1,8 +1,9 @@
-export type LeagueRole = "owner" | "admin";
+export type LeagueRole = "owner" | "organizer";
 
-type LeagueMembers = {
+export type LeagueMembers = {
   owner: string;
-  admins?: readonly { sub: string; name: string }[];
+  ownerName?: string | null;
+  organizers?: readonly { sub: string; name: string }[];
 };
 
 export function leagueRole(
@@ -11,12 +12,17 @@ export function leagueRole(
 ): LeagueRole | null {
   if (!sub) return null;
   if (league.owner === sub) return "owner";
-  return league.admins?.some((admin) => admin.sub === sub) ? "admin" : null;
+  return league.organizers?.some((organizer) => organizer.sub === sub)
+    ? "organizer"
+    : null;
 }
 
-export function adminName(
+export function organizerName(
   league: LeagueMembers,
   sub: string,
 ): string | null {
-  return league.admins?.find((admin) => admin.sub === sub)?.name ?? null;
+  if (sub === league.owner) return league.ownerName ?? null;
+  return (
+    league.organizers?.find((organizer) => organizer.sub === sub)?.name ?? null
+  );
 }

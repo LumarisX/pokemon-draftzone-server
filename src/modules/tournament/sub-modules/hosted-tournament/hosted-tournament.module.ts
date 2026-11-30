@@ -12,32 +12,21 @@ import { UploadsModule } from "@modules/upload/upload.module";
 import { UserModule } from "@modules/user/user.module";
 import { Module } from "@nestjs/common";
 import { APP_GUARD } from "@nestjs/core";
-import { MongooseModule } from "@nestjs/mongoose";
 import { HostedTournamentCoreModule } from "./hosted-tournament-core.module";
 import { HostingAccessModule } from "./hosting-access.module";
 import { HostedTournamentController } from "./hosted-tournament.controller";
 import { TeamIdentityModule } from "@modules/team-identity/team-identity.module";
 import { HostedTournamentService } from "./hosted-tournament.service";
 import { TeamIdentityLibraryController } from "./team-identity-library.controller";
-import { OrganizerInviteRepository } from "./organizer-invite.repository";
-import {
-  OrganizerInviteEntity,
-  OrganizerInviteSchema,
-} from "./organizer-invite.schema";
 import { TournamentCreationController } from "./tournament-creation.controller";
 import { TournamentCreationService } from "./tournament-creation.service";
 import { TournamentDiscordController } from "./tournament-discord.controller";
 import { TournamentDiscordService } from "./tournament-discord.service";
 import { TournamentNotificationsService } from "./tournament-notifications.service";
-import { TournamentOrganizerController } from "./tournament-organizer.controller";
 import { TournamentOpenGuard } from "./tournament-open.guard";
-import { TournamentOrganizerService } from "./tournament-organizer.service";
 
 @Module({
   imports: [
-    MongooseModule.forFeature([
-      { name: OrganizerInviteEntity.name, schema: OrganizerInviteSchema },
-    ]),
     HostedTournamentCoreModule,
     HostingAccessModule,
     LeagueCoreModule,
@@ -56,7 +45,6 @@ import { TournamentOrganizerService } from "./tournament-organizer.service";
   ],
   controllers: [
     HostedTournamentController,
-    TournamentOrganizerController,
     TournamentDiscordController,
     TournamentCreationController,
     TeamIdentityLibraryController,
@@ -64,10 +52,8 @@ import { TournamentOrganizerService } from "./tournament-organizer.service";
   providers: [
     HostedTournamentService,
     TournamentCreationService,
-    TournamentOrganizerService,
     TournamentDiscordService,
     TournamentNotificationsService,
-    OrganizerInviteRepository,
     { provide: APP_GUARD, useClass: TournamentOpenGuard },
   ],
   exports: [HostedTournamentCoreModule],

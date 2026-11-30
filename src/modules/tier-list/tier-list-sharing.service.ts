@@ -1,7 +1,10 @@
 import { PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
 import { generateSlug } from "@core/slug";
-import { Injectable } from "@nestjs/common";
+import { DisplayNameChangedEvent, USER_EVENTS } from "@modules/user/user.events";
+import { UserService } from "@modules/user/user.service";
+import { Injectable, Logger } from "@nestjs/common";
+import { OnEvent } from "@nestjs/event-emitter";
 import { createHash } from "crypto";
 import { TierListAccessService } from "./tier-list-access.service";
 import { TierListInviteRepository } from "./tier-list-invite.repository";
@@ -22,11 +25,30 @@ export function memberId(sub: string): string {
 
 @Injectable()
 export class TierListSharingService {
+  private readonly logger = new Logger(TierListSharingService.name);
+
   constructor(
     private readonly access: TierListAccessService,
     private readonly tierListRepo: TierListRepository,
     private readonly inviteRepo: TierListInviteRepository,
+    private readonly userService: UserService,
   ) {}
+
+  @OnEvent(USER_EVENTS.displayNameChanged, { async: true })
+  async followDisplayName({
+    accountId,
+    previous,
+    next,
+  }: DisplayNameChangedEvent): Promise<void> {
+    try {
+      await this.tierListRepo.renameMemberEverywhere(accountId, previous, next);
+    } catch (error) {
+      this.logger.warn(
+        `Failed to carry a display name change to ${accountId}'s tier lists`,
+        error,
+      );
+    }
+  }
 
   private async preset(slug: string, sub: string | undefined, needed: "view" | "manage") {
     const resolved = await this.access.resolve(slug, sub, needed);
@@ -115,7 +137,7 @@ export class TierListSharingService {
     };
   }
 
-  async acceptInvite(token: string, sub: string, name: string) {
+  async acceptInvite(token: string, sub: string, nickname?: string) {
     const tokenHash = hashToken(token);
     const pending = await this.inviteRepo.findOpenByHash(tokenHash);
     if (!pending) throw new PDZError(ErrorCodes.TIER_LIST.INVITE_INVALID);
@@ -123,12 +145,15 @@ export class TierListSharingService {
     if (tierList.createdBy === sub || tierList.memberRole(sub))
       return { slug: tierList.slug };
 
+    const name =
+      nickname?.trim() || (await this.userService.displayNameOf(sub)) || undefined;
+
     const claimed = await this.inviteRepo.claim(tokenHash, sub);
     if (!claimed) throw new PDZError(ErrorCodes.TIER_LIST.INVITE_INVALID);
 
     const added = await this.tierListRepo.addMember(tierList.id, {
       sub,
-      name: name.trim(),
+      name,
       role: claimed.role,
     });
     if (!added) await this.inviteRepo.release(claimed._id, sub);

@@ -1,18 +1,19 @@
 import { Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
 import { HydratedDocument, SchemaTypes, Types } from "mongoose";
-import { HostedTournamentEntity } from "./hosted-tournament.schema";
+import { LeagueEntity } from "./league.schema";
 
-export type OrganizerInviteDocument = HydratedDocument<OrganizerInviteEntity>;
+export type LeagueOrganizerInviteDocument =
+  HydratedDocument<LeagueOrganizerInviteEntity>;
 
-@Schema({ timestamps: true, collection: "organizerinvites" })
-export class OrganizerInviteEntity {
+@Schema({ timestamps: true, collection: "leagueorganizerinvites" })
+export class LeagueOrganizerInviteEntity {
   @Prop({
     type: SchemaTypes.ObjectId,
-    ref: HostedTournamentEntity.name,
+    ref: LeagueEntity.name,
     required: true,
     index: true,
   })
-  tournamentId!: Types.ObjectId;
+  leagueId!: Types.ObjectId;
 
   @Prop({ required: true, unique: true })
   tokenHash!: string;
@@ -35,6 +36,6 @@ export class OrganizerInviteEntity {
   createdAt?: Date;
 }
 
-export const OrganizerInviteSchema = SchemaFactory.createForClass(
-  OrganizerInviteEntity,
+export const LeagueOrganizerInviteSchema = SchemaFactory.createForClass(
+  LeagueOrganizerInviteEntity,
 );

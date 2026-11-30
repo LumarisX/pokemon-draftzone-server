@@ -2,11 +2,11 @@ import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model, Types } from "mongoose";
 import {
-  LeagueAdminInviteDocument,
-  LeagueAdminInviteEntity,
-} from "./league-admin-invite.schema";
+  LeagueOrganizerInviteDocument,
+  LeagueOrganizerInviteEntity,
+} from "./league-organizer-invite.schema";
 
-export type CreateLeagueAdminInviteInput = {
+export type CreateLeagueOrganizerInviteInput = {
   leagueId: Types.ObjectId;
   tokenHash: string;
   name: string;
@@ -15,10 +15,10 @@ export type CreateLeagueAdminInviteInput = {
 };
 
 @Injectable()
-export class LeagueAdminInviteRepository {
+export class LeagueOrganizerInviteRepository {
   constructor(
-    @InjectModel(LeagueAdminInviteEntity.name)
-    private readonly inviteModel: Model<LeagueAdminInviteDocument>,
+    @InjectModel(LeagueOrganizerInviteEntity.name)
+    private readonly inviteModel: Model<LeagueOrganizerInviteDocument>,
   ) {}
 
   private pendingFilter(now: Date) {
@@ -26,14 +26,14 @@ export class LeagueAdminInviteRepository {
   }
 
   async create(
-    input: CreateLeagueAdminInviteInput,
-  ): Promise<LeagueAdminInviteDocument> {
+    input: CreateLeagueOrganizerInviteInput,
+  ): Promise<LeagueOrganizerInviteDocument> {
     return this.inviteModel.create(input);
   }
 
   async findPendingByLeague(
     leagueId: Types.ObjectId,
-  ): Promise<LeagueAdminInviteDocument[]> {
+  ): Promise<LeagueOrganizerInviteDocument[]> {
     return this.inviteModel
       .find({ leagueId, ...this.pendingFilter(new Date()) })
       .sort({ createdAt: 1 })
@@ -48,14 +48,14 @@ export class LeagueAdminInviteRepository {
 
   async findByTokenHash(
     tokenHash: string,
-  ): Promise<LeagueAdminInviteDocument | null> {
+  ): Promise<LeagueOrganizerInviteDocument | null> {
     return this.inviteModel.findOne({ tokenHash: { $eq: tokenHash } }).exec();
   }
 
   async claim(
     tokenHash: string,
     sub: string,
-  ): Promise<LeagueAdminInviteDocument | null> {
+  ): Promise<LeagueOrganizerInviteDocument | null> {
     const now = new Date();
     return this.inviteModel
       .findOneAndUpdate(

@@ -6,7 +6,6 @@ import { LeagueDocument } from "@modules/league/league.schema";
 import { StageRepository } from "@modules/stage/stage.repository";
 import { StageDocument } from "@modules/stage/stage.schema";
 import { TeamRepository } from "@modules/team/team.repository";
-import { StaffRole } from "@modules/tournament/tournament-policy";
 import {
   TierListDocument,
   TierListEntity,
@@ -17,6 +16,7 @@ import { Model, Types } from "mongoose";
 import { HostedTournament, TournamentRule } from "./hosted-tournament.domain";
 import {
   HostedTournamentMapper,
+  tournamentLeague,
   TournamentTierListMeta,
 } from "./hosted-tournament.mapper";
 import {
@@ -71,7 +71,7 @@ export class HostedTournamentRepository {
     );
     this.readCache.set(key, {
       doc: doc.toObject(),
-      league: { owner: league.owner, slug: league.slug, name: league.name },
+      league: tournamentLeague(league),
       stages: stages.map((stage) => stage.toObject()),
       meta,
     });
@@ -262,14 +262,10 @@ export class HostedTournamentRepository {
   }
 
   async findByStaff(sub: string): Promise<HostedTournament[]> {
-    const ownedLeagues = await this.leagueRepo.findByOwner(sub);
+    const leagues = await this.leagueRepo.findManagedBy(sub);
+    if (leagues.length === 0) return [];
     const docs = await this.hostedTournamentModel
-      .find({
-        $or: [
-          { league: { $in: ownedLeagues.map((league) => league._id) } },
-          { "staff.sub": { $eq: sub } },
-        ],
-      })
+      .find({ league: { $in: leagues.map((league) => league._id) } })
       .sort({ createdAt: -1 })
       .exec();
 
@@ -377,47 +373,6 @@ export class HostedTournamentRepository {
       .exec();
     if (!result)
       throw new PDZError(ErrorCodes.TOURNAMENT.NOT_FOUND, { tournamentId });
-  }
-
-  async addStaff(
-    tournamentId: Types.ObjectId | string,
-    member: { sub: string; name: string; role: StaffRole },
-  ) {
-    await this.hostedTournamentModel
-      .updateOne(
-        { _id: tournamentId, "staff.sub": { $ne: member.sub } },
-        { $push: { staff: member } },
-      )
-      .exec();
-  }
-
-  async setStaffName(
-    tournamentId: Types.ObjectId | string,
-    sub: string,
-    name: string,
-  ) {
-    await this.hostedTournamentModel
-      .updateOne(
-        { _id: tournamentId, "staff.sub": sub },
-        { $set: { "staff.$.name": name } },
-      )
-      .exec();
-  }
-
-  async setOwnerName(
-    tournamentId: Types.ObjectId | string,
-    sub: string,
-    name: string,
-  ) {
-    await this.hostedTournamentModel
-      .updateOne({ _id: tournamentId }, { $set: { ownerName: { sub, name } } })
-      .exec();
-  }
-
-  async removeStaff(tournamentId: Types.ObjectId | string, sub: string) {
-    await this.hostedTournamentModel
-      .updateOne({ _id: tournamentId }, { $pull: { staff: { sub } } })
-      .exec();
   }
 
   async updateSettings(

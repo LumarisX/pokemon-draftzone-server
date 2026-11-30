@@ -22,6 +22,12 @@ import {
   TournamentTradeEntity,
 } from "./hosted-tournament.schema";
 
+export type FinalOrganizer = {
+  sub: string;
+  name: string | null;
+  owner: boolean;
+};
+
 export class TierRequirement {
   tierId: string;
   required: number;
@@ -199,7 +205,8 @@ export class HostedTournament {
   leagueName: string;
   completedAt?: Date;
   staff: StaffMember[];
-  ownerName?: { sub: string; name: string };
+  ownerName?: string;
+  finalOrganizers?: FinalOrganizer[];
   tierListId: string;
   rules: TournamentRule[];
   logo?: string;
@@ -245,7 +252,8 @@ export class HostedTournament {
     leagueName: string;
     completedAt?: Date;
     staff?: StaffMember[];
-    ownerName?: { sub: string; name: string };
+    ownerName?: string;
+    finalOrganizers?: FinalOrganizer[];
     tierListId: string;
     rules: TournamentRule[];
     logo?: string;
@@ -291,6 +299,7 @@ export class HostedTournament {
     this.completedAt = props.completedAt;
     this.staff = props.staff ?? [];
     this.ownerName = props.ownerName;
+    this.finalOrganizers = props.finalOrganizers;
     this.tierListId = props.tierListId;
     this.rules = props.rules;
     this.logo = props.logo;
@@ -369,9 +378,21 @@ export class HostedTournament {
   }
 
   staffName(sub: string): string | null {
-    if (sub === this.owner)
-      return this.ownerName?.sub === sub ? this.ownerName.name : null;
+    if (sub === this.owner) return this.ownerName ?? null;
     return this.staff.find((member) => member.sub === sub)?.name ?? null;
+  }
+
+  organizersNow(): FinalOrganizer[] {
+    return [
+      { sub: this.owner, name: this.ownerName ?? null, owner: true },
+      ...this.staff
+        .filter((member) => member.sub !== this.owner)
+        .map((member) => ({
+          sub: member.sub,
+          name: member.name ?? null,
+          owner: false,
+        })),
+    ];
   }
 
   getPlayoffsStage(): StageDocument | undefined {

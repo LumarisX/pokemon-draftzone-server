@@ -36,13 +36,15 @@ export class AccountMergeRepository {
   async counts(accountId: string): Promise<MergeCounts> {
     const count = (collection: string, filter: Doc) =>
       this.connection.collection(collection).countDocuments(filter as never);
-    const [teams, leagues, tournaments, drafts, archives, tierLists, plans] =
+    const organized = (await this.organizedLeagues(accountId)).map(
+      (id) => new Types.ObjectId(id),
+    );
+    const [teams, tournaments, drafts, archives, tierLists, plans] =
       await Promise.all([
         count("leaguecoaches", { auth0Id: { $eq: accountId } }),
-        count("leagues", {
-          $or: [{ owner: { $eq: accountId } }, { "admins.sub": { $eq: accountId } }],
-        }),
-        count("leaguetournaments", { "staff.sub": { $eq: accountId } }),
+        organized.length
+          ? count("leaguetournaments", { league: { $in: organized } })
+          : 0,
         count(EXTERNAL_DRAFTS, {
           owner: { $eq: accountId },
           archivedAt: { $in: [null] },
@@ -59,7 +61,7 @@ export class AccountMergeRepository {
       ]);
     return {
       teams,
-      leagues,
+      leagues: organized.length,
       tournaments,
       drafts: drafts + archives,
       tierLists,
@@ -96,12 +98,34 @@ export class AccountMergeRepository {
     return unique(teams.map((doc) => String(doc.tournamentId)));
   }
 
-  async staffTournaments(accountId: string): Promise<string[]> {
-    const tournaments = await this.connection
-      .collection("leaguetournaments")
-      .find({ "staff.sub": { $eq: accountId } } as never, { projection: { _id: 1 } })
+  async organizedLeagues(accountId: string): Promise<string[]> {
+    const leagues = await this.connection
+      .collection("leagues")
+      .find(
+        {
+          $or: [
+            { owner: { $eq: accountId } },
+            { "organizers.sub": { $eq: accountId } },
+          ],
+        } as never,
+        { projection: { _id: 1 } },
+      )
       .toArray();
-    return tournaments.map((doc) => String(doc._id));
+    return leagues.map((doc) => String(doc._id));
+  }
+
+  async leagueNames(ids: string[]): Promise<Map<string, string>> {
+    const names = new Map<string, string>();
+    if (ids.length === 0) return names;
+    const leagues = await this.connection
+      .collection("leagues")
+      .find(
+        { _id: { $in: ids.map((id) => new Types.ObjectId(id)) } } as never,
+        { projection: { name: 1 } },
+      )
+      .toArray();
+    for (const doc of leagues) names.set(String(doc._id), String(doc.name));
+    return names;
   }
 
   async liveDraftTournaments(accountId: string): Promise<string[]> {

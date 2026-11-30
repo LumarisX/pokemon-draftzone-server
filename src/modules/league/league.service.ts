@@ -7,7 +7,8 @@ import { ErrorCodes } from "@core/pdz-error-codes";
 import { Injectable } from "@nestjs/common";
 import { CreateLeagueDto, UpdateLeagueDto } from "./league.dto";
 import { DraftRepository } from "@modules/draft/draft.repository";
-import { adminName, leagueRole } from "./league-access";
+import { UserService } from "@modules/user/user.service";
+import { leagueRole } from "./league-access";
 import {
   directoryStatus,
   leagueStatus,
@@ -26,6 +27,7 @@ export class LeagueService {
     private readonly uploads: UploadsService,
     private readonly seasons: MySeasonsService,
     private readonly draftRepo: DraftRepository,
+    private readonly userService: UserService,
   ) {}
 
   async getLeagues(sub: string) {
@@ -137,11 +139,6 @@ export class LeagueService {
       role,
       newTournamentDefaults: role
         ? {
-            ownerName: isOwner
-              ? latest?.ownerName?.sub === league.owner
-                ? latest.ownerName.name
-                : null
-              : adminName(league, sub!),
             copyFrom: latest
               ? { tournamentSlug: latest.slug, name: latest.name }
               : null,
@@ -164,7 +161,7 @@ export class LeagueService {
               ? null
               : hosting.tournament.reason,
           }
-        : role === "admin"
+        : role === "organizer"
           ? { canHost: true, canCreateTournament: true, reason: null }
           : null,
     };
@@ -185,6 +182,7 @@ export class LeagueService {
       name: dto.name,
       description: dto.description || undefined,
       owner: sub,
+      ownerName: (await this.userService.displayNameOf(sub)) ?? undefined,
     });
     return { leagueSlug: league.slug };
   }
@@ -202,7 +200,7 @@ export class LeagueService {
           logo: league.logo,
           role,
           canCreateTournament:
-            role === "admin" || (access?.tournament.allowed ?? false),
+            role === "organizer" || (access?.tournament.allowed ?? false),
         };
       }),
     };
@@ -211,7 +209,7 @@ export class LeagueService {
   async updateLeague(leagueSlug: string, sub: string, dto: UpdateLeagueDto) {
     const league = await this.leagueRepo.findBySlug(leagueSlug);
     if (!leagueRole(league, sub))
-      throw new PDZError(ErrorCodes.LEAGUE.NOT_ADMIN, { leagueSlug });
+      throw new PDZError(ErrorCodes.LEAGUE.NOT_ORGANIZER, { leagueSlug });
 
     if (dto.logo && dto.logo !== league.logo)
       await this.uploads.claimUpload(dto.logo, {

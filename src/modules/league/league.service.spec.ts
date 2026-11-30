@@ -6,6 +6,7 @@ import { HostedTournamentRepository } from "@modules/tournament/sub-modules/host
 import { HostingAccessService } from "@modules/tournament/sub-modules/hosted-tournament/hosting-access.service";
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
 import { UploadsService } from "@modules/upload/upload.service";
+import { UserService } from "@modules/user/user.service";
 import { Types } from "mongoose";
 import { LeagueRepository } from "./league.repository";
 import { LeagueService } from "./league.service";
@@ -22,6 +23,7 @@ function buildService(deps: {
   matchupRepo?: LeagueMatchupRepository;
   hosting?: HostingAccessService;
   uploads?: UploadsService;
+  userService?: UserService;
 }) {
   const hostedTournamentRepo =
     deps.hostedTournamentRepo ?? ({} as HostedTournamentRepository);
@@ -42,6 +44,10 @@ function buildService(deps: {
       new SeasonRanksService(matchupRepo),
     ),
     draftRepo,
+    deps.userService ??
+      ({
+        displayNameOf: jest.fn().mockResolvedValue(null),
+      } as unknown as UserService),
   );
 }
 
@@ -297,7 +303,6 @@ describe("LeagueService.getLeagueSummary", () => {
 
     expect(result.isOwner).toBe(true);
     expect(result.newTournamentDefaults).toEqual({
-      ownerName: "Host",
       copyFrom: { tournamentSlug: "new", name: "New Cup" },
       tierLists: [
         {
@@ -333,34 +338,19 @@ describe("LeagueService.getLeagueSummary", () => {
     ).toEqual(["old"]);
   });
 
-  it("ignores a stored owner name that belongs to a previous owner", async () => {
-    leagueRepo.findBySlug.mockResolvedValue(buildLeague());
-    hostedTournamentRepo.findAllByLeague.mockResolvedValue([
-      buildTournament({ ownerName: { sub: "auth0|former", name: "Former" } }),
-    ]);
-
-    const result = await service.getLeagueSummary(
-      "springleague",
-      "auth0|owner",
-    );
-
-    expect(result.newTournamentDefaults?.ownerName).toBeNull();
-  });
-
-  it("lets a league admin create tournaments without the hosting role", async () => {
+  it("lets a league organizer create tournaments without the hosting role", async () => {
     leagueRepo.findBySlug.mockResolvedValue(
-      buildLeague({ admins: [{ sub: "auth0|admin", name: "Brock" }] }),
+      buildLeague({ organizers: [{ sub: "auth0|organizer", name: "Brock" }] }),
     );
     hostedTournamentRepo.findAllByLeague.mockResolvedValue([buildTournament()]);
 
     const result = await service.getLeagueSummary(
       "springleague",
-      "auth0|admin",
+      "auth0|organizer",
     );
 
     expect(result.isOwner).toBe(false);
-    expect(result.role).toBe("admin");
-    expect(result.newTournamentDefaults?.ownerName).toBe("Brock");
+    expect(result.role).toBe("organizer");
     expect(result.hosting).toEqual({
       canHost: true,
       canCreateTournament: true,
@@ -764,7 +754,7 @@ describe("LeagueService.getLeagues", () => {
         slug: "fallcup",
         name: "Fall Cup",
         owner: "auth0|someone",
-        admins: [{ sub: "auth0|owner", name: "Host" }],
+        organizers: [{ sub: "auth0|owner", name: "Host" }],
       }),
     ]);
 
@@ -782,22 +772,22 @@ describe("LeagueService.getLeagues", () => {
         leagueSlug: "fallcup",
         name: "Fall Cup",
         logo: "league-logo",
-        role: "admin",
+        role: "organizer",
         canCreateTournament: true,
       },
     ]);
   });
 
-  it("lets an admin create tournaments even when they can't host their own", async () => {
+  it("lets an organizer create tournaments even when they can't host their own", async () => {
     service = buildService({ leagueRepo, hosting: hostingMock(false) });
     leagueRepo.findManagedBy.mockResolvedValue([
-      buildLeague({ owner: "auth0|someone", admins: [{ sub: "auth0|me", name: "Me" }] }),
+      buildLeague({ owner: "auth0|someone", organizers: [{ sub: "auth0|me", name: "Me" }] }),
     ]);
 
     const result = await service.getOwnedLeagues("auth0|me");
 
     expect(result.leagues[0]).toMatchObject({
-      role: "admin",
+      role: "organizer",
       canCreateTournament: true,
     });
   });
@@ -900,16 +890,16 @@ describe("LeagueService.updateLeague", () => {
     service = buildService({ leagueRepo, uploads });
   });
 
-  it("only lets the owner or an admin edit the league", async () => {
+  it("only lets the owner or an organizer edit the league", async () => {
     await expect(
       service.updateLeague("springleague", "auth0|other", { name: "New" }),
     ).rejects.toMatchObject({ code: "LR-005" });
     expect(leagueRepo.update).not.toHaveBeenCalled();
 
     leagueRepo.findBySlug.mockResolvedValue(
-      buildLeague({ admins: [{ sub: "auth0|admin", name: "Brock" }] }),
+      buildLeague({ organizers: [{ sub: "auth0|organizer", name: "Brock" }] }),
     );
-    await service.updateLeague("springleague", "auth0|admin", { name: "New" });
+    await service.updateLeague("springleague", "auth0|organizer", { name: "New" });
     expect(leagueRepo.update).toHaveBeenCalled();
   });
 

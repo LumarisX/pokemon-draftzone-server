@@ -133,6 +133,9 @@ export class HallOfFameService {
       format: tournament.format?.name ?? null,
       ruleset: tournament.ruleset?.name ?? null,
       completedAt: tournament.completedAt!,
+      organizers: [...(tournament.finalOrganizers ?? [])]
+        .sort((a, b) => Number(b.owner) - Number(a.owner))
+        .flatMap((organizer) => (organizer.name ? [organizer.name] : [])),
       teamCount: teams.find((team) => team.outcome)?.outcome?.of ?? 0,
       places: placed.map((team) => {
         const outcome = team.outcome!;

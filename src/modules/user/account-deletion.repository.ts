@@ -72,11 +72,18 @@ export class AccountDeletionRepository {
   }
 
   async openStaffSeats(accountId: string): Promise<TournamentRef[]> {
+    const leagues = await this.connection
+      .collection("leagues")
+      .find({ "organizers.sub": { $eq: accountId } } as never, {
+        projection: { _id: 1 },
+      })
+      .toArray();
+    if (leagues.length === 0) return [];
     const tournaments = await this.connection
       .collection("leaguetournaments")
       .find(
         {
-          "staff.sub": { $eq: accountId },
+          league: { $in: leagues.map((league) => league._id) },
           ...UNFINISHED,
         } as never,
         { projection: { slug: 1, name: 1, league: 1 } },
@@ -208,8 +215,15 @@ export class AccountDeletionRepository {
     await this.connection
       .collection("leagues")
       .updateMany(
-        { "admins.sub": { $eq: accountId } } as never,
-        { $pull: { admins: { sub: accountId } } } as never,
+        { "organizers.sub": { $eq: accountId } } as never,
+        { $pull: { organizers: { sub: accountId } } } as never,
+      );
+
+    await this.connection
+      .collection("leaguetournaments")
+      .updateMany(
+        { "finalOrganizers.sub": { $eq: accountId } } as never,
+        { $pull: { finalOrganizers: { sub: accountId } } } as never,
       );
   }
 

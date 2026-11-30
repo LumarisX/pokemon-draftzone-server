@@ -17,7 +17,9 @@ erDiagram
         string name
         string slug UK "a document's own identifier is a bare slug; refs to others keep a prefix"
         string description "optional"
-        string owner "auth0/google sub - plain string, NOT a ref"
+        string owner "account id - plain string, NOT a ref"
+        string ownerName "optional nickname, defaults to the owner's display name"
+        object_array organizers "sub/name - run the league and every tournament in it"
         string logo "optional"
     }
 
@@ -33,7 +35,7 @@ erDiagram
         Date seasonEnd "optional"
         ObjectId league FK "-> League"
         ObjectId tierList FK "-> TierList, optional"
-        string_array organizers "auth0 subs"
+        object_array finalOrganizers "sub/name/owner - who organized it, stored on completion"
         object_array rules
         string logo "optional"
         string discord "optional"

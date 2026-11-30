@@ -1,4 +1,4 @@
-import { Type } from "class-transformer";
+import { Transform, Type } from "class-transformer";
 import {
   ArrayMaxSize,
   IsArray,
@@ -296,10 +296,13 @@ export class CreateTierListInviteDto {
 }
 
 export class AcceptTierListInviteDto {
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === "string" ? value.trim() || undefined : value,
+  )
   @IsString()
-  @MinLength(1)
   @MaxLength(40)
-  name!: string;
+  @IsOptional()
+  name?: string;
 }
 
 export class SetTierListRoleDto {

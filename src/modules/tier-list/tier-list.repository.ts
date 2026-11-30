@@ -541,6 +541,28 @@ export class TierListRepository {
       .exec();
   }
 
+  async renameMemberEverywhere(
+    sub: string,
+    previous: string,
+    next: string,
+  ): Promise<number> {
+    const result = await this.tierListModel
+      .updateMany(
+        {
+          members: { $elemMatch: { sub: { $eq: sub }, name: { $eq: previous } } },
+        },
+        { $set: { "members.$[member].name": next } },
+        {
+          arrayFilters: [
+            { "member.sub": { $eq: sub }, "member.name": { $eq: previous } },
+          ],
+          timestamps: false,
+        },
+      )
+      .exec();
+    return result.modifiedCount;
+  }
+
   async removeMember(tierListId: string, sub: string): Promise<void> {
     await this.tierListModel
       .updateOne(

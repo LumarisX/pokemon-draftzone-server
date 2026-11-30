@@ -20,6 +20,7 @@ import { AccountMergeRepository } from "./account-merge.repository";
 import { AccountMergeService } from "./account-merge.service";
 import { DiscordConnectService } from "./discord-connect.service";
 import { DiscordNameSyncService } from "./discord-name-sync.service";
+import { DisplayNameSyncService } from "./display-name-sync.service";
 import { UserSignInRepository } from "./user-sign-in.repository";
 import { UserSignInEntity, UserSignInSchema } from "./user-sign-in.schema";
 import { UserController } from "./user.controller";
@@ -56,6 +57,7 @@ import { UserService } from "./user.service";
     UserRepository,
     AccountIdentityService,
     DiscordNameSyncService,
+    DisplayNameSyncService,
     UserSignInRepository,
     AccountFootprintService,
     AccountMergeRepository,

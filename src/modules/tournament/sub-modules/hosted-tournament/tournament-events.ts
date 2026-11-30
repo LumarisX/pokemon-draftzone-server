@@ -10,6 +10,7 @@ export const TOURNAMENT_EVENTS = {
 export type ApplicationSubmittedEvent = {
   tournament: HostedTournament;
   signUp: SignUpDto & {
+    name: string;
     teamName: string;
     discordName?: string;
   };

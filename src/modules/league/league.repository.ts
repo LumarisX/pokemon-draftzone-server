@@ -29,6 +29,7 @@ export class LeagueRepository {
     name: string;
     description?: string;
     owner: string;
+    ownerName?: string;
   }): Promise<LeagueDocument> {
     return this.leagueModel.create(league);
   }
@@ -73,45 +74,89 @@ export class LeagueRepository {
 
   async findManagedBy(sub: string): Promise<LeagueDocument[]> {
     return this.leagueModel
-      .find({ $or: [{ owner: { $eq: sub } }, { "admins.sub": { $eq: sub } }] })
+      .find({
+        $or: [{ owner: { $eq: sub } }, { "organizers.sub": { $eq: sub } }],
+      })
       .sort({ createdAt: -1 })
       .exec();
   }
 
-  async addAdmin(
+  async addOrganizer(
     leagueId: Types.ObjectId,
-    admin: { sub: string; name: string },
+    organizer: { sub: string; name: string },
   ): Promise<boolean> {
     const result = await this.leagueModel
       .updateOne(
         {
           _id: leagueId,
-          owner: { $ne: admin.sub },
-          "admins.sub": { $ne: admin.sub },
+          owner: { $ne: organizer.sub },
+          "organizers.sub": { $ne: organizer.sub },
         },
-        { $push: { admins: admin } },
+        { $push: { organizers: organizer } },
       )
       .exec();
     return result.modifiedCount > 0;
   }
 
-  async removeAdmin(leagueId: Types.ObjectId, sub: string): Promise<void> {
+  async removeOrganizer(leagueId: Types.ObjectId, sub: string): Promise<void> {
     await this.leagueModel
-      .updateOne({ _id: leagueId }, { $pull: { admins: { sub } } })
+      .updateOne({ _id: leagueId }, { $pull: { organizers: { sub } } })
       .exec();
   }
 
-  async setAdminName(
+  async setOrganizerName(
     leagueId: Types.ObjectId,
     sub: string,
     name: string,
   ): Promise<void> {
     await this.leagueModel
       .updateOne(
-        { _id: leagueId, "admins.sub": { $eq: sub } },
-        { $set: { "admins.$.name": name } },
+        { _id: leagueId, "organizers.sub": { $eq: sub } },
+        { $set: { "organizers.$.name": name } },
       )
       .exec();
+  }
+
+  async setOwnerName(leagueId: Types.ObjectId, name: string): Promise<void> {
+    await this.leagueModel
+      .updateOne({ _id: leagueId }, { $set: { ownerName: name } })
+      .exec();
+  }
+
+  async renameOrganizerEverywhere(
+    sub: string,
+    previous: string,
+    next: string,
+  ): Promise<number> {
+    const [organizers, owners] = await Promise.all([
+      this.leagueModel
+        .updateMany(
+          {
+            organizers: {
+              $elemMatch: { sub: { $eq: sub }, name: { $eq: previous } },
+            },
+          },
+          { $set: { "organizers.$[organizer].name": next } },
+          {
+            arrayFilters: [
+              {
+                "organizer.sub": { $eq: sub },
+                "organizer.name": { $eq: previous },
+              },
+            ],
+            timestamps: false,
+          },
+        )
+        .exec(),
+      this.leagueModel
+        .updateMany(
+          { owner: { $eq: sub }, ownerName: { $eq: previous } },
+          { $set: { ownerName: next } },
+          { timestamps: false },
+        )
+        .exec(),
+    ]);
+    return organizers.modifiedCount + owners.modifiedCount;
   }
 
   async findById(leagueId: Types.ObjectId | string): Promise<LeagueDocument> {
