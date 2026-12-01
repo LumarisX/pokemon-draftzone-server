@@ -49,6 +49,8 @@ const md = {
   ),
   Items: layer(MC.Items as Table, MD.Items as Table),
   Moves: layer(MC.Moves as Table, MD.Moves as Table),
+  Species: MD.Pokedex,
+  Abilities: layer(Substrate.Abilities as Table, MD.Abilities as Table),
 };
 
 const mb = {

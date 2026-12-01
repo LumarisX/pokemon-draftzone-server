@@ -32,11 +32,12 @@ describe("champions regulation legality", () => {
     expect(speciesIds("M-A").size).toBe(278);
     expect(speciesIds("M-B").size).toBe(316);
     expect(speciesIds("M-C").size).toBe(351);
-    expect(speciesIds("M-D").size).toBe(359);
+    expect(speciesIds("M-D").size).toBe(360);
   });
 
-  it("adds Heatran, the Latis, Tatsugiri and their megas in M-D", () => {
+  it("adds Heatran, the Latis, Tatsugiri, Dondozo and their megas in M-D", () => {
     const added = [
+      "dondozo",
       "heatran",
       "heatranmega",
       "latias",
@@ -49,6 +50,27 @@ describe("champions regulation legality", () => {
     for (const id of added) {
       expect(speciesIds("M-C").has(id)).toBe(false);
       expect(speciesIds("M-D").has(id)).toBe(true);
+    }
+  });
+
+  it("gives the M-D megas their announced abilities", () => {
+    for (const regulation of ["M-D", "National Dex"]) {
+      const { ruleset } = Rulesets["Champions"][regulation];
+      expect(ruleset.species.get("heatranmega")?.abilities).toEqual({
+        0: "Water Compaction",
+      });
+      for (const id of [
+        "tatsugiricurlymega",
+        "tatsugiridroopymega",
+        "tatsugiristretchymega",
+      ]) {
+        expect(ruleset.dex.species.get(id).abilities).toEqual({
+          0: "Premium Grade",
+        });
+      }
+      expect(ruleset.abilities.get("premiumgrade")?.name).toBe(
+        "Premium Grade",
+      );
     }
   });
 

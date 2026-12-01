@@ -37,4 +37,7 @@ export const FormatsData: ModdedSpeciesFormatsDataTable = {
   tatsugiristretchymega: {
     tier: "OU",
   },
+  dondozo: {
+    tier: "OU",
+  },
 };
