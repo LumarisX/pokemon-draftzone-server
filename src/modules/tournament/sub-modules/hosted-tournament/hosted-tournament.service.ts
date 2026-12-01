@@ -74,6 +74,7 @@ import { describeChanges, SECTION_LABELS, settingsChanges } from "./settings-log
 import { computeTournamentOutcomes } from "./tournament-outcomes";
 import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
 import { achievementProgress } from "@modules/achievement/domain/achievement";
+import { seasonPhase } from "@modules/league/my-league-entry";
 import {
   ACHIEVEMENTS,
   achievementCatalog,
@@ -522,6 +523,11 @@ export class HostedTournamentService {
       seasonStart: tournament.seasonStart,
       seasonEnd: tournament.seasonEnd,
       completedAt: tournament.completedAt ?? null,
+      phase: seasonPhase(
+        tournament.completedAt,
+        drafts.map((draft) => draft.status),
+      ),
+      signUpOpen: tournament.publicSignUpsOpen(),
       logo: tournament.logo,
       pools: drafts.map((draft) => ({
         poolSlug: draft.slug,

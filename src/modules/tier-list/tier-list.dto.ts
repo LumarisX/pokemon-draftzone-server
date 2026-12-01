@@ -11,9 +11,22 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateBy,
   ValidateNested,
 } from "class-validator";
+import { isReservedTierName, RESERVED_TIER_NAMES } from "./tier-list.domain";
 import { TIER_LIST_VISIBILITIES, TierListVisibility } from "./tier-list.schema";
+
+function NotReservedTierName() {
+  return ValidateBy({
+    name: "notReservedTierName",
+    validator: {
+      validate: (value) => typeof value !== "string" || !isReservedTierName(value),
+      defaultMessage: () =>
+        `${RESERVED_TIER_NAMES.join(", ")} are built-in groups; pick another tier name`,
+    },
+  });
+}
 
 export const MAX_TAGS = 8;
 
@@ -104,10 +117,6 @@ export class TierListPokemonInputDto {
   @MaxLength(64)
   name!: string;
 
-  @IsBoolean()
-  @IsOptional()
-  banned?: boolean;
-
   @IsString()
   @MaxLength(2000)
   @IsOptional()
@@ -136,6 +145,7 @@ export class TierListTierInputDto {
 
   @IsString()
   @MaxLength(64)
+  @NotReservedTierName()
   name!: string;
 
   @IsInt()
@@ -156,6 +166,13 @@ export class UpdateTierListDto extends UnlockableDto {
   @ValidateNested({ each: true })
   @Type(() => TierListTierInputDto)
   tiers!: TierListTierInputDto[];
+
+  @IsArray()
+  @ArrayMaxSize(2000)
+  @ValidateNested({ each: true })
+  @Type(() => TierListPokemonInputDto)
+  @IsOptional()
+  banned?: TierListPokemonInputDto[];
 
   @IsInt()
   @Min(0)
@@ -256,6 +273,13 @@ export class CreateTierListDto extends TierListOwnerDto {
   @Type(() => TierListTierInputDto)
   @IsOptional()
   tiers?: TierListTierInputDto[];
+
+  @IsArray()
+  @ArrayMaxSize(2000)
+  @ValidateNested({ each: true })
+  @Type(() => TierListPokemonInputDto)
+  @IsOptional()
+  banned?: TierListPokemonInputDto[];
 
   @IsArray()
   @ArrayMaxSize(500)

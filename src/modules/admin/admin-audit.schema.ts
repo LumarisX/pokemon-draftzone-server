@@ -5,6 +5,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "user.reset-display-name",
   "account.lock",
   "account.unlock",
+  "account.roles",
   "account.transfer",
   "account.transfer-undo",
   "account.merge",

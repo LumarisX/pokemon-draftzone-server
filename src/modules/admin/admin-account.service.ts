@@ -7,16 +7,31 @@ import {
 import { AccountIdentityService } from "@modules/user/account-identity.service";
 import { AccountMergeService } from "@modules/user/account-merge.service";
 import { UserSignInRepository } from "@modules/user/user-sign-in.repository";
-import { AccountRecord, UserRepository } from "@modules/user/user.repository";
+import {
+  AccountMatch,
+  AccountRecord,
+  UserRepository,
+} from "@modules/user/user.repository";
 import { UserRole } from "@modules/user/user.schema";
 import { UserService } from "@modules/user/user.service";
 import { Injectable } from "@nestjs/common";
 import { AdminAuditRepository } from "./admin-audit.repository";
-import { AccountNoteDto, TransferAccountDto } from "./admin.dto";
+import {
+  AccountNoteDto,
+  GRANTABLE_ROLES,
+  OWNER_GRANTED_ROLES,
+  SetAccountRolesDto,
+  TransferAccountDto,
+} from "./admin.dto";
+
+const GRANTABLE: readonly UserRole[] = GRANTABLE_ROLES;
+
+export const ACCOUNT_SEARCH_LIMIT = 10;
 
 export interface AccountDescription {
   profileId: string;
   displayName: string | null;
+  roles: UserRole[];
   joined: Date;
   lastLogin: Date;
   locked: boolean;
@@ -49,6 +64,7 @@ export class AdminAccountService {
     return {
       profileId: account.profileId,
       displayName: account.displayName,
+      roles: account.roles,
       joined: account.joined,
       lastLogin: account.lastLogin,
       locked: reaching.length > 0 && blocked === reaching.length,
@@ -57,6 +73,15 @@ export class AdminAccountService {
       empty: isEmptyFootprint(footprint),
       footprint: footprint.filter((entry) => entry.count > 0),
     };
+  }
+
+  async search(query: string): Promise<{ accounts: AccountMatch[] }> {
+    this.requireInternalIds();
+    const accounts = await this.users.searchAccounts(
+      query.trim(),
+      ACCOUNT_SEARCH_LIMIT,
+    );
+    return { accounts };
   }
 
   async lock(actor: string, dto: AccountNoteDto): Promise<{ locked: true; signIns: number }> {
@@ -111,6 +136,48 @@ export class AdminAccountService {
       await this.userService.invalidateSignIn(row.signIn, account.accountId);
     }
     return { unlocked: true };
+  }
+
+  async setRoles(
+    actor: string,
+    dto: SetAccountRolesDto,
+  ): Promise<{ roles: UserRole[] }> {
+    this.requireInternalIds();
+    const account = await this.requireAccount(dto.profileId);
+    await this.requireMayActOn(actor, account);
+
+    const roles = [
+      ...account.roles.filter((role) => !GRANTABLE.includes(role)),
+      ...GRANTABLE.filter((role) => dto.roles.includes(role)),
+    ];
+    const changed = [
+      ...roles.filter((role) => !account.roles.includes(role)),
+      ...account.roles.filter((role) => !roles.includes(role)),
+    ];
+    if (changed.length === 0) return { roles };
+
+    if (changed.some((role) => OWNER_GRANTED_ROLES.includes(role))) {
+      const me = await this.userService.getMe(actor);
+      if (!me.roles?.includes(UserRole.OWNER)) {
+        throw new PDZError(ErrorCodes.USER.ROLE_OWNER_REQUIRED);
+      }
+    }
+
+    await this.audit.append({
+      actor,
+      action: "account.roles",
+      target: account.accountId,
+      details: {
+        profileId: account.profileId,
+        displayName: account.displayName,
+        note: dto.note,
+        before: account.roles,
+        after: roles,
+      },
+    });
+    await this.users.applyChanges(account.accountId, { set: { roles } });
+    await this.userService.invalidateSignIn(account.signIn, account.accountId);
+    return { roles };
   }
 
   async transfer(

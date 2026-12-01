@@ -67,11 +67,12 @@ function buildService(
   nodeEnv: string,
   stored: StoredJob[] = [],
   runningDrafts: Record<string, unknown>[] = [],
+  env: Record<string, string> = {},
 ) {
   const { agenda } = buildAgendaStub(stored);
 
   const configService = {
-    get: jest.fn().mockReturnValue(nodeEnv),
+    get: jest.fn((key: string) => (key === "NODE_ENV" ? nodeEnv : env[key])),
   } as unknown as jest.Mocked<ConfigService>;
 
   const draftRepo = {
@@ -122,7 +123,7 @@ describe("AgendaService.onModuleInit", () => {
     );
   });
 
-  it("still defines the cleanup-file-uploads job handler regardless of environment", async () => {
+  it("defines the cleanup-file-uploads job handler outside development", async () => {
     const { service, agenda } = buildService("production");
 
     await service.onModuleInit();
@@ -131,6 +132,32 @@ describe("AgendaService.onModuleInit", () => {
       "cleanup-file-uploads",
       expect.any(Function),
     );
+  });
+
+  it("never defines the upload cleanup or account purge handlers in development, so a copied jobs collection cannot run them", async () => {
+    const { service, agenda } = buildService("development", [], [], {
+      DRAFT_JOBS_IN_DEV: "true",
+    });
+
+    await service.onModuleInit();
+
+    const defined = agenda.define.mock.calls.map(([name]) => name);
+    expect(defined).not.toContain("cleanup-file-uploads");
+    expect(defined).not.toContain("purge-deleted-accounts");
+    expect(defined).toContain("skip-draft-pick");
+  });
+
+  it("runs draft jobs in development when DRAFT_JOBS_IN_DEV is true, without the recurring jobs", async () => {
+    const { service, agenda, draftRepo } = buildService("development", [], [], {
+      DRAFT_JOBS_IN_DEV: "true",
+    });
+
+    await service.onModuleInit();
+    await service.onModuleDestroy();
+
+    expect(draftRepo.findRunningTimed).toHaveBeenCalled();
+    expect(agenda.start).toHaveBeenCalled();
+    expect(agenda.every).not.toHaveBeenCalled();
   });
 
   it("starts the agenda client outside development", async () => {

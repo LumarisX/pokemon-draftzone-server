@@ -4,7 +4,6 @@ import {
   TierList,
   TierListPokemon,
   TierListPokemonAddon,
-  UNTIERED_TIER_NAME,
   upstreamOf,
 } from "./tier-list.domain";
 import { tierId } from "./tier-list.test-ids";
@@ -211,23 +210,12 @@ describe("TierList.applyTierUpdate", () => {
     return { id: tierId(name), name, cost, pokemon };
   }
 
-  it("rebuilds the tier list, excluding any client-submitted 'Untiered' tier", () => {
+  it("keeps every submitted tier, whatever it is named", () => {
     const tierList = buildTierList({ tiers: [] });
 
-    tierList.applyTierUpdate([
-      buildClientTier("S", 30),
-      buildClientTier("Untiered", 0),
-    ]);
+    tierList.applyTierUpdate([buildClientTier("S", 30), buildClientTier("Banned", 0)]);
 
-    expect(tierList.tiers.map((t) => t.name)).toEqual(["S"]);
-  });
-
-  it("matches the Untiered tier name case-insensitively", () => {
-    const tierList = buildTierList({ tiers: [] });
-
-    tierList.applyTierUpdate([buildClientTier("S", 30), buildClientTier("UNTIERED", 0)]);
-
-    expect(tierList.tiers.map((t) => t.name)).toEqual(["S"]);
+    expect(tierList.tiers.map((t) => t.name)).toEqual(["S", "Banned"]);
   });
 
   it("preserves an existing tier's color and sets a new tier's color to undefined", () => {
@@ -315,27 +303,11 @@ describe("TierList.applyTierUpdate", () => {
     expect(tierList.banned.moves).toEqual(["Explosion"]);
   });
 
-  describe("the Untiered bucket", () => {
-    it("drops non-banned Untiered Pokemon entirely", () => {
+  describe("the banned list", () => {
+    it("stores a banned Pokemon with no tier when it never had one", () => {
       const tierList = buildTierList({ tiers: [] });
 
-      tierList.applyTierUpdate([
-        buildClientTier("Untiered", 0, [
-          { id: "pikachu", name: "Pikachu", banned: false },
-        ]),
-      ]);
-
-      expect(tierList.pokemon.size).toBe(0);
-    });
-
-    it("keeps a banned Untiered Pokemon, falling back to the literal 'Untiered' tier when it has no prior tier", () => {
-      const tierList = buildTierList({ tiers: [] });
-
-      tierList.applyTierUpdate([
-        buildClientTier("Untiered", 0, [
-          { id: "pikachu", name: "Pikachu", banned: true, notes: "too good" },
-        ]),
-      ]);
+      tierList.applyTierUpdate([], [{ id: "pikachu", name: "Pikachu", notes: "too good" }]);
 
       expect(tierList.pokemon.get("pikachu")).toEqual(
         new TierListPokemon({
@@ -348,51 +320,92 @@ describe("TierList.applyTierUpdate", () => {
       );
     });
 
-    it("keeps a banned Untiered Pokemon's last known real tier when it had one", () => {
+    it("keeps a banned Pokemon's last tier while that tier still exists", () => {
       const tierList = buildTierList({
-        tiers: [],
+        tiers: [new Tier({ id: tierId("S"), name: "S", cost: 30 })],
         pokemon: new Map([
           ["pikachu", new TierListPokemon({ name: "Pikachu", tierId: tierId("S") })],
         ]),
       });
 
-      tierList.applyTierUpdate([
-        buildClientTier("Untiered", 0, [
-          { id: "pikachu", name: "Pikachu", banned: true },
-        ]),
-      ]);
+      tierList.applyTierUpdate(
+        [buildClientTier("S", 30)],
+        [{ id: "pikachu", name: "Pikachu" }],
+      );
 
       expect(tierList.pokemon.get("pikachu")?.tierId).toBe(tierId("S"));
       expect(tierList.pokemon.get("pikachu")?.banned).toBe(true);
     });
 
-    it("merges Untiered bannedAbilities into the aggregate set alongside tiered ones", () => {
+    it("drops a banned Pokemon's last tier once that tier is removed", () => {
+      const tierList = buildTierList({
+        tiers: [new Tier({ id: tierId("S"), name: "S", cost: 30 })],
+        pokemon: new Map([
+          ["pikachu", new TierListPokemon({ name: "Pikachu", tierId: tierId("S") })],
+        ]),
+      });
+
+      tierList.applyTierUpdate([], [{ id: "pikachu", name: "Pikachu" }]);
+
+      expect(tierList.pokemon.get("pikachu")?.tierId).toBeUndefined();
+      expect(tierList.pokemon.get("pikachu")?.banned).toBe(true);
+    });
+
+    it("wins over a tier that lists the same Pokemon", () => {
       const tierList = buildTierList({ tiers: [] });
 
-      tierList.applyTierUpdate([
-        buildClientTier("S", 30, [
-          { id: "raichu", name: "Raichu", bannedAbilities: ["Static"] },
-        ]),
-        buildClientTier("Untiered", 0, [
-          {
-            id: "pikachu",
-            name: "Pikachu",
-            banned: true,
-            bannedAbilities: ["Lightning Rod"],
-          },
-        ]),
-      ]);
+      tierList.applyTierUpdate(
+        [buildClientTier("S", 30, [{ id: "pikachu", name: "Pikachu" }])],
+        [{ id: "pikachu", name: "Pikachu" }],
+      );
+
+      expect(tierList.pokemon.get("pikachu")?.banned).toBe(true);
+    });
+
+    it("merges banned bannedAbilities into the aggregate set alongside tiered ones", () => {
+      const tierList = buildTierList({ tiers: [] });
+
+      tierList.applyTierUpdate(
+        [buildClientTier("S", 30, [{ id: "raichu", name: "Raichu", bannedAbilities: ["Static"] }])],
+        [{ id: "pikachu", name: "Pikachu", bannedAbilities: ["Lightning Rod"] }],
+      );
 
       expect(tierList.banned.abilities.sort()).toEqual(["Lightning Rod", "Static"].sort());
     });
 
-    it("does nothing when the client payload has no Untiered tier at all", () => {
+    it("bans nothing when no banned list is sent", () => {
       const tierList = buildTierList({ tiers: [] });
 
-      expect(() =>
-        tierList.applyTierUpdate([buildClientTier("S", 30, [])]),
-      ).not.toThrow();
-      expect(tierList.pokemon.size).toBe(0);
+      tierList.applyTierUpdate([buildClientTier("S", 30, [{ id: "pikachu", name: "Pikachu" }])]);
+
+      expect(tierList.pokemon.get("pikachu")?.banned).toBeUndefined();
+    });
+  });
+
+  describe("isDraftable", () => {
+    it.each([
+      ["in a tier", "pikachu", true],
+      ["in a tier the owner named Banned", "kyogre", true],
+      ["flagged banned", "raichu", false],
+      ["pointing at a tier that no longer exists", "mew", false],
+      ["with no tier", "zacian", false],
+      ["not on the list", "missingno", false],
+    ])("is %s → %s", (_label, pokemonId, expected) => {
+      const tierList = buildTierList({
+        tiers: [
+          new Tier({ id: tierId("S"), name: "S", cost: 30 }),
+          new Tier({ id: tierId("Banned"), name: "Banned", cost: 5 }),
+        ],
+        pokemon: new Map([
+          ["pikachu", new TierListPokemon({ name: "Pikachu", tierId: tierId("S") })],
+          ["kyogre", new TierListPokemon({ name: "Kyogre", tierId: tierId("Banned") })],
+          ["raichu", new TierListPokemon({ name: "Raichu", tierId: tierId("S"), banned: true })],
+          ["mew", new TierListPokemon({ name: "Mew", tierId: tierId("gone") })],
+          ["zacian", new TierListPokemon({ name: "Zacian" })],
+        ]),
+      });
+
+      expect(tierList.isDraftable(pokemonId)).toBe(expected);
     });
   });
 
@@ -438,19 +451,13 @@ describe("TierList.applyTierUpdate", () => {
       expect(tierList.pokemon.get("charizard")?.formes).toBeUndefined();
     });
 
-    it("keeps formes on a banned pokemon submitted through Untiered", () => {
+    it("keeps formes on a banned pokemon", () => {
       const tierList = buildTierList({ tiers: [] });
 
-      tierList.applyTierUpdate([
-        buildClientTier("Untiered", 0, [
-          {
-            id: "charizard",
-            name: "Charizard",
-            banned: true,
-            formes: ["charizardmegax"],
-          },
-        ]),
-      ]);
+      tierList.applyTierUpdate(
+        [],
+        [{ id: "charizard", name: "Charizard", formes: ["charizardmegax"] }],
+      );
 
       expect(tierList.pokemon.get("charizard")?.formes).toEqual(["charizardmegax"]);
     });

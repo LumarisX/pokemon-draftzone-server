@@ -338,6 +338,15 @@ export class HostedTournament {
     return !!this.completedAt;
   }
 
+  publicSignUpsOpen(now = Date.now()): boolean {
+    return (
+      !this.completedAt &&
+      this.signUpAccess === "open" &&
+      !!this.signUpDeadline &&
+      this.signUpDeadline.getTime() > now
+    );
+  }
+
   effectiveStandingsRules() {
     return resolveStandingsRules(this);
   }

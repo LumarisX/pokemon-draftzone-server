@@ -98,6 +98,19 @@ function setup(
       log.push("remove-user");
       return true;
     }),
+    applyChanges: jest.fn(async () => {
+      log.push("apply-changes");
+      return {};
+    }),
+    searchAccounts: jest.fn(async () => [
+      {
+        profileId: "old_coach",
+        displayName: "Old Coach",
+        discordUsername: "oldcoach",
+        joined: new Date("2025-01-01"),
+        lastLogin: new Date("2026-11-01"),
+      },
+    ]),
   };
   const userService = {
     invalidateSignIn: jest.fn(async (signIn: string) => {
@@ -156,6 +169,7 @@ function leaks(value: unknown): boolean {
 describe("AdminAccountService in auth0 mode", () => {
   it.each([
     ["describe", (s: AdminAccountService) => s.describe("old_coach")],
+    ["search", (s: AdminAccountService) => s.search("old")],
     ["lock", (s: AdminAccountService) => s.lock(ADMIN, { profileId: "old_coach", note: "n" })],
     ["unlock", (s: AdminAccountService) => s.unlock(ADMIN, { profileId: "old_coach", note: "n" })],
     [
@@ -169,6 +183,15 @@ describe("AdminAccountService in auth0 mode", () => {
     ],
     ["undo", (s: AdminAccountService) => s.undoTransfer(ADMIN, { profileId: "old_coach", note: "n" })],
     ["undo merge", (s: AdminAccountService) => s.undoMerge(ADMIN, { profileId: "old_coach", note: "n" })],
+    [
+      "set roles",
+      (s: AdminAccountService) =>
+        s.setRoles(ADMIN, {
+          profileId: "old_coach",
+          roles: [UserRole.TOURNAMENT_CREATOR],
+          note: "n",
+        }),
+    ],
   ])("refuses %s with a 409 and touches nothing", async (_name, run) => {
     const ctx = setup({ internal: false });
 
@@ -177,6 +200,7 @@ describe("AdminAccountService in auth0 mode", () => {
       code: "USR-012",
     });
     expect(ctx.users.findAccountByProfileId).not.toHaveBeenCalled();
+    expect(ctx.users.searchAccounts).not.toHaveBeenCalled();
     expect(ctx.signIns.find).not.toHaveBeenCalled();
     expect(ctx.signIns.listByAccount).not.toHaveBeenCalled();
     expect(ctx.signIns.block).not.toHaveBeenCalled();
@@ -195,6 +219,7 @@ describe("AdminAccountService.describe", () => {
     expect(result).toEqual({
       profileId: "old_coach",
       displayName: "Old Coach",
+      roles: [],
       joined: new Date("2025-01-01"),
       lastLogin: new Date("2026-11-01"),
       locked: false,
@@ -235,6 +260,18 @@ describe("AdminAccountService.describe", () => {
 
     await expect(ctx.service.describe("nobody")).rejects.toMatchObject({ status: 404 });
     await expect(ctx.service.describe("!!")).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("AdminAccountService.search", () => {
+  it("searches the trimmed text with a cap and returns no account ids", async () => {
+    const ctx = setup();
+
+    const result = await ctx.service.search("  old  ");
+
+    expect(ctx.users.searchAccounts).toHaveBeenCalledWith("old", 10);
+    expect(result.accounts).toHaveLength(1);
+    expect(leaks(result)).toBe(false);
   });
 });
 
@@ -665,6 +702,132 @@ describe("AdminAccountService.undoTransfer", () => {
     await expect(
       ctx.service.undoTransfer(ADMIN, { profileId: "old_coach", note: "n" }),
     ).rejects.toMatchObject({ code: "USR-018" });
+  });
+});
+
+describe("AdminAccountService.setRoles", () => {
+  const grant = {
+    profileId: "old_coach",
+    roles: [UserRole.TOURNAMENT_CREATOR],
+    note: "hosting beta",
+  };
+
+  it("lets an admin grant hosting access, audits before writing and clears the cache", async () => {
+    const ctx = setup();
+
+    const result = await ctx.service.setRoles(ADMIN, grant);
+
+    expect(result).toEqual({ roles: [UserRole.TOURNAMENT_CREATOR] });
+    expect(ctx.audit.append).toHaveBeenCalledWith({
+      actor: ADMIN,
+      action: "account.roles",
+      target: OLD_ID,
+      details: {
+        profileId: "old_coach",
+        displayName: "Old Coach",
+        note: "hosting beta",
+        before: [],
+        after: [UserRole.TOURNAMENT_CREATOR],
+      },
+    });
+    expect(ctx.users.applyChanges).toHaveBeenCalledWith(OLD_ID, {
+      set: { roles: [UserRole.TOURNAMENT_CREATOR] },
+    });
+    expect(ctx.userService.invalidateSignIn).toHaveBeenCalledWith(OLD_SIGN_IN, OLD_ID);
+    expect(ctx.audit.append.mock.invocationCallOrder[0]).toBeLessThan(
+      ctx.users.applyChanges.mock.invocationCallOrder[0],
+    );
+    expect(leaks(result)).toBe(false);
+  });
+
+  it("lets an admin remove hosting access", async () => {
+    const ctx = setup({ oldRoles: [UserRole.TOURNAMENT_CREATOR] });
+
+    const result = await ctx.service.setRoles(ADMIN, { ...grant, roles: [] });
+
+    expect(result).toEqual({ roles: [] });
+    expect(ctx.users.applyChanges).toHaveBeenCalledWith(OLD_ID, { set: { roles: [] } });
+  });
+
+  it("writes nothing when the roles are unchanged", async () => {
+    const ctx = setup({ oldRoles: [UserRole.TOURNAMENT_CREATOR] });
+
+    const result = await ctx.service.setRoles(ADMIN, grant);
+
+    expect(result).toEqual({ roles: [UserRole.TOURNAMENT_CREATOR] });
+    expect(ctx.audit.append).not.toHaveBeenCalled();
+    expect(ctx.users.applyChanges).not.toHaveBeenCalled();
+    expect(ctx.userService.invalidateSignIn).not.toHaveBeenCalled();
+  });
+
+  it.each([UserRole.ADMIN, UserRole.DEV])(
+    "refuses an admin granting %s",
+    async (role) => {
+      const ctx = setup();
+
+      await expect(
+        ctx.service.setRoles(ADMIN, { ...grant, roles: [role] }),
+      ).rejects.toMatchObject({ code: "USR-034", status: 403 });
+      expect(ctx.audit.append).not.toHaveBeenCalled();
+      expect(ctx.users.applyChanges).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses an admin removing dev", async () => {
+    const ctx = setup({ oldRoles: [UserRole.DEV] });
+
+    await expect(
+      ctx.service.setRoles(ADMIN, { ...grant, roles: [] }),
+    ).rejects.toMatchObject({ code: "USR-034" });
+    expect(ctx.users.applyChanges).not.toHaveBeenCalled();
+  });
+
+  it("lets an owner grant admin and dev", async () => {
+    const ctx = setup({ actorRoles: [UserRole.OWNER] });
+
+    const result = await ctx.service.setRoles(ADMIN, {
+      ...grant,
+      roles: [UserRole.DEV, UserRole.ADMIN],
+    });
+
+    expect(result).toEqual({ roles: [UserRole.ADMIN, UserRole.DEV] });
+  });
+
+  it("refuses an admin editing another admin's roles", async () => {
+    const ctx = setup({ oldRoles: [UserRole.ADMIN] });
+
+    await expect(
+      ctx.service.setRoles(ADMIN, { ...grant, roles: [UserRole.ADMIN, UserRole.TOURNAMENT_CREATOR] }),
+    ).rejects.toMatchObject({ code: "USR-019" });
+    expect(ctx.users.applyChanges).not.toHaveBeenCalled();
+  });
+
+  it("keeps the owner role, which can't be granted or removed here", async () => {
+    const ctx = setup({ oldRoles: [UserRole.OWNER], actorRoles: [UserRole.OWNER] });
+
+    const result = await ctx.service.setRoles(ADMIN, grant);
+
+    expect(result).toEqual({
+      roles: [UserRole.OWNER, UserRole.TOURNAMENT_CREATOR],
+    });
+  });
+
+  it("refuses to edit your own roles", async () => {
+    const ctx = setup({ actorRoles: [UserRole.OWNER] });
+    ctx.users.findAccountByProfileId.mockResolvedValueOnce(account({ accountId: ADMIN }));
+
+    await expect(ctx.service.setRoles(ADMIN, grant)).rejects.toMatchObject({
+      code: "USR-020",
+    });
+    expect(ctx.users.applyChanges).not.toHaveBeenCalled();
+  });
+
+  it("changes nothing when the audit write fails", async () => {
+    const ctx = setup();
+    ctx.audit.append.mockRejectedValueOnce(new Error("audit down"));
+
+    await expect(ctx.service.setRoles(ADMIN, grant)).rejects.toThrow("audit down");
+    expect(ctx.users.applyChanges).not.toHaveBeenCalled();
   });
 });
 

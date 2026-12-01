@@ -10,13 +10,7 @@ import { DraftRulesLockService } from "./draft-rules-lock.service";
 import { TierListAccessService } from "./tier-list-access.service";
 import { TierListHistoryService } from "./tier-list-history.service";
 import { TierListRevisionRepository } from "./tier-list-revision.repository";
-import {
-  BANNED_TIER_NAME,
-  Tier,
-  TierList,
-  TierListPokemon,
-  UNTIERED_TIER_NAME,
-} from "./tier-list.domain";
+import { Tier, TierList, TierListPokemon } from "./tier-list.domain";
 import { UpdateTierListDto, UpdateTierListSettingsDto } from "./tier-list.dto";
 import { TierListMapper } from "./tier-list.mapper";
 import { TierListRepository } from "./tier-list.repository";
@@ -234,8 +228,12 @@ describe("TierListService", () => {
       expect(pikachuView.banned).toBeUndefined();
     });
 
-    it("moves banned Pokemon out of their tier into a Banned bucket in view-only mode", async () => {
+    it.each([
+      ["view", false],
+      ["edit", true],
+    ])("moves banned Pokemon out of their tier into the banned list in %s mode", async (_mode, edit) => {
       const tierList = buildTierList({
+        createdBy: "auth0|owner",
         tiers: [new Tier({ id: tierId("S"), name: "S", cost: 30 })],
         pokemon: new Map([
           ["pikachu", new TierListPokemon({ name: "Pikachu", tierId: tierId("S"), banned: true })],
@@ -248,18 +246,14 @@ describe("TierListService", () => {
       });
       tierListRepo.findById.mockResolvedValue(tierList);
 
-      const result = await service.getTierList("tierlist-1", undefined, false);
+      const result = await service.getTierList("tierlist-1", "auth0|owner", edit);
 
-      const sTier = result.tierList.find((t) => t.name === "S")!;
-      expect(sTier.pokemon.map((p) => p.id)).toEqual(["raichu"]);
-
-      const bannedTier = result.tierList[0];
-      expect(bannedTier.name).toBe(BANNED_TIER_NAME);
-      expect(bannedTier.pokemon.map((p) => p.id).sort()).toEqual(["bulbasaur", "pikachu"]);
-      expect(bannedTier.cost).toBeUndefined();
+      expect(result.tierList.map((t) => t.name)).toEqual(["S"]);
+      expect(result.tierList[0].pokemon.map((p) => p.id)).toEqual(["raichu"]);
+      expect(result.banned.map((p) => p.id).sort()).toEqual(["bulbasaur", "pikachu"]);
     });
 
-    it("omits the Banned bucket in view-only mode when nothing is banned", async () => {
+    it("returns an empty banned list when nothing is banned", async () => {
       const tierList = buildTierList({
         tiers: [new Tier({ id: tierId("S"), name: "S", cost: 30 })],
         pokemon: new Map([
@@ -270,7 +264,24 @@ describe("TierListService", () => {
 
       const result = await service.getTierList("tierlist-1", undefined, false);
 
-      expect(result.tierList.find((t) => t.name === BANNED_TIER_NAME)).toBeUndefined();
+      expect(result.banned).toEqual([]);
+    });
+
+    it("returns a tier the owner named Banned as an ordinary tier", async () => {
+      const tierList = buildTierList({
+        tiers: [new Tier({ id: tierId("Banned"), name: "Banned", cost: 5 })],
+        pokemon: new Map([
+          ["pikachu", new TierListPokemon({ name: "Pikachu", tierId: tierId("Banned") })],
+        ]),
+      });
+      tierListRepo.findById.mockResolvedValue(tierList);
+
+      const result = await service.getTierList("tierlist-1", undefined, false);
+
+      expect(result.tierList).toEqual([
+        expect.objectContaining({ id: tierId("Banned"), name: "Banned", cost: 5 }),
+      ]);
+      expect(result.banned).toEqual([]);
     });
 
     it("includes addons only when present and non-empty", async () => {
@@ -299,73 +310,36 @@ describe("TierListService", () => {
       expect(views.find((p) => p.id === "raichu").addons).toBeUndefined();
     });
 
-    describe("edit mode (showAll)", () => {
-      it("appends an Untiered bucket containing every species not assigned to a named tier", async () => {
+    describe("edit mode", () => {
+      it("lists every species outside a tier and the banned list as untiered", async () => {
         const tierList = buildTierList({
           createdBy: "auth0|owner",
           tiers: [new Tier({ id: tierId("S"), name: "S", cost: 30 })],
           pokemon: new Map([
             ["pikachu", new TierListPokemon({ name: "Pikachu", tierId: tierId("S") })],
+            ["raichu", new TierListPokemon({ name: "Raichu", banned: true })],
+            ["mew", new TierListPokemon({ name: "Mew", tierId: tierId("gone") })],
           ]),
         });
         tierListRepo.findById.mockResolvedValue(tierList);
 
         const result = await service.getTierList("tierlist-1", "auth0|owner", true);
 
-        const untieredTier = result.tierList.find((t) => t.name === UNTIERED_TIER_NAME);
-        expect(untieredTier).toBeDefined();
-        expect(untieredTier!.cost).toBeUndefined();
-        const untieredIds = untieredTier!.pokemon.map((p) => p.id);
+        const untieredIds = result.untiered!.map((p) => p.id);
         expect(untieredIds).not.toContain("pikachu");
+        expect(untieredIds).not.toContain("raichu");
+        expect(untieredIds).toContain("mew");
         expect(untieredIds).toContain("bulbasaur");
+        expect(result.tierList.map((t) => t.name)).toEqual(["S"]);
       });
 
-      it("keeps banned Pokemon in their stored tier flagged draftBanned, with no Banned bucket", async () => {
-        const tierList = buildTierList({
-          createdBy: "auth0|owner",
-          tiers: [new Tier({ id: tierId("S"), name: "S", cost: 30 })],
-          pokemon: new Map([
-            ["pikachu", new TierListPokemon({ name: "Pikachu", tierId: tierId("S"), banned: true })],
-            ["raichu", new TierListPokemon({ name: "Raichu", tierId: tierId("S") })],
-          ]),
-        });
-        tierListRepo.findById.mockResolvedValue(tierList);
-
-        const result = await service.getTierList("tierlist-1", "auth0|owner", true);
-
-        const views = result.tierList.find((t) => t.name === "S")!.pokemon as any[];
-        expect(views.find((p) => p.id === "pikachu").draftBanned).toBe(true);
-        expect(views.find((p) => p.id === "raichu").draftBanned).toBeUndefined();
-        expect(result.tierList.find((t) => t.name === BANNED_TIER_NAME)).toBeUndefined();
-      });
-
-      it("marks a tracked-but-unassigned (e.g. previously banned-while-Untiered) Pokemon as draftBanned in the Untiered bucket", async () => {
-        const tierList = buildTierList({
-          createdBy: "auth0|owner",
-          tiers: [],
-          pokemon: new Map([
-            [
-              "pikachu",
-              new TierListPokemon({ name: "Pikachu", tierId: undefined, banned: true }),
-            ],
-          ]),
-        });
-        tierListRepo.findById.mockResolvedValue(tierList);
-
-        const result = await service.getTierList("tierlist-1", "auth0|owner", true);
-
-        const untieredTier = result.tierList.find((t) => t.name === UNTIERED_TIER_NAME)!;
-        const pikachuView = untieredTier.pokemon.find((p) => p.id === "pikachu") as any;
-        expect(pikachuView.draftBanned).toBe(true);
-      });
-
-      it("doesn't append an Untiered bucket in view-only mode", async () => {
+      it("leaves untiered out in view mode", async () => {
         const tierList = buildTierList({ tiers: [new Tier({ id: tierId("S"), name: "S", cost: 30 })] });
         tierListRepo.findById.mockResolvedValue(tierList);
 
         const result = await service.getTierList("tierlist-1", undefined, false);
 
-        expect(result.tierList.find((t) => t.name === UNTIERED_TIER_NAME)).toBeUndefined();
+        expect(result).not.toHaveProperty("untiered");
       });
     });
   });

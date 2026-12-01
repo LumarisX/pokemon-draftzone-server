@@ -313,7 +313,9 @@ class ShowdownLearnsets extends Learnsets {
     if (species.prevo) {
       if (!this.inheritsFromPrevo) return undefined;
       const prevo = this.dexSpecies(species.prevo);
-      return prevo && prevo.gen <= Math.max(2, this.gen.num) ? prevo : undefined;
+      return prevo && prevo.gen <= Math.max(2, this.gen.num)
+        ? prevo
+        : undefined;
     }
     if (species.changesFrom && species.baseSpecies !== "Kyurem") {
       return this.dexSpecies(species.changesFrom);

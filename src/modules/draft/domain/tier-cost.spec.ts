@@ -16,8 +16,29 @@ import {
   getTeamPoints,
   isDraftComplete,
   isTeamDoneDrafting,
-  teamHasEnoughPoints,
+  newTeamProblem,
+  planAfterPick,
+  stuckTeams,
+  teamDraftState,
 } from "./tier-cost";
+
+function tieredList(tiers: { name: string; cost: number; count: number }[]) {
+  const pokemon = new Map<string, TierListPokemon>();
+  for (const tier of tiers)
+    for (let i = 0; i < tier.count; i++)
+      pokemon.set(
+        `${tier.name.toLowerCase()}${i}`,
+        new TierListPokemon({ name: `${tier.name}${i}`, tierId: tierId(tier.name) }),
+      );
+  return buildTierList({
+    pokemon,
+    tiers: tiers.map((tier) => new Tier({ id: tierId(tier.name), name: tier.name, cost: tier.cost })),
+  });
+}
+
+function picks(...ids: string[]) {
+  return ids.map((id) => ({ pokemon: { id } }));
+}
 
 function buildTierList(overrides: Partial<ConstructorParameters<typeof TierList>[0]> = {}) {
   return new TierList({
@@ -199,120 +220,198 @@ describe("getTeamPoints", () => {
   });
 });
 
-describe("teamHasEnoughPoints", () => {
-  it("returns false for a Pokemon the tier list doesn't track at all", async () => {
-    const tierList = buildTierList();
-    const tournament = buildTournament(tierList);
-    const draft = buildDraft();
-    const team = buildTeam();
-
-    await expect(
-      teamHasEnoughPoints(tournament, draft, team, { pokemonId: "mew" } as any),
-    ).resolves.toBe(false);
-  });
-
-  it("returns true (no budget constraint) when the tournament has no pointTotal", async () => {
-    const tierList = buildTierList();
-    const tournament = buildTournament(tierList);
-    const draft = buildDraft();
-    const team = buildTeam();
-
-    await expect(
-      teamHasEnoughPoints(tournament, draft, team, { pokemonId: "pikachu" } as any),
-    ).resolves.toBe(true);
-  });
-
-  it("treats a pointTotal of exactly 0 as a real budget, not as unlimited", async () => {
-    const tierList = buildTierList();
-    const tournament = buildTournament(tierList, { pointTotal: 0 });
-    const draft = buildDraft();
-    const team = buildTeam();
-
-    await expect(
-      teamHasEnoughPoints(tournament, draft, team, { pokemonId: "pikachu" } as any),
-    ).resolves.toBe(false);
-  });
-
-  it("allows a zero-cost pick under a pointTotal of 0", async () => {
-    const tierList = buildTierList({
-      tiers: [new Tier({ id: tierId("S"), name: "S", cost: 0 }), new Tier({ id: tierId("A"), name: "A", cost: 5 })],
+describe("planAfterPick", () => {
+  it("has no budget to check when the tournament has no pointTotal", () => {
+    const tournament = buildTournament(tieredList([{ name: "S", cost: 80, count: 3 }]), {
+      draftCount: new DraftCount({ min: 2, max: 2 }),
     });
-    const tournament = buildTournament(tierList, { pointTotal: 0 });
-    const draft = buildDraft();
-    const team = buildTeam();
 
-    await expect(
-      teamHasEnoughPoints(tournament, draft, team, { pokemonId: "pikachu" } as any),
-    ).resolves.toBe(true);
+    expect(planAfterPick(tournament, buildDraft(), buildTeam(), { pokemonId: "s0" })).toEqual({
+      feasible: true,
+    });
   });
 
-  it("allows drafting in an all-zero-cost tier list even with several required picks remaining", async () => {
-    const tierList = buildTierList({
-      tiers: [new Tier({ id: tierId("S"), name: "S", cost: 0 }), new Tier({ id: tierId("A"), name: "A", cost: 0 })],
-    });
-    const tournament = buildTournament(tierList, {
+  it("treats a pointTotal of 0 as a real budget", () => {
+    const tournament = buildTournament(tieredList([{ name: "S", cost: 5, count: 2 }]), {
       pointTotal: 0,
-      draftCount: new DraftCount({ min: 11, max: 11 }),
     });
-    const draft = buildDraft();
-    const team = buildTeam();
 
-    await expect(
-      teamHasEnoughPoints(tournament, draft, team, { pokemonId: "pikachu" } as any),
-    ).resolves.toBe(true);
+    expect(planAfterPick(tournament, buildDraft(), buildTeam(), { pokemonId: "s0" })).toEqual({
+      feasible: false,
+      reason: "That would put the team over its 0 points",
+    });
   });
 
-  it("allows spending up to the budget minus what must be reserved for remaining minimum picks", async () => {
-    const tierList = buildTierList({
-      tiers: [new Tier({ id: tierId("S"), name: "S", cost: 17 })],
-    });
-    const tournament = buildTournament(tierList, {
-      pointTotal: 20,
-      draftCount: new DraftCount({ min: 4, max: 6 }),
-    });
-    const draft = buildDraft();
-    const team = buildTeam();
+  it("fills an all-free roster of exactly 11 with tier minimums", () => {
+    const tournament = buildTournament(
+      tieredList([
+        { name: "A", cost: 0, count: 4 },
+        { name: "B", cost: 0, count: 4 },
+        { name: "C", cost: 0, count: 4 },
+      ]),
+      {
+        pointTotal: 0,
+        draftCount: new DraftCount({ min: 11, max: 11 }),
+        tierRequirements: [
+          { tierId: tierId("A"), required: 4 },
+          { tierId: tierId("B"), required: 4 },
+          { tierId: tierId("C"), required: 3 },
+        ],
+      },
+    );
 
-    await expect(
-      teamHasEnoughPoints(tournament, draft, team, { pokemonId: "pikachu" } as any),
-    ).resolves.toBe(true);
+    expect(planAfterPick(tournament, buildDraft(), buildTeam(), { pokemonId: "c0" })).toEqual({ feasible: true });
+    expect(
+      planAfterPick(
+        tournament,
+        buildDraft(),
+        buildTeam({ pickLog: picks("c0", "c1", "c2") }),
+        { pokemonId: "c3" },
+      ),
+    ).toEqual({
+      feasible: false,
+      reason: "Not enough roster spots are left for the tier requirements",
+    });
   });
 
-  it("rejects a pick that would exceed the reserved-for-minimum-picks ceiling", async () => {
-    const tierList = buildTierList({
-      tiers: [new Tier({ id: tierId("S"), name: "S", cost: 18 })],
+  it("refuses a pick that leaves too few points for the cheapest Pokémon left", () => {
+    const tournament = buildTournament(tieredList([{ name: "S", cost: 80, count: 3 }]), {
+      pointTotal: 100,
+      draftCount: new DraftCount({ min: 2, max: 2 }),
     });
-    const tournament = buildTournament(tierList, {
-      pointTotal: 20,
-      draftCount: new DraftCount({ min: 4, max: 6 }),
-    });
-    const draft = buildDraft();
-    const team = buildTeam();
 
-    await expect(
-      teamHasEnoughPoints(tournament, draft, team, { pokemonId: "pikachu" } as any),
-    ).resolves.toBe(false);
+    expect(planAfterPick(tournament, buildDraft(), buildTeam(), { pokemonId: "s0" })).toEqual({
+      feasible: false,
+      reason: "That leaves 20 points for 1 more pick; the cheapest 1 left cost 80",
+    });
   });
 
-  it("stops reserving budget once the minimum pick count has already been met", async () => {
-    const tierList = buildTierList({
-      tiers: [new Tier({ id: tierId("S"), name: "S", cost: 16 })],
+  it("counts only Pokémon nobody has taken yet", () => {
+    const list = tieredList([
+      { name: "S", cost: 80, count: 2 },
+      { name: "D", cost: 10, count: 1 },
+    ]);
+    const tournament = buildTournament(list, {
+      pointTotal: 100,
+      draftCount: new DraftCount({ min: 2, max: 2 }),
     });
-    const tournament = buildTournament(tierList, {
-      pointTotal: 20,
-      draftCount: new DraftCount({ min: 4, max: 6 }),
+    const team = buildTeam();
+    const rival = buildTeam({ pickLog: picks("d0") });
+
+    expect(planAfterPick(tournament, buildDraft({ teams: [team] }), team, { pokemonId: "s0" }).feasible).toBe(true);
+    expect(
+      planAfterPick(tournament, buildDraft({ teams: [team, rival] }), team, { pokemonId: "s0" }).feasible,
+    ).toBe(false);
+  });
+
+  it("keeps enough points for the tiers a team still owes", () => {
+    const tournament = buildTournament(
+      tieredList([
+        { name: "S", cost: 20, count: 2 },
+        { name: "A", cost: 15, count: 3 },
+        { name: "E", cost: 1, count: 3 },
+      ]),
+      {
+        pointTotal: 40,
+        draftCount: new DraftCount({ min: 3, max: 3 }),
+        tierRequirements: [{ tierId: tierId("A"), required: 2 }],
+      },
+    );
+
+    expect(planAfterPick(tournament, buildDraft(), buildTeam(), { pokemonId: "s0" })).toEqual({
+      feasible: false,
+      reason: "That leaves 20 points for 2 more picks; the cheapest 2 left cost 30",
     });
-    const draft = buildDraft();
-    const team = buildTeam({
-      pickLog: [
-        { pokemon: { id: "0" } }, { pokemon: { id: "1" } },
-        { pokemon: { id: "2" } }, { pokemon: { id: "3" } },
-      ],
+  });
+
+  it("enforces a tier maximum", () => {
+    const tournament = buildTournament(tieredList([{ name: "S", cost: 1, count: 3 }]), {
+      draftCount: new DraftCount({ min: 1, max: 3 }),
+      tierRequirements: [{ tierId: tierId("S"), required: 0, max: 1 }],
     });
 
-    await expect(
-      teamHasEnoughPoints(tournament, draft, team, { pokemonId: "pikachu" } as any),
-    ).resolves.toBe(true);
+    expect(
+      planAfterPick(tournament, buildDraft(), buildTeam({ pickLog: picks("s0") }), { pokemonId: "s1" }),
+    ).toEqual({ feasible: false, reason: "Only 1 S Pokémon is allowed" });
+  });
+
+  it("lets points from a negative tier pay for a pick while they are still on the board", () => {
+    const list = tieredList([
+      { name: "S", cost: 30, count: 1 },
+      { name: "E", cost: -10, count: 2 },
+    ]);
+    const tournament = buildTournament(list, {
+      pointTotal: 10,
+      draftCount: new DraftCount({ min: 3, max: 3 }),
+    });
+    const team = buildTeam();
+    const rival = buildTeam({ pickLog: picks("e0") });
+
+    expect(planAfterPick(tournament, buildDraft({ teams: [team] }), team, { pokemonId: "s0" }).feasible).toBe(true);
+    expect(
+      planAfterPick(tournament, buildDraft({ teams: [team, rival] }), team, { pokemonId: "s0" }).feasible,
+    ).toBe(false);
+  });
+});
+
+describe("newTeamProblem", () => {
+  it("is null when a new team can afford a legal roster", () => {
+    const tournament = buildTournament(tieredList([{ name: "S", cost: 10, count: 8 }]), {
+      pointTotal: 80,
+      draftCount: new DraftCount({ min: 8, max: 8 }),
+    });
+
+    expect(newTeamProblem(tournament)).toBeNull();
+  });
+
+  it("says what a new team can't afford", () => {
+    const tournament = buildTournament(tieredList([{ name: "S", cost: 15, count: 8 }]), {
+      pointTotal: 100,
+      draftCount: new DraftCount({ min: 8, max: 8 }),
+    });
+
+    expect(newTeamProblem(tournament)).toBe(
+      "A new team has 100 points, but the cheapest legal roster costs 120",
+    );
+  });
+});
+
+describe("teamDraftState", () => {
+  const list = () =>
+    tieredList([
+      { name: "S", cost: 80, count: 2 },
+      { name: "D", cost: 10, count: 1 },
+    ]);
+  const rules = { pointTotal: 100, draftCount: new DraftCount({ min: 2, max: 3 }) };
+
+  it("is picking while a legal pick exists", () => {
+    const team = buildTeam({ pickLog: picks("s0") });
+
+    expect(teamDraftState(buildTournament(list(), rules), buildDraft({ teams: [team] }), team)).toEqual({
+      state: "picking",
+    });
+  });
+
+  it("is stuck when the roster is short and nothing left fits", () => {
+    const team = buildTeam({ pickLog: picks("s0") });
+    const rival = buildTeam({ pickLog: picks("d0") });
+    const draft = buildDraft({ teams: [team, rival] });
+    const tournament = buildTournament(list(), rules);
+
+    expect(teamDraftState(tournament, draft, team)).toEqual({
+      state: "stuck",
+      reason: "The team has 20 points for 1 more pick; the cheapest 1 left cost 80",
+    });
+    expect(isTeamDoneDrafting(tournament, draft, team)).toBe(false);
+    expect(stuckTeams(tournament, draft).map((entry) => entry.team)).toEqual([team]);
+  });
+
+  it("is done once the roster is legal and nothing more fits", () => {
+    const team = buildTeam({ pickLog: picks("s0", "d0") });
+
+    expect(teamDraftState(buildTournament(list(), rules), buildDraft({ teams: [team] }), team)).toEqual({
+      state: "done",
+    });
   });
 });
 
@@ -398,7 +497,7 @@ describe("canBeDrafted / canBeDraftedWithReason", () => {
     await expect(canBeDrafted(tournament, draft, team, pick)).resolves.toBe(false);
     await expect(canBeDraftedWithReason(tournament, draft, team, pick)).resolves.toEqual({
       canDraft: false,
-      reason: "Team does not have enough points to draft this Pokemon",
+      reason: "That would put the team over its 5 points",
     });
   });
 
@@ -487,8 +586,100 @@ describe("canBeDrafted / canBeDraftedWithReason", () => {
         reason: "Pokemon is not on this tier list",
       });
     });
+
+  });
+
+  describe("banned and untiered Pokemon", () => {
+    it.each([
+      ["flagged banned", "eternatus", "This Pokemon is banned"],
+      ["flagged banned while still holding a tier", "arceus", "This Pokemon is banned"],
+      ["with no tier", "zacian", "This Pokemon is not in a tier"],
+    ])("rejects a Pokemon %s", async (_label, pokemonId, reason) => {
+      const tournament = buildTournament(bannedTierList(), { pointTotal: 95 });
+
+      await expect(
+        canBeDraftedWithReason(tournament, buildDraft(), buildTeam(), { pokemonId } as any, {
+          ignoreLimits: true,
+        }),
+      ).resolves.toEqual({ canDraft: false, reason });
+      await expect(
+        canBeDrafted(tournament, buildDraft(), buildTeam(), { pokemonId } as any),
+      ).resolves.toBe(false);
+    });
+
+    it("treats a tier the owner named Banned as an ordinary tier", async () => {
+      const tournament = buildTournament(bannedTierList(), { pointTotal: 95 });
+
+      await expect(
+        canBeDraftedWithReason(tournament, buildDraft(), buildTeam(), { pokemonId: "kyogre" } as any),
+      ).resolves.toEqual({ canDraft: true });
+    });
+  });
+
+  describe("free and negative tiers", () => {
+    function pricedList() {
+      return buildTierList({
+        pokemon: new Map([
+          ["pikachu", new TierListPokemon({ name: "Pikachu", tierId: tierId("A") })],
+          ["raichu", new TierListPokemon({ name: "Raichu", tierId: tierId("A") })],
+          ["mew", new TierListPokemon({ name: "Mew", tierId: tierId("S") })],
+          ["magikarp", new TierListPokemon({ name: "Magikarp", tierId: tierId("E") })],
+        ]),
+        tiers: [
+          new Tier({ id: tierId("S"), name: "S", cost: 20 }),
+          new Tier({ id: tierId("A"), name: "A", cost: 0 }),
+          new Tier({ id: tierId("E"), name: "E", cost: -10 }),
+        ],
+      });
+    }
+
+    it("lets a team fill an all-free roster up to its maximum", async () => {
+      const tournament = buildTournament(pricedList(), {
+        pointTotal: 0,
+        draftCount: new DraftCount({ min: 1, max: 2 }),
+      });
+      const team = buildTeam({ pickLog: [{ pokemon: { id: "pikachu" } }] });
+
+      await expect(
+        canBeDraftedWithReason(tournament, buildDraft({ teams: [team] }), team, { pokemonId: "raichu" } as any),
+      ).resolves.toEqual({ canDraft: true });
+
+      const full = buildTeam({
+        pickLog: [{ pokemon: { id: "pikachu" } }, { pokemon: { id: "raichu" } }],
+      });
+      expect(isTeamDoneDrafting(tournament, buildDraft({ teams: [full] }), full)).toBe(true);
+    });
+
+    it("counts a negative tier as points back", async () => {
+      const tournament = buildTournament(pricedList(), {
+        pointTotal: 10,
+        draftCount: new DraftCount({ min: 2, max: 2 }),
+      });
+      const team = buildTeam({ pickLog: [{ pokemon: { id: "magikarp" } }] });
+
+      await expect(getTeamPoints(tournament, team)).resolves.toBe(-10);
+      await expect(
+        canBeDraftedWithReason(tournament, buildDraft({ teams: [team] }), team, { pokemonId: "mew" } as any),
+      ).resolves.toEqual({ canDraft: true });
+    });
   });
 });
+
+function bannedTierList() {
+  return buildTierList({
+    pokemon: new Map([
+      ["pikachu", new TierListPokemon({ name: "Pikachu", tierId: tierId("S") })],
+      ["arceus", new TierListPokemon({ name: "Arceus", tierId: tierId("S"), banned: true })],
+      ["eternatus", new TierListPokemon({ name: "Eternatus", banned: true })],
+      ["zacian", new TierListPokemon({ name: "Zacian" })],
+      ["kyogre", new TierListPokemon({ name: "Kyogre", tierId: tierId("Banned") })],
+    ]),
+    tiers: [
+      new Tier({ id: tierId("Banned"), name: "Banned", cost: 5 }),
+      new Tier({ id: tierId("S"), name: "S", cost: 10 }),
+    ],
+  });
+}
 
 describe("isTeamDoneDrafting", () => {
   it("is done once pickLog reaches draftCount.max", async () => {
@@ -576,7 +767,7 @@ describe("isTeamDoneDrafting", () => {
     expect(isTeamDoneDrafting(tournament, buildDraft(), team)).toBe(true);
   });
 
-  it("skips banned and untiered Pokémon when looking for a pick", () => {
+  it("skips banned and untiered Pokémon when looking for a pick, leaving a short team stuck", () => {
     const tierList = buildTierList({
       pokemon: new Map([
         ["pikachu", new TierListPokemon({ name: "Pikachu", tierId: tierId("S"), banned: true })],
@@ -585,7 +776,19 @@ describe("isTeamDoneDrafting", () => {
     });
     const tournament = buildTournament(tierList);
 
-    expect(isTeamDoneDrafting(tournament, buildDraft(), buildTeam())).toBe(true);
+    expect(isTeamDoneDrafting(tournament, buildDraft(), buildTeam())).toBe(false);
+    expect(teamDraftState(tournament, buildDraft(), buildTeam())).toEqual({
+      state: "stuck",
+      reason: "Not enough Pokémon are left to fill the roster",
+    });
+  });
+
+  it("still finds a pick in a tier the owner named Banned", () => {
+    const tournament = buildTournament(bannedTierList(), { pointTotal: 95 });
+    const holder = buildTeam({ pickLog: [{ pokemon: { id: "pikachu" } }] });
+    const team = buildTeam();
+
+    expect(isTeamDoneDrafting(tournament, buildDraft({ teams: [holder, team] }), team)).toBe(false);
   });
 });
 
@@ -670,7 +873,7 @@ describe("tier requirement feasibility (canBeDrafted / canBeDraftedWithReason)",
       canBeDraftedWithReason(tournament, draft, team, { pokemonId: "bulbasaur" } as any),
     ).resolves.toEqual({
       canDraft: false,
-      reason: "Drafting this Pokemon would make it impossible to meet tier requirements",
+      reason: "Not enough roster spots are left for the tier requirements",
     });
   });
 

@@ -339,3 +339,66 @@ describe("client payload", () => {
     expect(payload.profileId).toBe(ACCOUNT);
   });
 });
+
+describe("UserRepository.searchAccounts", () => {
+  function setup(docs: unknown[]) {
+    const chain = {
+      sort: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue(docs),
+    };
+    const userModel = { find: jest.fn(() => chain) };
+    const repo = new UserRepository(
+      userModel as any,
+      new AccountIdentityService({ get: () => "internal" } as any),
+    );
+    return { repo, userModel, chain };
+  }
+
+  it("matches names and discord usernames as literal text, most recent first", async () => {
+    const { repo, userModel, chain } = setup([]);
+
+    await repo.searchAccounts("a.b*", 10);
+
+    const pattern = { $regex: "a\\.b\\*", $options: "i" };
+    expect(userModel.find).toHaveBeenCalledWith(
+      {
+        $or: [
+          { displayName: pattern },
+          { username: pattern },
+          { "discord.username": pattern },
+        ],
+      },
+      { displayName: 1, discord: 1, joined: 1, lastLogin: 1 },
+    );
+    expect(chain.sort).toHaveBeenCalledWith({ lastLogin: -1 });
+    expect(chain.limit).toHaveBeenCalledWith(10);
+  });
+
+  it("returns profile ids and names but never the sign-in", async () => {
+    const { repo } = setup([
+      row({ discord: { id: "1", username: "ashk" } }),
+      row({ displayName: undefined }),
+    ]);
+
+    const matches = await repo.searchAccounts("ash", 10);
+
+    expect(matches).toEqual([
+      {
+        profileId: ACCOUNT,
+        displayName: "Ash",
+        discordUsername: "ashk",
+        joined: new Date("2026-01-01"),
+        lastLogin: new Date("2026-02-01"),
+      },
+      {
+        profileId: ACCOUNT,
+        displayName: null,
+        discordUsername: null,
+        joined: new Date("2026-01-01"),
+        lastLogin: new Date("2026-02-01"),
+      },
+    ]);
+    expect(JSON.stringify(matches)).not.toContain("oauth2|discord|42");
+  });
+});

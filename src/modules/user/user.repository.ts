@@ -82,6 +82,18 @@ function toAccountRecord(doc: UserDocument): AccountRecord {
   };
 }
 
+export interface AccountMatch {
+  profileId: string;
+  displayName: string | null;
+  discordUsername: string | null;
+  joined: Date;
+  lastLogin: Date;
+}
+
+function escapeRegex(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export interface UserFieldChanges {
   set?: Record<string, unknown>;
   unset?: string[];
@@ -354,6 +366,31 @@ export class UserRepository {
       .findOne({ _id: new Types.ObjectId(profileId) })
       .exec();
     return doc ? toAccountRecord(doc) : null;
+  }
+
+  async searchAccounts(query: string, limit: number): Promise<AccountMatch[]> {
+    const pattern = { $regex: escapeRegex(query), $options: "i" };
+    const docs = await this.userModel
+      .find(
+        {
+          $or: [
+            { displayName: pattern },
+            { username: pattern },
+            { "discord.username": pattern },
+          ],
+        },
+        { displayName: 1, discord: 1, joined: 1, lastLogin: 1 },
+      )
+      .sort({ lastLogin: -1 })
+      .limit(limit)
+      .exec();
+    return docs.map((doc) => ({
+      profileId: String(doc._id),
+      displayName: doc.displayName ?? null,
+      discordUsername: doc.discord?.username ?? null,
+      joined: doc.joined,
+      lastLogin: doc.lastLogin,
+    }));
   }
 
   async findRawAccount(accountId: string): Promise<Record<string, unknown> | null> {

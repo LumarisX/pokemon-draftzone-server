@@ -36,12 +36,10 @@ const STATUS_ORDER: DirectoryStatus[] = [
 
 export function directoryStatus(
   phase: SeasonPhase,
-  signUpDeadline: Date | null | undefined,
-  now = Date.now(),
+  signUpsOpen: boolean,
 ): DirectoryStatus {
   if (phase === "completed") return "between";
-  if (phase === "upcoming" && signUpDeadline && signUpDeadline.getTime() > now)
-    return "signups";
+  if (phase === "upcoming" && signUpsOpen) return "signups";
   return phase;
 }
 

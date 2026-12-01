@@ -74,15 +74,17 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     this.agenda.define(SKIP_REMINDER_JOB, (job: Job) =>
       this.handleSkipDraftReminder(job),
     );
-    this.agenda.define("cleanup-file-uploads", () =>
-      this.handleCleanupFileUploads(),
-    );
 
-    this.agenda.define("purge-deleted-accounts", () =>
-      this.handlePurgeDeletedAccounts(),
-    );
+    if (!this.isDev()) {
+      this.agenda.define("cleanup-file-uploads", () =>
+        this.handleCleanupFileUploads(),
+      );
+      this.agenda.define("purge-deleted-accounts", () =>
+        this.handlePurgeDeletedAccounts(),
+      );
+    }
 
-    if (this.isDev()) {
+    if (!this.draftJobsEnabled()) {
       this.logger.log(
         "Job runner not started in development mode; recurring jobs skipped",
       );
@@ -98,6 +100,13 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
       SWEEP_INTERVAL_MS,
     );
     this.sweepTimer.unref?.();
+
+    if (this.isDev()) {
+      this.logger.warn(
+        "Draft jobs running in development (DRAFT_JOBS_IN_DEV); recurring jobs skipped",
+      );
+      return;
+    }
 
     await this.agenda.every("0 3 * * *", "cleanup-file-uploads");
     this.logger.log("Scheduled recurring file upload cleanup job");
@@ -159,6 +168,13 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     return this.configService.get<string>("NODE_ENV") === "development";
   }
 
+  private draftJobsEnabled(): boolean {
+    return (
+      !this.isDev() ||
+      this.configService.get<string>("DRAFT_JOBS_IN_DEV") === "true"
+    );
+  }
+
   private async findPopulatedTournament(
     tournamentId: string,
   ): Promise<PopulatedTournament | null> {
@@ -183,7 +199,7 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     this.logger.log(
       `skip-draft-pick fired for draft ${draftId} (expectedSkipTime=${expectedSkipTime ? new Date(expectedSkipTime).toISOString() : "none"}, counter=${expectedCounter ?? "none"}, retryCount=${retryCount}, isDev=${this.isDev()})`,
     );
-    if (this.isDev()) return;
+    if (!this.draftJobsEnabled()) return;
     const tournament = await this.findPopulatedTournament(tournamentId);
     if (!tournament) {
       this.logger.error(
@@ -253,7 +269,7 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async handleSkipDraftReminder(job: Job) {
-    if (this.isDev()) return;
+    if (!this.draftJobsEnabled()) return;
     const { tournamentId, draftId, skipTime } = job.attrs.data as SkipJobData;
     const tournament = await nullIfNotFound(
       this.hostedTournamentRepo.findById(tournamentId),

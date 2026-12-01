@@ -18,7 +18,9 @@ import {
 import { AdminAccountService } from "./admin-account.service";
 import {
   AccountNoteDto,
+  AccountSearchDto,
   ResetDisplayNameDto,
+  SetAccountRolesDto,
   TransferAccountDto,
 } from "./admin.dto";
 import { AdminService } from "./admin.service";
@@ -51,6 +53,11 @@ export class AdminController {
     return this.accounts.unlock(sub, body);
   }
 
+  @Post("accounts/roles")
+  setAccountRoles(@User() sub: string, @Body() body: SetAccountRolesDto) {
+    return this.accounts.setRoles(sub, body);
+  }
+
   @Post("accounts/transfer")
   transferAccount(@User() sub: string, @Body() body: TransferAccountDto) {
     return this.accounts.transfer(sub, body);
@@ -64,6 +71,11 @@ export class AdminController {
   @Post("accounts/merge/undo")
   undoAccountMerge(@User() sub: string, @Body() body: AccountNoteDto) {
     return this.accounts.undoMerge(sub, body);
+  }
+
+  @Get("accounts/search")
+  searchAccounts(@Query() query: AccountSearchDto) {
+    return this.accounts.search(query.q);
   }
 
   @Get("accounts/:profileId")

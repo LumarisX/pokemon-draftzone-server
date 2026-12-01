@@ -43,4 +43,23 @@ describe("UpdateTierListDto limits", () => {
       await check(body([{ name: "x".repeat(65), cost: 1, pokemon: [] }])),
     ).not.toHaveLength(0);
   });
+
+  it.each(["Banned", "untiered", " BAN "])(
+    "rejects the built-in group name %p as a tier name",
+    async (name) => {
+      expect(await check(body([{ name, cost: 1, pokemon: [] }]))).not.toHaveLength(0);
+    },
+  );
+
+  it("accepts a name that only contains a built-in one", async () => {
+    expect(
+      await check(body([{ name: "Banned Lite", cost: 1, pokemon: [] }])),
+    ).toHaveLength(0);
+  });
+
+  it("accepts a separate banned list", async () => {
+    expect(
+      await check({ ...body([{ name: "S", cost: 1, pokemon: [] }]), banned: [mon(1)] }),
+    ).toHaveLength(0);
+  });
 });

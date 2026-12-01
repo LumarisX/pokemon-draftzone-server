@@ -40,12 +40,11 @@ import {
   UpdateTierListSettingsDto,
 } from "./tier-list.dto";
 import {
-  BANNED_TIER_NAME,
   ClientTierInput,
+  ClientTierPokemonInput,
   TierList,
   TierListPokemon,
   tierListScorePool,
-  UNTIERED_TIER_NAME,
 } from "./tier-list.domain";
 import { TierListMapper } from "./tier-list.mapper";
 import {
@@ -80,10 +79,16 @@ type TierPokemonView = {
 };
 
 type TierView = {
-  id?: string;
+  id: string;
   name: string;
-  cost?: number;
+  cost: number;
   pokemon: TierPokemonView[];
+};
+
+type TierListView = {
+  tiers: TierView[];
+  banned: TierPokemonView[];
+  untiered?: TierPokemonView[];
 };
 
 export function normalizeTags(tags: string[] | undefined): string[] | undefined {
@@ -93,6 +98,7 @@ export function normalizeTags(tags: string[] | undefined): string[] | undefined 
 
 export function stateFromClient(
   tiers: ClientTierInput[],
+  banned: ClientTierPokemonInput[],
   format: string,
   ruleset: string,
   bannedMoves: string[] = [],
@@ -109,7 +115,7 @@ export function stateFromClient(
     format,
     ruleset,
   });
-  draft.applyTierUpdate(tiers);
+  draft.applyTierUpdate(tiers, banned);
   return toState(draft);
 }
 
@@ -180,10 +186,12 @@ export class TierListService {
       edit ? "edit" : "view",
     );
     const { tierList } = resolved;
-    const tiers = await this.buildTierView(tierList, edit);
+    const view = await this.buildTierView(tierList, edit);
 
     return {
-      tierList: tiers,
+      tierList: view.tiers,
+      banned: view.banned,
+      ...(view.untiered && { untiered: view.untiered }),
       format: tierList.format.name,
       ruleset: tierList.ruleset.name,
       name: tierList.name,
@@ -425,6 +433,7 @@ export class TierListService {
     const state = dto.tiers
       ? stateFromClient(
           dto.tiers as ClientTierInput[],
+          (dto.banned ?? []) as ClientTierPokemonInput[],
           dto.format,
           dto.ruleset,
           dto.bannedMoves,
@@ -556,7 +565,10 @@ export class TierListService {
     const { tierList } = resolved;
 
     const working = cloneTierList(tierList);
-    working.applyTierUpdate(dto.tiers as ClientTierInput[]);
+    working.applyTierUpdate(
+      dto.tiers as ClientTierInput[],
+      (dto.banned ?? []) as ClientTierPokemonInput[],
+    );
 
     const saved = await this.save(resolved, sub, {
       next: toState(working),
@@ -768,9 +780,7 @@ export class TierListService {
       emptyTiers: tierList.tiers
         .filter((tier) => !counts.get(tier.id))
         .map((tier) => tier.name),
-      unpricedTiers: tierList.tiers
-        .filter((tier) => !tier.cost)
-        .map((tier) => tier.name),
+      unpricedTiers: tierList.unpricedTiers().map((tier) => tier.name),
     };
   }
 
@@ -827,72 +837,62 @@ export class TierListService {
 
   async buildTierView(
     tierList: TierList,
-    showAll: boolean,
-  ): Promise<TierView[]> {
+    withUntiered: boolean,
+  ): Promise<TierListView> {
     const ruleset = tierList.ruleset;
-    const assignedPokemon = new Set<string>();
     const pool = tierListScorePool(tierList);
+    const entries = Array.from(tierList.pokemon.entries());
+    const toView = ([pokemonId, data]: [string, TierListPokemon]) =>
+      this.toPokemonView(
+        new PDZPokemon(pokemonId as ID, ruleset),
+        data,
+        tierList.banned,
+        pool,
+      );
 
     const tiers: TierView[] = await Promise.all(
-      tierList.tiers.map(async (tier) => {
-        const pokemonEntries = Array.from(tierList.pokemon.entries()).filter(
-          ([, data]) => data.tierId === tier.id && (showAll || !data.banned),
-        );
-
-        const pokemon = await Promise.all(
-          pokemonEntries.map(async ([pokemonId, data]) => {
-            assignedPokemon.add(pokemonId);
-            const specie = new PDZPokemon(pokemonId as ID, ruleset);
-            return this.toPokemonView(specie, data, tierList.banned, pool);
-          }),
-        );
-
-        return { id: tier.id, name: tier.name, cost: tier.cost, pokemon };
-      }),
+      tierList.tiers.map(async (tier) => ({
+        id: tier.id,
+        name: tier.name,
+        cost: tier.cost,
+        pokemon: await Promise.all(
+          entries
+            .filter(([, data]) => data.tierId === tier.id && !data.banned)
+            .map(toView),
+        ),
+      })),
     );
 
-    if (showAll) {
-      const untieredPokemon = Array.from(ruleset.species)
-        .filter((specie) => !assignedPokemon.has(specie.id))
-        .map((specie) => {
-          const draftSpecie = new PDZPokemon(specie.id as ID, ruleset);
-          const data = tierList.pokemon.get(specie.id);
-          return {
-            id: specie.id,
-            name: specie.name,
-            types: draftSpecie.types,
-            abilities: Object.values(draftSpecie.abilities),
-            bst: draftSpecie.bst,
-            scores: getScores(
-              scoreEntry(
-                draftSpecie,
-                ruleset.species,
-                tierList.banned.abilities,
-              ),
-              pool,
-            ),
-            stats: draftSpecie.baseStats,
-            ...(data?.banned && { draftBanned: true }),
-          };
-        });
+    const banned = await Promise.all(
+      entries.filter(([, data]) => data.banned).map(toView),
+    );
 
-      tiers.push({ name: UNTIERED_TIER_NAME, pokemon: untieredPokemon });
-    } else {
-      const bannedEntries = Array.from(tierList.pokemon.entries()).filter(
-        ([, data]) => data.banned,
-      );
-      if (bannedEntries.length > 0) {
-        const bannedPokemon = await Promise.all(
-          bannedEntries.map(([pokemonId, data]) => {
-            const specie = new PDZPokemon(pokemonId as ID, ruleset);
-            return this.toPokemonView(specie, data, tierList.banned, pool);
-          }),
-        );
-        tiers.unshift({ name: BANNED_TIER_NAME, pokemon: bannedPokemon });
-      }
-    }
+    if (!withUntiered) return { tiers, banned };
 
-    return tiers;
+    const placed = new Set(
+      entries
+        .filter(([, data]) => data.banned || tierList.getTierById(data.tierId))
+        .map(([pokemonId]) => pokemonId),
+    );
+    const untiered = Array.from(ruleset.species)
+      .filter((specie) => !placed.has(specie.id))
+      .map((specie) => {
+        const draftSpecie = new PDZPokemon(specie.id as ID, ruleset);
+        return {
+          id: specie.id,
+          name: specie.name,
+          types: draftSpecie.types,
+          abilities: Object.values(draftSpecie.abilities),
+          bst: draftSpecie.bst,
+          scores: getScores(
+            scoreEntry(draftSpecie, ruleset.species, tierList.banned.abilities),
+            pool,
+          ),
+          stats: draftSpecie.baseStats,
+        };
+      });
+
+    return { tiers, banned, untiered };
   }
 
   private async toPokemonView(

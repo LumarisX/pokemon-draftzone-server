@@ -3863,6 +3863,52 @@ describe("HostedTournamentService getInfo", () => {
     await service.getInfo(LEAGUE_KEY, TOURNAMENT_KEY, undefined);
     expect(draftRepo.findAllByTournament).toHaveBeenCalled();
   });
+
+  it("reports open sign-ups before the deadline", async () => {
+    const info = await service.getInfo(LEAGUE_KEY, TOURNAMENT_KEY, undefined);
+    expect(info).toMatchObject({ phase: "upcoming", signUpOpen: true });
+  });
+
+  it.each(["closed", "invite"] as const)(
+    "does not report %s sign-ups as open",
+    async (access) => {
+      const info = await serviceFor(
+        buildTournament({ signUpAccess: access }),
+      ).getInfo(LEAGUE_KEY, TOURNAMENT_KEY, undefined);
+      expect(info.signUpOpen).toBe(false);
+    },
+  );
+
+  it("reports the draft phase from the pools", async () => {
+    draftRepo.findAllByTournament.mockResolvedValue([
+      { slug: "a", name: "A", status: "IN_PROGRESS" },
+    ] as never);
+    const info = await service.getInfo(LEAGUE_KEY, TOURNAMENT_KEY, undefined);
+    expect(info.phase).toBe("drafting");
+  });
+
+  function serviceFor(tournament: HostedTournament) {
+    return new HostedTournamentService(
+      {
+        findBySlug: jest.fn().mockResolvedValue(tournament),
+      } as unknown as HostedTournamentRepository,
+      {} as TierListRepository,
+      teamRepo,
+      {} as CoachRepository,
+      {} as TournamentApplicationRepository,
+      draftRepo,
+      {} as StageRepository,
+      {} as LeagueMatchupRepository,
+      {} as DiscordService,
+      {} as S3Service,
+      {} as UploadsService,
+      inlineTransactions,
+      silentEvents,
+      logWriter,
+      identityRepo,
+      userService,
+    );
+  }
 });
 
 describe("HostedTournamentService completing a tournament", () => {

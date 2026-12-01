@@ -27,6 +27,48 @@ npx jest --runInBand src/modules/draft        # targeted, preferred
 Specs sit next to their subject (`league.service.spec.ts`). `jest-extended` matchers
 are available globally.
 
+### Live draft simulator
+
+`npm run sim:draft` (`tools/draft-sim/`) plays a whole draft against the real API:
+it copies a tournament and its tier list from the local `draftzone_dev` into a throwaway
+`draftzone_sim` (it refuses any other target), boots its own API on port 3871 with
+Discord off and locally minted tokens, and runs coach bots (prompt, steady, slow,
+afk, queuer, chaotic; co-coaches racing each other), an organizer that pauses,
+skips, moves the turn and edits rosters, and server kills mid-draft. A checker reads
+consistent database snapshots every second and fails the run on any broken rule
+(duplicates, budget, one pick per turn, clock and skip-job state, completion, live
+board vs database, any 5xx, a stuck team's turn holding with no clock until the organizer
+bot skips it). Each coach bot also has a spending style (`tools/draft-sim/plan.ts`: stars,
+balanced, depth, or a rare careless one) that plans its budget across its remaining picks and
+picks a random Pokémon at each target cost; the report's "Spending by style" table shows what
+each style ended up with. The report lands in `reports/draft-sim/<stamp>-seed<n>/`. `--from-db` reads
+the source from another local database (a migrated scratch copy, for example).
+
+**Stuck teams** (2026-12-01): a pick is legal only if the team can still finish a legal roster
+(minimum picks, tier minimums and maximums, budget) from Pokémon nobody has taken yet
+(`planAfterPick` in `draft/domain/tier-cost.ts`). A team short of a legal roster with no legal
+pick is `stuck` (`teamDraftState`): its turn holds with no clock and no skip job, the board,
+Draft Control and pool overview show why (`stuckTeams`), and only an organizer skips it or edits
+rosters (`reconcileTurn` restarts the clock once it can pick). Play refuses when a new team
+couldn't afford a legal roster (`newTeamProblem`).
+
+```
+npm run sim:draft -- --source pdbl/s3-vgc                 # full run, random seed
+npm run sim:draft -- --seed 42 --teams 6 --rounds 4 --restarts 0 --chaos 0
+```
+
+Flags: `--source league/tournament`, `--teams`, `--cocoaches`, `--rounds`, `--points`
+(override the budget, e.g. to force stuck teams), `--timer`
+(seconds, before scaling), `--scale` (default 0.03), `--restarts`, `--chaos` (0 turns
+the organizer off), `--minutes`, `--removals`, `--keep` (leave `draftzone_sim`).
+A seed replays the same personalities and chaos plan, not the same timings.
+
+It needs the local Mongo as a replica set (draft writes are transactions);
+`scripts/refresh-dev-database.ts` creates or converts `pdz-mongo` that way. Two env
+flags make it possible, both ignored unless `NODE_ENV=development`: `DRAFT_JOBS_IN_DEV=true`
+runs the skip-timer jobs (never the upload cleanup or account purge, which are not
+even defined in development) and `DRAFT_CLOCK_SCALE` shortens every turn.
+
 ## Layout
 
 ```
@@ -38,6 +80,7 @@ src/
   mods/        custom Pokémon dex mods (champions regulations, insurgence, radical red)
   tests/       fixtures and manual harnesses
 scripts/complete/   one-off migration + backfill scripts, already run
+tools/draft-sim/    live draft simulator (npm run sim:draft)
 docs/               schema notes
 ```
 
@@ -246,6 +289,13 @@ which refuses a stale `version` and writes a full-snapshot revision. Diffing and
 pull live in `tier-list.state.ts`. The importer (`tier-list/import/`) parses pasted sheets,
 detects the layout and matches names; nothing is written until the client saves the reviewed
 result.
+
+**Banned and Untiered are built-in groups, never tiers** (2026-12-01): banned is the per-Pokémon
+`banned` flag, untiered is no `tierId`. Nothing reads a tier's name: `GET` returns `tierList`
+(custom tiers only), `banned` and, in edit mode, `untiered`; saves send `tiers` plus a separate
+`banned` list. Tier names Untiered, Banned and Ban are refused (`NotReservedTierName`). A Pokémon is
+draftable only through `TierList.isDraftable()`, and Play refuses while a tier has no cost.
+`scripts/migrate-banned-tiers.ts` turns old tiers named Ban/Banned into the flag.
 
 `TournamentLogWriter.record` appends to `tournamentlogs` (per-tournament `seq` from the
 tournament's `logSeq`). Call it inside the same transaction as the change. Entries are never

@@ -797,6 +797,7 @@ describe("DraftEngineService", () => {
         teams: [team],
         allowRemovals: true,
         channelId: "channel-1",
+        skipTime: new Date(Date.now() + 60_000),
       });
 
       await engine.undraftPokemon(tournament, draft, team, "pikachu");
@@ -1043,7 +1044,11 @@ describe("DraftEngineService", () => {
         tierList: threeMonTierList(),
         draftCount: new DraftCount({ min: 1, max: 3 }),
       });
-      const draft = buildDraft({ teams: [team, next], counter: 0 });
+      const draft = buildDraft({
+        teams: [team, next],
+        counter: 0,
+        skipTime: new Date(Date.now() + 60_000),
+      });
 
       await engine.setPickAtRound(tournament, draft, team, 0, {
         pokemonId: "charizard",
@@ -1225,6 +1230,37 @@ describe("DraftEngineService", () => {
       expect(draftEvents.emitDraftCounter).toHaveBeenCalledWith(
         expect.objectContaining({ nextTeam: team._id.toString() }),
       );
+    });
+
+    it("shortens the turn by DRAFT_CLOCK_SCALE in development", async () => {
+      configService.get.mockImplementation(((key: string) =>
+        ({ NODE_ENV: "development", DRAFT_CLOCK_SCALE: "0.1" })[key]) as any);
+      const team = buildTeam();
+      const tournament = buildTournament({
+        draftCount: new DraftCount({ min: 1, max: 4 }),
+      });
+      const draft = buildDraft({ teams: [team], timerLength: 600 });
+      const before = Date.now();
+
+      await engine.restartClock(tournament, draft);
+
+      expect(draft.skipTime.getTime()).toBeGreaterThanOrEqual(before + 60_000);
+      expect(draft.skipTime.getTime()).toBeLessThanOrEqual(Date.now() + 60_000);
+    });
+
+    it("ignores DRAFT_CLOCK_SCALE outside development", async () => {
+      configService.get.mockImplementation(((key: string) =>
+        ({ NODE_ENV: "production", DRAFT_CLOCK_SCALE: "0.1" })[key]) as any);
+      const team = buildTeam();
+      const tournament = buildTournament({
+        draftCount: new DraftCount({ min: 1, max: 4 }),
+      });
+      const draft = buildDraft({ teams: [team], timerLength: 600 });
+      const before = Date.now();
+
+      await engine.restartClock(tournament, draft);
+
+      expect(draft.skipTime.getTime()).toBeGreaterThanOrEqual(before + 600_000);
     });
 
     it.each([
@@ -1641,6 +1677,132 @@ describe("DraftEngineService", () => {
   });
 
   describe("setDraftState", () => {
+    it("play: refuses to start while a tier has no cost", async () => {
+      const tierList = buildTierList({
+        tiers: [
+          new Tier({ id: tierId("S"), name: "S", cost: 10 }),
+          new Tier({ id: tierId("X"), name: "Banned", cost: undefined as unknown as number }),
+        ],
+      });
+      const draft = buildDraft({ teams: [buildTeam()], status: "PAUSED", counter: 0 });
+
+      await expect(
+        engine.setDraftState(buildTournament({ tierList }), draft, "play"),
+      ).rejects.toThrow('No cost is set for "Banned". Set one on the tier list before starting.');
+      expect(draft.status).toBe("PAUSED");
+      expect(draft.save).not.toHaveBeenCalled();
+    });
+
+    it("play: starts when tiers are free or give points back", async () => {
+      const tierList = buildTierList({
+        pokemon: new Map([
+          ["pikachu", new TierListPokemon({ name: "Pikachu", tierId: tierId("A") })],
+          ["charizard", new TierListPokemon({ name: "Charizard", tierId: tierId("E") })],
+        ]),
+        tiers: [
+          new Tier({ id: tierId("A"), name: "A", cost: 0 }),
+          new Tier({ id: tierId("E"), name: "E", cost: -10 }),
+        ],
+      });
+      const tournament = buildTournament({
+        tierList,
+        draftCount: new DraftCount({ min: 1, max: 2 }),
+      });
+      const draft = buildDraft({ teams: [buildTeam()], status: "PAUSED", counter: 0 });
+
+      await engine.setDraftState(tournament, draft, "play");
+
+      expect(draft.status).toBe("IN_PROGRESS");
+    });
+
+    it("play: refuses when no legal roster fits the budget", async () => {
+      const tournament = buildTournament({
+        pointTotal: 12,
+        draftCount: new DraftCount({ min: 2, max: 2 }),
+      });
+      const draft = buildDraft({ teams: [buildTeam()], status: "PAUSED", counter: 0 });
+
+      await expect(engine.setDraftState(tournament, draft, "play")).rejects.toThrow(
+        "A new team has 12 points, but the cheapest legal roster costs 15. Change the budget or the tier list before starting.",
+      );
+      expect(draft.status).toBe("PAUSED");
+    });
+
+    describe("a team that can't finish its roster", () => {
+      function stuckSetup() {
+        const tierList = buildTierList({
+          pokemon: new Map([
+            ["pikachu", new TierListPokemon({ name: "Pikachu", tierId: tierId("S") })],
+            ["charizard", new TierListPokemon({ name: "Charizard", tierId: tierId("A") })],
+            ["mew", new TierListPokemon({ name: "Mew", tierId: tierId("A") })],
+          ]),
+        });
+        const tournament = buildTournament({
+          tierList,
+          pointTotal: 10,
+          draftCount: new DraftCount({ min: 2, max: 2 }),
+        });
+        const stuck = buildTeam({ teamName: "Team Stuck" });
+        const rival = buildTeam({
+          teamName: "Team Rival",
+          pickLog: [{ pokemon: { id: "charizard" } }],
+        });
+        const draft = buildDraft({
+          teams: [stuck, rival],
+          status: "PAUSED",
+          counter: 0,
+          channelId: "channel-1",
+        });
+        return { tournament, stuck, rival, draft };
+      }
+
+      it("keeps its turn with no clock and says why", async () => {
+        const { tournament, stuck, draft } = stuckSetup();
+
+        await engine.setDraftState(tournament, draft, "play");
+
+        expect(draft.status).toBe("IN_PROGRESS");
+        expect(draft.counter).toBe(0);
+        expect(draft.skipTime).toBeUndefined();
+        expect(draftEvents.emitDraftCounter).toHaveBeenCalledWith(
+          expect.objectContaining({
+            stuckTeams: [
+              {
+                teamId: stuck._id.toString(),
+                reason: "The team has 10 points for 2 more picks; the cheapest 2 left cost 15",
+              },
+            ],
+          }),
+        );
+        expect(discordService.sendMessage).toHaveBeenCalledWith("channel-1", {
+          content:
+            "Team Stuck can't finish a legal roster with what's left (The team has 10 points for 2 more picks; the cheapest 2 left cost 15). The draft is waiting for an organizer.",
+        });
+      });
+
+      it("starts the clock once an organizer frees what the team needs", async () => {
+        const { tournament, rival, draft } = stuckSetup();
+        await engine.setDraftState(tournament, draft, "play");
+        expect(draft.skipTime).toBeUndefined();
+
+        await engine.undraftPokemon(tournament, draft, rival, "charizard", true);
+
+        expect(draft.skipTime).toBeInstanceOf(Date);
+        expect(agendaService.resumeSkipPick).toHaveBeenLastCalledWith(tournament, draft);
+      });
+
+      it("is never skipped by the timer, only by an organizer", async () => {
+        const { tournament, stuck, draft } = stuckSetup();
+        await engine.setDraftState(tournament, draft, "play");
+        teamRepo.findByIdOrNull.mockResolvedValue(stuck);
+
+        await expect(
+          engine.skipCurrentPick(tournament, draft, { counter: 0, skipTime: new Date() }),
+        ).resolves.toBe("stale");
+        await expect(engine.skipCurrentPick(tournament, draft)).resolves.toBe("skipped");
+      });
+    });
+
     it("play: marks the draft IN_PROGRESS, sets a skip timer, and resumes the agenda timer", async () => {
       const team = buildTeam();
       const tournament = buildTournament({

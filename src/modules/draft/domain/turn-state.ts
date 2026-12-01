@@ -11,7 +11,7 @@ import {
   getDraftOrder,
   turnsRemain,
 } from "./pick-order";
-import { canStillPick } from "./tier-cost";
+import { canStillPick, stuckTeams } from "./tier-cost";
 
 export function isWaitingOnOwedPicks(
   tournament: PopulatedTournament,
@@ -50,5 +50,12 @@ export function turnState(
       ),
     ),
     currentPick: calculateCurrentPick(draft),
+    stuckTeams:
+      draft.status === "IN_PROGRESS" || draft.status === "PAUSED"
+        ? stuckTeams(tournament, draft).map(({ team, reason }) => ({
+            teamId: getDocumentId(team),
+            reason,
+          }))
+        : [],
   };
 }

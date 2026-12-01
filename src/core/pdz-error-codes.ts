@@ -454,6 +454,11 @@ export const ErrorCodes = {
       status: 409,
       message: "This account is already being deleted and can't be kept.",
     },
+    ROLE_OWNER_REQUIRED: {
+      code: "USR-034",
+      status: 403,
+      message: "Only an owner can grant or remove the admin and dev roles",
+    },
   },
   MOVE: {
     NOT_FOUND: {

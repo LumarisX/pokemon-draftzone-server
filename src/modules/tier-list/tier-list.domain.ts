@@ -12,8 +12,15 @@ import { LeagueRole } from "@modules/league/league-access";
 import { Types } from "mongoose";
 import { TierListVisibility } from "./tier-list.schema";
 
-export const UNTIERED_TIER_NAME = "Untiered";
-export const BANNED_TIER_NAME = "Banned";
+export const RESERVED_TIER_NAMES = ["Untiered", "Banned", "Ban"] as const;
+
+const RESERVED_TIER_KEYS = new Set(
+  RESERVED_TIER_NAMES.map((name) => name.toLowerCase()),
+);
+
+export function isReservedTierName(name: string): boolean {
+  return RESERVED_TIER_KEYS.has(name.trim().toLowerCase());
+}
 
 export class TierListPokemonAddon {
   name: string;
@@ -102,7 +109,6 @@ export function upstreamOf(source: {
 export type ClientTierPokemonInput = {
   id: string;
   name: string;
-  banned?: boolean;
   notes?: string;
   bannedAbilities?: string[];
   formes?: string[];
@@ -216,6 +222,15 @@ export class TierList {
     return this.getTierById(this.pokemon.get(pokemonId)?.tierId);
   }
 
+  isDraftable(pokemonId: string): boolean {
+    const entry = this.pokemon.get(pokemonId);
+    return !!entry && !entry.banned && !!this.getTierById(entry.tierId);
+  }
+
+  unpricedTiers(): Tier[] {
+    return this.tiers.filter((tier) => !Number.isFinite(tier.cost));
+  }
+
   hasPokemon(pokemonId: string): boolean {
     return this.pokemon.has(pokemonId);
   }
@@ -250,13 +265,12 @@ export class TierList {
     }));
   }
 
-  applyTierUpdate(clientTiers: ClientTierInput[]): void {
-    const validTiers = clientTiers.filter(
-      (tier) => tier.name.toLowerCase() !== UNTIERED_TIER_NAME.toLowerCase(),
-    );
-
+  applyTierUpdate(
+    clientTiers: ClientTierInput[],
+    clientBanned: ClientTierPokemonInput[] = [],
+  ): void {
     const existingTierMap = new Map(this.tiers.map((t) => [t.id, t]));
-    const nextTiers = validTiers.map((tier) => {
+    const nextTiers = clientTiers.map((tier) => {
       const existing = tier.id ? existingTierMap.get(tier.id) : undefined;
       return {
         input: tier,
@@ -284,7 +298,6 @@ export class TierList {
           new TierListPokemon({
             name: pokemon.name,
             tierId: resolvedTier.id,
-            banned: pokemon.banned,
             notes: pokemon.notes,
             addons: existingData?.addons,
             formes: pokemon.formes?.length ? pokemon.formes : undefined,
@@ -293,28 +306,24 @@ export class TierList {
       }
     }
 
-    const untieredClientTier = clientTiers.find(
-      (tier) => tier.name.toLowerCase() === UNTIERED_TIER_NAME.toLowerCase(),
-    );
-    if (untieredClientTier) {
-      for (const pokemon of untieredClientTier.pokemon) {
-        if (!pokemon.banned) continue;
-        pokemon.bannedAbilities?.forEach((ability) =>
-          nextBannedAbilities.add(ability),
-        );
-        const existingData = this.pokemon.get(pokemon.id);
-        pokemonMap.set(
-          pokemon.id,
-          new TierListPokemon({
-            name: pokemon.name,
-            tierId: existingData?.tierId,
-            banned: true,
-            notes: pokemon.notes,
-            addons: existingData?.addons,
-            formes: pokemon.formes?.length ? pokemon.formes : undefined,
-          }),
-        );
-      }
+    const keptTierIds = new Set(this.tiers.map((tier) => tier.id));
+    for (const pokemon of clientBanned) {
+      pokemon.bannedAbilities?.forEach((ability) =>
+        nextBannedAbilities.add(ability),
+      );
+      const existingData = this.pokemon.get(pokemon.id);
+      const tierId = existingData?.tierId;
+      pokemonMap.set(
+        pokemon.id,
+        new TierListPokemon({
+          name: pokemon.name,
+          tierId: tierId && keptTierIds.has(tierId) ? tierId : undefined,
+          banned: true,
+          notes: pokemon.notes,
+          addons: existingData?.addons,
+          formes: pokemon.formes?.length ? pokemon.formes : undefined,
+        }),
+      );
     }
 
     this.pokemon = pokemonMap;

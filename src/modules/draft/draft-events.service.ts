@@ -29,6 +29,8 @@ type AudiencedEvent = {
   audience: DraftEventAudience;
 };
 
+export type StuckTeam = { teamId: string; reason: string };
+
 export type DraftAddedEvent = AudiencedEvent & {
   pick: {
     pokemon: DraftPickSummary;
@@ -37,6 +39,7 @@ export type DraftAddedEvent = AudiencedEvent & {
   };
   canDraftTeams: string[];
   canDraftCounts: Record<string, number>;
+  stuckTeams: StuckTeam[];
   team: {
     id: string;
     name: string;
@@ -50,6 +53,7 @@ export type DraftCounterEvent = AudiencedEvent & {
   nextTeam: string;
   canDraftTeams: string[];
   canDraftCounts: Record<string, number>;
+  stuckTeams: StuckTeam[];
 };
 
 export type DraftPickUpdatedEvent = AudiencedEvent & {
@@ -63,6 +67,7 @@ export type DraftPickUpdatedEvent = AudiencedEvent & {
   };
   canDraftTeams: string[];
   canDraftCounts: Record<string, number>;
+  stuckTeams: StuckTeam[];
   currentPick: ReturnType<typeof calculateCurrentPick>;
 };
 

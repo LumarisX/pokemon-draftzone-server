@@ -59,7 +59,7 @@ export class LeagueService {
                   tournament.completedAt,
                   statusesByTournament.get(tournament.id) ?? [],
                 ),
-                tournament.signUpDeadline,
+                tournament.publicSignUpsOpen(),
               ),
               signUpDeadline: tournament.signUpDeadline ?? null,
               draftStart: tournament.draftStart ?? null,
@@ -106,7 +106,8 @@ export class LeagueService {
       return {
         phase,
         signUpOpen:
-          directoryStatus(phase, tournament.signUpDeadline, now) === "signups",
+          directoryStatus(phase, tournament.publicSignUpsOpen(now)) ===
+          "signups",
         name: tournament.name,
         tournamentSlug: tournament.slug,
         description: tournament.description,

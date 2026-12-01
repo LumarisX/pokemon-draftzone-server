@@ -28,6 +28,7 @@ export class HostedTournamentAdService {
         archived: { $ne: true },
         completedAt: null,
         signUpDeadline: { $gt: new Date() },
+        signUpAccess: { $nin: ["closed", "invite"] },
         tierList: { $ne: null },
       })
       .sort({ createdAt: -1 })

@@ -15,7 +15,7 @@ import {
   isPreDraftStatus,
 } from "./pick-order";
 import { canSeeAllPicks } from "./pick-visibility";
-import { owedPicks } from "./tier-cost";
+import { owedPicks, stuckTeams } from "./tier-cost";
 
 const RECENT_PICK_COUNT = 4;
 const MIN_CONSIDERED_GAP_SECONDS = 2;
@@ -42,6 +42,7 @@ export type PoolOverview = {
   currentRound?: number;
   onTheClock?: PoolTeamRef;
   owedPicks?: { team: PoolTeamRef; count: number }[];
+  stuckTeams?: { team: PoolTeamRef; reason: string }[];
   skipTime?: Date;
   noTimer: boolean;
   draftStart?: Date;
@@ -168,6 +169,7 @@ export function summarizePool(
     : null;
   const owed =
     sequentialLive && !onTheClock ? owedPicks(tournament, draft) : [];
+  const stuck = live && rounds ? stuckTeams(tournament, draft) : [];
 
   return {
     poolSlug: draft.slug,
@@ -192,6 +194,14 @@ export function summarizePool(
           owedPicks: owed.map(({ team, count }) => ({
             team: teamRef(team),
             count,
+          })),
+        }
+      : {}),
+    ...(stuck.length
+      ? {
+          stuckTeams: stuck.map(({ team, reason }) => ({
+            team: teamRef(team),
+            reason,
           })),
         }
       : {}),

@@ -47,7 +47,10 @@ import {
   getPickCost,
   isDraftComplete,
   isTeamDoneDrafting,
+  newTeamProblem,
   owedPicks,
+  stuckTeams,
+  teamDraftState,
 } from "./domain/tier-cost";
 import { turnState } from "./domain/turn-state";
 
@@ -212,18 +215,33 @@ export class DraftEngineService {
     return getCurrentPickingTeam(draft, tournament.draftCount.max);
   }
 
+  private clockScale(): number {
+    if (this.configService.get<string>("NODE_ENV") !== "development") return 1;
+    const scale = Number(this.configService.get<string>("DRAFT_CLOCK_SCALE"));
+    return Number.isFinite(scale) && scale > 0 ? scale : 1;
+  }
+
+  private turnSeconds(draft: PopulatedDraft, skipCount: number): number {
+    return calculateTeamTimer(draft.timerLength, skipCount) * this.clockScale();
+  }
+
   private setTurnClock(
+    tournament: PopulatedTournament,
     draft: PopulatedDraft,
     team: PopulatedTeam | null,
     seconds?: number,
   ) {
-    if (!team || !draft.sequentialTurns || draft.noTimer) {
+    if (
+      !team ||
+      !draft.sequentialTurns ||
+      draft.noTimer ||
+      teamDraftState(tournament, draft, team).state === "stuck"
+    ) {
       draft.skipTime = undefined;
       draft.remainingTime = undefined;
       return;
     }
-    const length =
-      seconds ?? calculateTeamTimer(draft.timerLength, team.skipCount || 0);
+    const length = seconds ?? this.turnSeconds(draft, team.skipCount || 0);
     if (draft.status === "IN_PROGRESS") {
       draft.skipTime = new Date(Date.now() + length * 1000);
       draft.remainingTime = undefined;
@@ -741,11 +759,25 @@ export class DraftEngineService {
       return;
     }
 
-    this.setTurnClock(draft, onClock);
+    this.setTurnClock(tournament, draft, onClock);
     await draft.save({ session });
+    const status = teamDraftState(tournament, draft, onClock);
     queueSideEffect(session, async () => {
       await this.agendaService.resumeSkipPick(tournament, draft);
       this.emitCounter(tournament, draft, onClock);
+      if (status.state === "stuck")
+        await this.announceStuck(draft, onClock, status.reason);
+    });
+  }
+
+  private async announceStuck(
+    draft: PopulatedDraft,
+    team: PopulatedTeam,
+    reason: string,
+  ) {
+    if (!draft.channelId || draft.status !== "IN_PROGRESS") return;
+    await this.discordService.sendMessage(draft.channelId, {
+      content: `${team.teamName} can't finish a legal roster with what's left (${reason}). The draft is waiting for an organizer.`,
     });
   }
 
@@ -790,6 +822,7 @@ export class DraftEngineService {
       coaches: CoachDocument[];
     }>(["primaryCoach", "coaches"]);
     this.setTurnClock(
+      tournament,
       draft,
       nextTeam,
       moved ? undefined : options.resumeSeconds,
@@ -797,6 +830,16 @@ export class DraftEngineService {
     queueSideEffect(session, () =>
       this.agendaService.resumeSkipPick(tournament, draft),
     );
+
+    const status = teamDraftState(tournament, draft, nextTeam);
+    if (status.state === "stuck") {
+      queueSideEffect(session, async () => {
+        this.emitCounter(tournament, draft, nextTeam);
+        await this.announceStuck(draft, nextTeam, status.reason);
+      });
+      await draft.save({ session });
+      return;
+    }
 
     if (draft.status === "IN_PROGRESS") {
       const queued = await this.currentTeamPicks(
@@ -846,15 +889,24 @@ export class DraftEngineService {
     await draft.save({ session });
 
     const owed = owedPicks(tournament, draft);
+    const stuck = stuckTeams(tournament, draft);
     queueSideEffect(session, async () => {
       await this.agendaService.cancelSkipPick(draft);
       this.emitCounter(tournament, draft, null);
-      if (!draft.channelId || draft.status !== "IN_PROGRESS" || !owed.length)
-        return;
+      if (!draft.channelId || draft.status !== "IN_PROGRESS") return;
+      const waits = [
+        owed.length
+          ? `owed picks from ${owed
+              .map(({ team, count }) => `${team.teamName} (${count})`)
+              .join(", ")}`
+          : "",
+        stuck.length
+          ? `an organizer to sort out ${stuck.map(({ team }) => team.teamName).join(", ")}`
+          : "",
+      ].filter(Boolean);
+      if (!waits.length) return;
       await this.discordService.sendMessage(draft.channelId, {
-        content: `Every turn has been taken. Waiting on owed picks from ${owed
-          .map(({ team, count }) => `${team.teamName} (${count})`)
-          .join(", ")}.`,
+        content: `Every turn has been taken. Waiting on ${waits.join(" and ")}.`,
       });
     });
   }
@@ -953,7 +1005,7 @@ export class DraftEngineService {
       });
 
       const newTimerLength = fullTeam
-        ? calculateTeamTimer(draft.timerLength, fullTeam.skipCount)
+        ? this.turnSeconds(draft, fullTeam.skipCount)
         : draft.timerLength;
 
       queueSideEffect(session, async () => {
@@ -1027,6 +1079,7 @@ export class DraftEngineService {
     this.emitPickUpdated(tournament, draft, currentTeam, detail);
     if (isOrganizerOverride)
       await this.sendDiscordPickUpdate(tournament, draft, currentTeam, detail);
+    await this.reconcileTurn(tournament, draft);
   }
 
   async setPickAtRound(
@@ -1118,6 +1171,7 @@ export class DraftEngineService {
           session,
         );
     });
+    await this.reconcileTurn(tournament, draft);
   }
 
   private emitCounter(
@@ -1140,7 +1194,7 @@ export class DraftEngineService {
     if (!currentTeam) return;
 
     await this.inDraftTransaction(draft, async (session) => {
-      this.setTurnClock(draft, currentTeam);
+      this.setTurnClock(tournament, draft, currentTeam);
       await draft.save({ session });
       queueSideEffect(session, async () => {
         await this.agendaService.resumeSkipPick(tournament, draft);
@@ -1186,7 +1240,7 @@ export class DraftEngineService {
       const movedForward = draft.counter > previousCounter;
 
       const currentTeam = this.onClockTeam(tournament, draft);
-      this.setTurnClock(draft, currentTeam);
+      this.setTurnClock(tournament, draft, currentTeam);
 
       await draft.save({ session });
 
@@ -1306,6 +1360,63 @@ export class DraftEngineService {
     } finally {
       session.endSession();
     }
+    await this.reconcileTurn(tournament, draft);
+  }
+
+  async reconcileTurn(tournament: PopulatedTournament, draft: PopulatedDraft) {
+    try {
+      await this.syncTurnWithRoster(tournament, draft);
+    } catch (error) {
+      this.logger.warn(
+        `Could not re-check the turn for draft ${draft._id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  private async syncTurnWithRoster(
+    tournament: PopulatedTournament,
+    draft: PopulatedDraft,
+  ) {
+    if (draft.status !== "IN_PROGRESS" || !draft.sequentialTurns) return;
+    if (!tournament.draftCount.max) return;
+    const team = this.onClockTeam(tournament, draft);
+    if (!team) return;
+    const status = teamDraftState(tournament, draft, team);
+    const clockRunning = !!draft.skipTime;
+
+    if (status.state === "done") {
+      await this.inDraftTransaction(draft, (session) =>
+        this.advanceSequentialCounter(tournament, draft, session),
+      );
+      return;
+    }
+    if (status.state === "stuck" && clockRunning) {
+      await this.inDraftTransaction(draft, async (session) => {
+        this.setTurnClock(tournament, draft, team);
+        await draft.save({ session });
+        queueSideEffect(session, async () => {
+          await this.agendaService.resumeSkipPick(tournament, draft);
+          this.emitCounter(tournament, draft, team);
+          await this.announceStuck(draft, team, status.reason);
+        });
+      });
+      return;
+    }
+    if (status.state === "picking" && !clockRunning && !draft.noTimer) {
+      await team.populate<{
+        primaryCoach: CoachDocument;
+        coaches: CoachDocument[];
+      }>(["primaryCoach", "coaches"]);
+      await this.inDraftTransaction(draft, async (session) => {
+        this.setTurnClock(tournament, draft, team);
+        await draft.save({ session });
+        queueSideEffect(session, async () => {
+          await this.agendaService.resumeSkipPick(tournament, draft);
+          this.emitCounter(tournament, draft, team);
+          await this.announceTurn(draft, team);
+        });
+      });
+    }
   }
 
   async setDraftState(
@@ -1315,6 +1426,7 @@ export class DraftEngineService {
   ) {
     if (!isDraftStateAction(state)) return;
     if (!this.assertTransition(draft, state)) return;
+    if (state === "play") this.assertRostersPossible(tournament);
 
     const counterBeforeAction = draft.counter;
 
@@ -1373,7 +1485,7 @@ export class DraftEngineService {
     draft.status = "IN_PROGRESS";
 
     if (!draft.sequentialTurns) {
-      this.setTurnClock(draft, null);
+      this.setTurnClock(tournament, draft, null);
       queueSideEffect(session, async () => {
         await this.agendaService.cancelSkipPick(draft);
       });
@@ -1422,6 +1534,22 @@ export class DraftEngineService {
       details: "An organizer reopened the draft",
       timestamp: new Date(),
     });
+  }
+
+  private assertRostersPossible(tournament: PopulatedTournament) {
+    const unpriced = tournament.tierList.unpricedTiers();
+    if (unpriced.length) {
+      const names = unpriced.map((tier) => `"${tier.name}"`).join(", ");
+      throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
+        reason: `No cost is set for ${names}. Set one on the tier list before starting.`,
+      });
+    }
+    if (!tournament.draftCount.max) return;
+    const problem = newTeamProblem(tournament);
+    if (problem)
+      throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
+        reason: `${problem}. Change the budget or the tier list before starting.`,
+      });
   }
 
   private assertTransition(draft: PopulatedDraft, state: DraftStateAction) {
@@ -1591,7 +1719,7 @@ export class DraftEngineService {
       draft.noTimer = noTimer;
 
       if (draft.status === "IN_PROGRESS") {
-        this.setTurnClock(draft, this.onClockTeam(tournament, draft));
+        this.setTurnClock(tournament, draft, this.onClockTeam(tournament, draft));
         queueSideEffect(session, () =>
           this.agendaService.resumeSkipPick(tournament, draft),
         );

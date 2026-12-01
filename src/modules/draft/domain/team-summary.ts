@@ -183,6 +183,7 @@ export async function getDraftDetails(
     canDraftTeams: canDraft,
     canDraftCounts,
     currentPick,
+    stuckTeams,
   } = turnState(tournament, draft);
 
   return {
@@ -206,6 +207,7 @@ export async function getDraftDetails(
         tierName:
           tournament.tierList.getTierById(requirement.tierId)?.name ?? "",
         required: requirement.required,
+        ...(requirement.max != null && { max: requirement.max }),
       }),
     ),
     teams: teams,
@@ -218,6 +220,7 @@ export async function getDraftDetails(
     draftEnd: draft.draftEnd,
     canDraft,
     canDraftCounts,
+    stuckTeams,
     points: tournament.pointTotal,
     logo: tournament.logo,
   };

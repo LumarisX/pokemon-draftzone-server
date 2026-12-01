@@ -8,9 +8,15 @@ import { TierList } from "@modules/tier-list/tier-list.domain";
 import { getPokemonIdFromDraft, isAlreadyDrafted } from "./pick-order";
 import { duplicatesAllowed } from "./pick-visibility";
 
+export type EnforceableTierRequirement = {
+  tierId: string;
+  required: number;
+  max?: number | null;
+};
+
 export function enforceableTierRequirements(
   tournament: PopulatedTournament,
-): { tierId: string; required: number }[] {
+): EnforceableTierRequirement[] {
   const tierList = tournament.tierList;
   return (tournament.tierRequirements ?? []).filter((requirement) =>
     Boolean(tierList.getTierById(requirement.tierId)),
@@ -114,42 +120,182 @@ export async function getTeamPoints(
   return sumTeamPoints(tournament.tierList, team);
 }
 
-function fitsBudget(
-  tournament: PopulatedTournament,
-  team: PopulatedTeam,
-  teamPoints: number,
-  pickCost: number,
-): boolean {
-  const maxPoints = tournament.pointTotal;
-  if (maxPoints == null) return true;
+type Candidate = { pokemonId: string; tierId: string; cost: number };
 
-  const tierList = tournament.tierList;
-  const picksAfterThis = team.pickLog.length + 1;
-  const minPicksRequired = Math.max(tournament.draftCount.min, picksAfterThis);
-  const remainingRequired = minPicksRequired - picksAfterThis;
-  const cheapestTierCost = tierList.tiers.length
-    ? Math.min(...tierList.tiers.map((tier) => tier.cost))
-    : 1;
-  const reservePerPick = Math.min(1, cheapestTierCost);
-  const pickCeiling = maxPoints - remainingRequired * reservePerPick;
+type RosterPick = { pokemonId: string; addons?: string[] };
 
-  return teamPoints + pickCost <= pickCeiling;
+export type RosterPlan = { feasible: true } | { feasible: false; reason: string };
+
+function takenIds(draft: PopulatedDraft, team: PopulatedTeam): Set<string> {
+  if (duplicatesAllowed(draft))
+    return new Set(team.pickLog.map(getPokemonIdFromDraft));
+  return new Set(
+    draft.teams
+      .flatMap((other) => other.pickLog.map(getPokemonIdFromDraft))
+      .concat(team.pickLog.map(getPokemonIdFromDraft)),
+  );
 }
 
-export async function teamHasEnoughPoints(
+function availableCandidates(
+  tournament: PopulatedTournament,
+  taken: Set<string>,
+): Candidate[] {
+  const tierList = tournament.tierList;
+  const candidates: Candidate[] = [];
+  for (const [pokemonId, entry] of tierList.pokemon) {
+    if (taken.has(pokemonId) || !tierList.isDraftable(pokemonId)) continue;
+    candidates.push({
+      pokemonId,
+      tierId: entry.tierId as string,
+      cost: getPickCost(tierList, { pokemonId }),
+    });
+  }
+  return candidates.sort((a, b) => a.cost - b.cost);
+}
+
+function tierName(tournament: PopulatedTournament, tierId: string): string {
+  return tournament.tierList.getTierById(tierId)?.name ?? "that tier";
+}
+
+function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+function planRoster(
+  tournament: PopulatedTournament,
+  roster: RosterPick[],
+  available: Candidate[],
+  subject: "pick" | "team" | "new",
+): RosterPlan {
+  const tierList = tournament.tierList;
+  const { min, max } = tournament.draftCount;
+  const count = roster.length;
+  if (count > max)
+    return { feasible: false, reason: "The roster is already full" };
+
+  const points = roster.reduce((sum, pick) => sum + getPickCost(tierList, pick), 0);
+  const perTier = new Map<string, number>();
+  for (const pick of roster) {
+    const tierId = tierList.pokemon.get(pick.pokemonId)?.tierId;
+    if (tierId) perTier.set(tierId, (perTier.get(tierId) ?? 0) + 1);
+  }
+
+  const requirements = enforceableTierRequirements(tournament);
+  const caps = new Map<string, number>();
+  for (const requirement of requirements) {
+    if (requirement.max == null) continue;
+    caps.set(requirement.tierId, requirement.max);
+    if ((perTier.get(requirement.tierId) ?? 0) > requirement.max)
+      return {
+        feasible: false,
+        reason: `Only ${requirement.max} ${tierName(tournament, requirement.tierId)} Pokémon ${requirement.max === 1 ? "is" : "are"} allowed`,
+      };
+  }
+
+  const owed = requirements
+    .map((requirement) => ({
+      tierId: requirement.tierId,
+      need: Math.max(0, requirement.required - (perTier.get(requirement.tierId) ?? 0)),
+    }))
+    .filter((entry) => entry.need > 0);
+  const owedTotal = owed.reduce((sum, entry) => sum + entry.need, 0);
+  const toFill = Math.max(min - count, owedTotal);
+  if (count + toFill > max)
+    return {
+      feasible: false,
+      reason: "Not enough roster spots are left for the tier requirements",
+    };
+
+  const used = new Set<string>();
+  const counts = new Map(perTier);
+  let added = 0;
+  let addedCost = 0;
+  const take = (candidate: Candidate) => {
+    used.add(candidate.pokemonId);
+    counts.set(candidate.tierId, (counts.get(candidate.tierId) ?? 0) + 1);
+    added += 1;
+    addedCost += candidate.cost;
+  };
+
+  for (const { tierId, need } of owed) {
+    const inTier = available.filter((candidate) => candidate.tierId === tierId);
+    if (inTier.length < need)
+      return {
+        feasible: false,
+        reason: `Not enough ${tierName(tournament, tierId)} Pokémon are left for the tier requirement`,
+      };
+    inTier.slice(0, need).forEach(take);
+  }
+
+  let stillNeeded = toFill - owedTotal;
+  for (const candidate of available) {
+    if (used.has(candidate.pokemonId)) continue;
+    if (count + added >= max) break;
+    if (stillNeeded <= 0 && candidate.cost >= 0) break;
+    const cap = caps.get(candidate.tierId);
+    if (cap !== undefined && (counts.get(candidate.tierId) ?? 0) >= cap) continue;
+    take(candidate);
+    stillNeeded -= 1;
+  }
+  if (stillNeeded > 0)
+    return { feasible: false, reason: "Not enough Pokémon are left to fill the roster" };
+
+  const total = tournament.pointTotal;
+  if (total != null && points + addedCost > total) {
+    if (!added)
+      return {
+        feasible: false,
+        reason:
+          subject === "pick"
+            ? `That would put the team over its ${total} points`
+            : `The team is over its ${total} points`,
+      };
+    if (subject === "new")
+      return {
+        feasible: false,
+        reason: `A new team has ${plural(total, "point")}, but the cheapest legal roster costs ${addedCost}`,
+      };
+    const left = total - points;
+    const lead = subject === "pick" ? "That leaves" : "The team has";
+    return {
+      feasible: false,
+      reason: `${lead} ${plural(left, "point")} for ${plural(added, "more pick")}; the cheapest ${added} left cost ${addedCost}`,
+    };
+  }
+  return { feasible: true };
+}
+
+function rosterOf(team: PopulatedTeam): RosterPick[] {
+  return team.pickLog.map((pick) => ({
+    pokemonId: getPokemonIdFromDraft(pick),
+    addons: pick.addons,
+  }));
+}
+
+export function planAfterPick(
   tournament: PopulatedTournament,
   draft: PopulatedDraft,
   team: PopulatedTeam,
-  pick: TeamPickEntity,
-): Promise<boolean> {
-  const tierList = tournament.tierList;
-  if (!tierList.pokemon.has(pick.pokemonId)) return false;
-  return fitsBudget(
+  pick: RosterPick,
+): RosterPlan {
+  const taken = takenIds(draft, team);
+  taken.add(pick.pokemonId);
+  return planRoster(
     tournament,
-    team,
-    sumTeamPoints(tierList, team),
-    getPickCost(tierList, pick),
+    [...rosterOf(team), pick],
+    availableCandidates(tournament, taken),
+    "pick",
   );
+}
+
+export function newTeamProblem(tournament: PopulatedTournament): string | null {
+  const plan = planRoster(
+    tournament,
+    [],
+    availableCandidates(tournament, new Set()),
+    "new",
+  );
+  return plan.feasible ? null : plan.reason;
 }
 
 function countPicksByTier(
@@ -167,31 +313,6 @@ function countPicksByTier(
   return counts;
 }
 
-function tierRequirementsAreFeasible(
-  tournament: PopulatedTournament,
-  team: PopulatedTeam,
-  pick: { pokemonId: string },
-): boolean {
-  const requirements = enforceableTierRequirements(tournament);
-  if (!requirements.length) return true;
-
-  const picksByTier = countPicksByTier(tournament, team);
-  const pickedTier = tournament.tierList.pokemon.get(pick.pokemonId)?.tierId;
-  if (pickedTier) {
-    picksByTier.set(pickedTier, (picksByTier.get(pickedTier) ?? 0) + 1);
-  }
-
-  const picksAfterThis = team.pickLog.length + 1;
-  const slotsRemaining = tournament.draftCount.max - picksAfterThis;
-
-  const totalShortfall = requirements.reduce((sum, req) => {
-    const have = picksByTier.get(req.tierId) ?? 0;
-    return sum + Math.max(0, req.required - have);
-  }, 0);
-
-  return totalShortfall <= slotsRemaining;
-}
-
 export async function canBeDrafted(
   tournament: PopulatedTournament,
   draft: PopulatedDraft,
@@ -201,14 +322,14 @@ export async function canBeDrafted(
   if (!pick.pokemonId || pick.pokemonId.trim() === "") return false;
 
   const tierList = tournament.tierList;
+  if (!tierList.isDraftable(pick.pokemonId)) return false;
   if (!areAddonsValid(tierList, pick)) {
     return false;
   }
 
   return (
     !takenReason(draft, team, pick.pokemonId) &&
-    tierRequirementsAreFeasible(tournament, team, pick) &&
-    (await teamHasEnoughPoints(tournament, draft, team, pick))
+    planAfterPick(tournament, draft, team, pick).feasible
   );
 }
 
@@ -244,6 +365,15 @@ export async function canBeDraftedWithReason(
     return { canDraft: false, reason: "Pokemon is not on this tier list" };
   }
 
+  if (!tierList.isDraftable(pick.pokemonId)) {
+    return {
+      canDraft: false,
+      reason: tierList.pokemon.get(pick.pokemonId)?.banned
+        ? "This Pokemon is banned"
+        : "This Pokemon is not in a tier",
+    };
+  }
+
   if (!areAddonsValid(tierList, pick)) {
     return {
       canDraft: false,
@@ -256,22 +386,8 @@ export async function canBeDraftedWithReason(
 
   if (options.ignoreLimits) return { canDraft: true };
 
-  if (!tierRequirementsAreFeasible(tournament, team, pick)) {
-    return {
-      canDraft: false,
-      reason:
-        "Drafting this Pokemon would make it impossible to meet tier requirements",
-    };
-  }
-
-  if (!(await teamHasEnoughPoints(tournament, draft, team, pick))) {
-    return {
-      canDraft: false,
-      reason: "Team does not have enough points to draft this Pokemon",
-    };
-  }
-
-  return { canDraft: true };
+  const plan = planAfterPick(tournament, draft, team, pick);
+  return plan.feasible ? { canDraft: true } : { canDraft: false, reason: plan.reason };
 }
 
 export function isActiveTeam(team: PopulatedTeam): boolean {
@@ -286,33 +402,47 @@ export function canStillPick(
   if (!isActiveTeam(team)) return false;
   if (team.pickLog.length >= tournament.draftCount.max) return false;
 
-  const tierList = tournament.tierList;
-  const owned = new Set(team.pickLog.map(getPokemonIdFromDraft));
-  const taken = duplicatesAllowed(draft)
-    ? owned
-    : new Set(
-        draft.teams.flatMap((other) =>
-          other.pickLog.map(getPokemonIdFromDraft),
-        ),
-      );
-  const teamPoints = sumTeamPoints(tierList, team);
+  const roster = rosterOf(team);
+  const taken = takenIds(draft, team);
+  const available = availableCandidates(tournament, taken);
+  const cheapestPerTier = new Map<string, Candidate>();
+  for (const candidate of available)
+    if (!cheapestPerTier.has(candidate.tierId))
+      cheapestPerTier.set(candidate.tierId, candidate);
 
-  for (const [pokemonId, entry] of tierList.pokemon) {
-    if (entry.banned || !entry.tierId) continue;
-    if (owned.has(pokemonId) || taken.has(pokemonId)) continue;
-    if (
-      !fitsBudget(
-        tournament,
-        team,
-        teamPoints,
-        getPickCost(tierList, { pokemonId }),
-      )
-    )
-      continue;
-    if (!tierRequirementsAreFeasible(tournament, team, { pokemonId })) continue;
-    return true;
+  for (const candidate of cheapestPerTier.values()) {
+    const rest = available.filter((other) => other !== candidate);
+    const plan = planRoster(
+      tournament,
+      [...roster, { pokemonId: candidate.pokemonId }],
+      rest,
+      "pick",
+    );
+    if (plan.feasible) return true;
   }
   return false;
+}
+
+export type TeamDraftState =
+  | { state: "picking" }
+  | { state: "done" }
+  | { state: "stuck"; reason: string };
+
+export function teamDraftState(
+  tournament: PopulatedTournament,
+  draft: PopulatedDraft,
+  team: PopulatedTeam,
+): TeamDraftState {
+  if (!isActiveTeam(team)) return { state: "done" };
+  if (team.pickLog.length >= tournament.draftCount.max) return { state: "done" };
+  if (canStillPick(tournament, draft, team)) return { state: "picking" };
+  const plan = planRoster(
+    tournament,
+    rosterOf(team),
+    availableCandidates(tournament, takenIds(draft, team)),
+    "team",
+  );
+  return plan.feasible ? { state: "done" } : { state: "stuck", reason: plan.reason };
 }
 
 export function isTeamDoneDrafting(
@@ -320,7 +450,18 @@ export function isTeamDoneDrafting(
   draft: PopulatedDraft,
   team: PopulatedTeam,
 ): boolean {
-  return !canStillPick(tournament, draft, team);
+  return teamDraftState(tournament, draft, team).state === "done";
+}
+
+export function stuckTeams(
+  tournament: PopulatedTournament,
+  draft: PopulatedDraft,
+): { team: PopulatedTeam; reason: string }[] {
+  if (!tournament.draftCount.max) return [];
+  return draft.teams.flatMap((team) => {
+    const status = teamDraftState(tournament, draft, team);
+    return status.state === "stuck" ? [{ team, reason: status.reason }] : [];
+  });
 }
 
 export async function isTeamRosterValid(

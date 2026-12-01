@@ -2,6 +2,7 @@ import { CoachRepository } from "@modules/coach/coach.repository";
 import { DraftRepository } from "@modules/draft/draft.repository";
 import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-matchup/league-matchup.repository";
 import { TeamRepository } from "@modules/team/team.repository";
+import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { HostingAccessService } from "@modules/tournament/sub-modules/hosted-tournament/hosting-access.service";
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
@@ -68,11 +69,19 @@ describe("LeagueService.getDirectory", () => {
       slug: "s1",
       name: "Season 1",
     });
+    const unopened = buildTournament({
+      id: "t-unopened",
+      leagueSlug: "zebra",
+      slug: "s3",
+      name: "Season 3",
+      signUpDeadline: new Date(Date.now() + 86_400_000),
+      signUpAccess: "closed",
+    });
     const leagueRepo = {
       findListed: jest.fn().mockResolvedValue([quiet, recruiting]),
     } as unknown as LeagueRepository;
     const hostedTournamentRepo = {
-      findActiveInLeagues: jest.fn().mockResolvedValue([open, running]),
+      findActiveInLeagues: jest.fn().mockResolvedValue([open, running, unopened]),
     } as unknown as HostedTournamentRepository;
     const draftRepo = {
       findAllByTournaments: jest
@@ -97,6 +106,7 @@ describe("LeagueService.getDirectory", () => {
         tournaments: [
           expect.objectContaining({ tournamentSlug: "s2", status: "signups" }),
           expect.objectContaining({ tournamentSlug: "s1", status: "season" }),
+          expect.objectContaining({ tournamentSlug: "s3", status: "upcoming" }),
         ],
       }),
       expect.objectContaining({
@@ -151,6 +161,10 @@ function buildTournament(overrides: Record<string, unknown> = {}) {
     seasonEnd: new Date("2026-04-01"),
     logo: "tournament-logo",
     discord: "discord-invite",
+    signUpAccess: "open",
+    publicSignUpsOpen(now?: number) {
+      return HostedTournament.prototype.publicSignUpsOpen.call(this, now);
+    },
     ...overrides,
   } as any;
 }
@@ -264,6 +278,12 @@ describe("LeagueService.getLeagueSummary", () => {
         slug: "open",
         signUpDeadline: new Date(Date.now() + 86_400_000),
       }),
+      buildTournament({
+        id: "t-unopened",
+        slug: "unopened",
+        signUpDeadline: new Date(Date.now() + 86_400_000),
+        signUpAccess: "closed",
+      }),
       buildTournament({ id: "t-done", slug: "done", completedAt: new Date() }),
     ]);
     draftRepo.findAllByTournaments.mockResolvedValue([
@@ -281,6 +301,7 @@ describe("LeagueService.getLeagueSummary", () => {
     ).toEqual([
       ["late", "season", false],
       ["open", "upcoming", true],
+      ["unopened", "upcoming", false],
       ["done", "completed", false],
     ]);
   });
