@@ -1,9 +1,10 @@
 import { Rulesets } from "@core/data/rulesets/rulesets";
-import { Specie, StatsTable } from "@pkmn/data";
+import { Specie, StatsTable, TypeName } from "@pkmn/data";
 import {
   BATTLE_FORMES,
   buildScorePool,
   bulkValue,
+  damageTaken,
   effectiveStats,
   getBST,
   getScores,
@@ -15,10 +16,20 @@ import {
 
 const NAT_DEX = Rulesets["Gen 9"]["National Dex"].ruleset;
 const NAT_DEX_POOL = rulesetScorePool(NAT_DEX);
-const plain = (baseStats: StatsTable, abilities: string[] = []) => ({
+const plain = (
+  baseStats: StatsTable,
+  abilities: string[] = [],
+  types: TypeName[] = ["Normal"],
+) => ({
   baseStats,
   abilities,
+  types,
 });
+const poolOf = (values: number[]) =>
+  buildScorePool(
+    values.map((v) => plain(flat(v))),
+    NAT_DEX.types,
+  );
 const scoresOf = (entry: StatsTable) => getScores(plain(entry), NAT_DEX_POOL);
 
 function stats(
@@ -110,7 +121,7 @@ describe("getScores", () => {
   });
 
   it("weights bulk and speed equally in the overall score", () => {
-    const pool = buildScorePool([50, 70, 90, 110, 130].map((v) => plain(flat(v))));
+    const pool = poolOf([50, 70, 90, 110, 130]);
     const fastFrail = getScores(plain(stats(50, 90, 50, 0, 50, 130)), pool);
     const slowSturdy = getScores(plain(stats(130, 90, 130, 0, 130, 50)), pool);
 
@@ -118,7 +129,7 @@ describe("getScores", () => {
   });
 
   it("ranks a specialist above an even spread with the same total", () => {
-    const pool = buildScorePool([50, 70, 90, 110, 130].map((v) => plain(flat(v))));
+    const pool = poolOf([50, 70, 90, 110, 130]);
     const even = getScores(plain(stats(90, 90, 90, 0, 90, 90)), pool);
     const specialist = getScores(plain(stats(50, 90, 50, 0, 50, 170)), pool);
 
@@ -127,10 +138,8 @@ describe("getScores", () => {
 
   it("scores the same Pokémon differently against a different pool", () => {
     const mid = flat(90);
-    const weakPool = buildScorePool([50, 60, 70, 80].map((v) => plain(flat(v))));
-    const strongPool = buildScorePool(
-      [100, 110, 120, 130].map((v) => plain(flat(v))),
-    );
+    const weakPool = poolOf([50, 60, 70, 80]);
+    const strongPool = poolOf([100, 110, 120, 130]);
 
     expect(getScores(plain(mid), weakPool).overall).toBe(9.999);
     expect(getScores(plain(mid), strongPool).overall).toBe(0);
@@ -138,6 +147,96 @@ describe("getScores", () => {
 
   it("caches the ruleset pool", () => {
     expect(rulesetScorePool(NAT_DEX)).toBe(NAT_DEX_POOL);
+  });
+});
+
+describe("typing in bulk", () => {
+  const typingOf = (types: TypeName[], abilities: string[] = []) =>
+    getScores(plain(flat(80), abilities, types), NAT_DEX_POOL).bulk;
+
+  it("weights attacking types by how many Pokémon in the pool carry them", () => {
+    const pool = buildScorePool(
+      [
+        plain(flat(80), [], ["Water"]),
+        plain(flat(80), [], ["Water", "Fire"]),
+        plain(flat(80), [], ["Fire"]),
+        plain(flat(80), [], ["Water"]),
+      ],
+      NAT_DEX.types,
+    );
+
+    expect(pool.attacks).toEqual({ Water: 0.6, Fire: 0.4 });
+  });
+
+  it("averages the damage taken from the pool's same-type attacks", () => {
+    const weak = { Water: 2, Fire: 0.5 } as Record<string, number>;
+
+    expect(damageTaken(weak, { Water: 0.6, Fire: 0.4 })).toBeCloseTo(1.4);
+  });
+
+  it("ranks a typing against the attacks its pool actually carries", () => {
+    const grassPool = buildScorePool(
+      [plain(flat(80), [], ["Grass"]), plain(flat(80), [], ["Normal"])],
+      NAT_DEX.types,
+    );
+    const firePool = buildScorePool(
+      [plain(flat(80), [], ["Fire"]), plain(flat(80), [], ["Normal"])],
+      NAT_DEX.types,
+    );
+    const water = plain(flat(80), [], ["Water"]);
+
+    expect(getScores(water, firePool).bulk).toBeGreaterThan(
+      getScores(water, grassPool).bulk,
+    );
+  });
+
+  it("puts Steel/Fairy above Grass/Bug at the same stats", () => {
+    expect(typingOf(["Steel", "Fairy"])).toBeGreaterThan(
+      typingOf(["Grass", "Bug"]) + 2,
+    );
+  });
+
+  it("weights stat bulk above typing", () => {
+    const pool = buildScorePool(
+      [
+        plain(flat(150), [], ["Grass", "Bug"]),
+        plain(flat(50), [], ["Steel", "Fairy"]),
+        plain(flat(100), [], ["Normal"]),
+      ],
+      NAT_DEX.types,
+    );
+    const sturdy = getScores(plain(flat(150), [], ["Grass", "Bug"]), pool);
+    const resistant = getScores(plain(flat(50), [], ["Steel", "Fairy"]), pool);
+
+    expect(sturdy.bulk).toBeGreaterThan(resistant.bulk);
+  });
+
+  it("counts immunities and resistances from abilities", () => {
+    expect(typingOf(["Electric"], ["Levitate"])).toBeGreaterThan(
+      typingOf(["Electric"]),
+    );
+    expect(typingOf(["Water", "Fairy"], ["Thick Fat"])).toBeGreaterThan(
+      typingOf(["Water", "Fairy"]),
+    );
+  });
+
+  it("scores typing with the ability the other scores use", () => {
+    expect(typingOf(["Water", "Fairy"], ["Huge Power", "Thick Fat"])).toBe(
+      typingOf(["Water", "Fairy"]),
+    );
+  });
+
+  it("picks the best typing ability when the stats tie", () => {
+    expect(typingOf(["Electric"], ["Static", "Levitate"])).toBe(
+      typingOf(["Electric"], ["Levitate"]),
+    );
+  });
+
+  it("leaves typing out of the overall score", () => {
+    const steel = getScores(plain(flat(80), [], ["Steel", "Fairy"]), NAT_DEX_POOL);
+    const grass = getScores(plain(flat(80), [], ["Grass", "Bug"]), NAT_DEX_POOL);
+
+    expect(steel.overall).toBe(grass.overall);
   });
 });
 

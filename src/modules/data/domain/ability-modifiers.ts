@@ -1,8 +1,8 @@
-import { Specie } from "@pkmn/data";
+import { TypeName } from "@pkmn/data";
 
 type WeaknessModifier = (
   weaknesses: { [key: string]: number },
-  specie: Specie,
+  specie: { types: readonly TypeName[] },
 ) => void;
 
 const immunityToPoison: WeaknessModifier = (weak) => {

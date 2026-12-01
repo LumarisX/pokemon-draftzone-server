@@ -356,5 +356,5 @@ export function tierListScorePool(tierList: TierList): ScorePool {
     .map((specie) =>
       scoreEntry(specie, tierList.ruleset.species, tierList.banned.abilities),
     );
-  return buildScorePool(entries);
+  return buildScorePool(entries, tierList.ruleset.types);
 }
