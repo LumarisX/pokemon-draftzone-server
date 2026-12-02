@@ -72,7 +72,7 @@ describe("champions national dex", () => {
   });
 
   it("leaves the champions regulation itself untouched", () => {
-    expect(ids(head().species).size).toBe(360);
+    expect(ids(head().species).size).toBe(378);
     expect(ids(gen9().species).size).toBe(1258);
   });
 });

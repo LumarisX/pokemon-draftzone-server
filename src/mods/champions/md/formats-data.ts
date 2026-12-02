@@ -40,4 +40,58 @@ export const FormatsData: ModdedSpeciesFormatsDataTable = {
   dondozo: {
     tier: "OU",
   },
+  flamigo: {
+    tier: "RU",
+  },
+  grafaiai: {
+    tier: "RU",
+  },
+  regidrago: {
+    tier: "UU",
+  },
+  regieleki: {
+    tier: "UU",
+  },
+  virizion: {
+    tier: "RU",
+  },
+  terrakion: {
+    tier: "UU",
+  },
+  cobalion: {
+    tier: "UU",
+  },
+  cryogonal: {
+    tier: "RU",
+  },
+  regigigas: {
+    tier: "RU",
+  },
+  porygonz: {
+    tier: "UU",
+  },
+  registeel: {
+    tier: "UU",
+  },
+  regirock: {
+    tier: "RU",
+  },
+  regice: {
+    tier: "RU",
+  },
+  kecleon: {
+    tier: "RU",
+  },
+  seviper: {
+    tier: "RU",
+  },
+  zangoose: {
+    tier: "RU",
+  },
+  flygon: {
+    tier: "RU",
+  },
+  grumpig: {
+    tier: "RU",
+  },
 };

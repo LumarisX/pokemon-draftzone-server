@@ -17,4 +17,36 @@ export const Items: ModdedItemDataTable = {
     inherit: true,
     isNonstandard: null,
   },
+  choiceband: {
+    inherit: true,
+    isNonstandard: null,
+  },
+  choicespecs: {
+    inherit: true,
+    isNonstandard: null,
+  },
+  toxicorb: {
+    inherit: true,
+    isNonstandard: null,
+  },
+  flameorb: {
+    inherit: true,
+    isNonstandard: null,
+  },
+  weaknesspolicy: {
+    inherit: true,
+    isNonstandard: null,
+  },
+  assaultvest: {
+    inherit: true,
+    isNonstandard: null,
+  },
+  mirrorherb: {
+    inherit: true,
+    isNonstandard: null,
+  },
+  adrenalineorb: {
+    inherit: true,
+    isNonstandard: null,
+  },
 };

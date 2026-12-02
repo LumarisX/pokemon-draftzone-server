@@ -32,10 +32,10 @@ describe("champions regulation legality", () => {
     expect(speciesIds("M-A").size).toBe(278);
     expect(speciesIds("M-B").size).toBe(316);
     expect(speciesIds("M-C").size).toBe(351);
-    expect(speciesIds("M-D").size).toBe(360);
+    expect(speciesIds("M-D").size).toBe(378);
   });
 
-  it("adds Heatran, the Latis, Tatsugiri, Dondozo and their megas in M-D", () => {
+  it("adds the M-D species and megas", () => {
     const added = [
       "dondozo",
       "heatran",
@@ -46,6 +46,24 @@ describe("champions regulation legality", () => {
       "latiosmega",
       "tatsugiri",
       "tatsugiricurlymega",
+      "flamigo",
+      "grafaiai",
+      "regidrago",
+      "regieleki",
+      "virizion",
+      "terrakion",
+      "cobalion",
+      "cryogonal",
+      "regigigas",
+      "porygonz",
+      "registeel",
+      "regirock",
+      "regice",
+      "kecleon",
+      "seviper",
+      "zangoose",
+      "flygon",
+      "grumpig",
     ];
     for (const id of added) {
       expect(speciesIds("M-C").has(id)).toBe(false);
@@ -107,6 +125,19 @@ describe("champions regulation items", () => {
     for (const stone of ["heatranite", "latiasite", "latiosite", "tatsugirinite"]) {
       expect(itemIds("M-C").has(stone)).toBe(false);
       expect(itemIds("M-D").has(stone)).toBe(true);
+    }
+    for (const item of [
+      "choiceband",
+      "choicespecs",
+      "toxicorb",
+      "flameorb",
+      "weaknesspolicy",
+      "assaultvest",
+      "mirrorherb",
+      "adrenalineorb",
+    ]) {
+      expect(itemIds("M-C").has(item)).toBe(false);
+      expect(itemIds("M-D").has(item)).toBe(true);
     }
     expect(itemIds("M-A").has("eelektrossite")).toBe(false);
     expect(itemIds("M-B").has("eelektrossite")).toBe(true);
