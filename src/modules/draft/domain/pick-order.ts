@@ -215,6 +215,7 @@ export function calculateCurrentPick(draft: PopulatedDraft) {
     round: Math.floor(draft.counter / draft.teams.length),
     position: draft.counter % draft.teams.length,
     skipTime: draft.skipTime,
+    turnLength: draft.turnLength,
   };
 }
 

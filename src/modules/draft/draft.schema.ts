@@ -85,6 +85,9 @@ export class DraftEntity {
   skipTime?: Date;
 
   @Prop()
+  turnLength?: number;
+
+  @Prop()
   channelId?: string;
 
   @Prop()

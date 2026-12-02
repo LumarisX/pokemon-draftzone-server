@@ -239,9 +239,13 @@ export class DraftEngineService {
     ) {
       draft.skipTime = undefined;
       draft.remainingTime = undefined;
+      draft.turnLength = undefined;
       return;
     }
-    const length = seconds ?? this.turnSeconds(draft, team.skipCount || 0);
+    const fullLength = this.turnSeconds(draft, team.skipCount || 0);
+    const length = seconds ?? fullLength;
+    if (seconds === undefined || draft.turnLength === undefined)
+      draft.turnLength = fullLength;
     if (draft.status === "IN_PROGRESS") {
       draft.skipTime = new Date(Date.now() + length * 1000);
       draft.remainingTime = undefined;
