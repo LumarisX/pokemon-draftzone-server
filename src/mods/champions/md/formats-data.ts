@@ -94,4 +94,7 @@ export const FormatsData: ModdedSpeciesFormatsDataTable = {
   grumpig: {
     tier: "RU",
   },
+  greninjabond: {
+    tier: "UU",
+  },
 };

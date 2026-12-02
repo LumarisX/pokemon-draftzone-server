@@ -32,7 +32,7 @@ describe("champions regulation legality", () => {
     expect(speciesIds("M-A").size).toBe(278);
     expect(speciesIds("M-B").size).toBe(316);
     expect(speciesIds("M-C").size).toBe(351);
-    expect(speciesIds("M-D").size).toBe(378);
+    expect(speciesIds("M-D").size).toBe(379);
   });
 
   it("adds the M-D species and megas", () => {
@@ -64,6 +64,7 @@ describe("champions regulation legality", () => {
       "zangoose",
       "flygon",
       "grumpig",
+      "greninjabond",
     ];
     for (const id of added) {
       expect(speciesIds("M-C").has(id)).toBe(false);
