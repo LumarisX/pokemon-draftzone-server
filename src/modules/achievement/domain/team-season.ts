@@ -74,17 +74,46 @@ function byDate(a: { at: Date | null }, b: { at: Date | null }): number {
   return left - right;
 }
 
+export type SeasonCrowd = {
+  cutoff: Date;
+  teams: ReadonlyMap<string, { rank: number; of: number }>;
+};
+
+export function emptySeason(teamId: string): TeamSeason {
+  return {
+    teamId,
+    matches: [],
+    trades: [],
+    champion: null,
+    placement: null,
+    crowd: null,
+  };
+}
+
 export function buildTeamSeasons(input: {
   teamIds: readonly string[];
   matchups: readonly SeasonMatchup[];
   trades: readonly SeasonTrade[];
   championId: string | null;
+  placements?: ReadonlyMap<string, { place: number; of: number }>;
+  placedAt?: Date | null;
+  crowd?: SeasonCrowd | null;
 }): Map<string, TeamSeason> {
   const seasons = new Map<string, TeamSeason>(
-    input.teamIds.map((id) => [
-      id,
-      { teamId: id, matches: [], trades: [], champion: null },
-    ]),
+    input.teamIds.map((id) => {
+      const placement = input.placements?.get(id);
+      const crowd = input.crowd?.teams.get(id);
+      return [
+        id,
+        {
+          ...emptySeason(id),
+          placement: placement
+            ? { ...placement, at: input.placedAt ?? null }
+            : null,
+          crowd: crowd ? { ...crowd, at: input.crowd!.cutoff } : null,
+        },
+      ];
+    }),
   );
 
   for (const matchup of input.matchups) {

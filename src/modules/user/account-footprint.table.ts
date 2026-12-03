@@ -39,4 +39,6 @@ export const ACCOUNT_FOOTPRINT: readonly FootprintSource[] = [
   { collection: "plannerplans", fields: ["owner"] },
   { collection: "fileuploads", fields: ["uploadedBy"] },
   { collection: "tournamentlogs", fields: ["actor"] },
+  { collection: "rankingballots", fields: ["account"] },
+  { collection: "rankinggradeevents", fields: ["account"] },
 ];

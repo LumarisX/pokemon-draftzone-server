@@ -206,6 +206,27 @@ export class LeagueMatchupRepository {
     }));
   }
 
+  async firstResultAt(
+    stageIds: (Types.ObjectId | string)[],
+  ): Promise<Date | null> {
+    if (stageIds.length === 0) return null;
+    const docs = await this.matchupModel
+      .find({ stage: { $in: stageIds }, winner: { $exists: true, $ne: null } })
+      .select("updatedAt report.submittedAt")
+      .lean()
+      .exec();
+    const times = docs
+      .map((doc) => {
+        const decided = doc as {
+          updatedAt?: Date;
+          report?: { submittedAt?: Date | null } | null;
+        };
+        return (decided.report?.submittedAt ?? decided.updatedAt)?.getTime();
+      })
+      .filter((time): time is number => time !== undefined);
+    return times.length ? new Date(Math.min(...times)) : null;
+  }
+
   async findSeasonByStages(stageIds: (Types.ObjectId | string)[]) {
     if (stageIds.length === 0) return [];
     return this.matchupModel

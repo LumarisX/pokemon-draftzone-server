@@ -74,6 +74,8 @@ import { describeChanges, SECTION_LABELS, settingsChanges } from "./settings-log
 import { computeTournamentOutcomes } from "./tournament-outcomes";
 import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
 import { achievementProgress } from "@modules/achievement/domain/achievement";
+import { emptySeason } from "@modules/achievement/domain/team-season";
+import { PreseasonService } from "@modules/power-ranking/preseason.service";
 import { seasonPhase } from "@modules/league/my-league-entry";
 import {
   ACHIEVEMENTS,
@@ -119,6 +121,7 @@ export class HostedTournamentService {
     private readonly logWriter: TournamentLogWriter,
     private readonly identities: TeamIdentityRepository,
     private readonly userService: UserService,
+    private readonly preseason: PreseasonService,
   ) {}
 
   async removeParticipant(
@@ -393,7 +396,7 @@ export class HostedTournamentService {
     );
   }
 
-  private computeOutcomes(
+  private async computeOutcomes(
     tournament: HostedTournament,
     options: { final?: boolean; publicOnly?: boolean } = {},
   ) {
@@ -404,7 +407,7 @@ export class HostedTournamentService {
         matchupRepo: this.matchupRepo,
       },
       tournament,
-      options,
+      { ...options, crowd: await this.preseason.crowd(tournament) },
     );
   }
 
@@ -442,12 +445,8 @@ export class HostedTournamentService {
     const { seasons } = await this.computeOutcomes(tournament, {
       publicOnly: true,
     });
-    const season = seasons.get(team._id.toString()) ?? {
-      teamId: team._id.toString(),
-      matches: [],
-      trades: [],
-      champion: null,
-    };
+    const season =
+      seasons.get(team._id.toString()) ?? emptySeason(team._id.toString());
     return {
       final: false,
       achievements: ACHIEVEMENTS.map((definition, index) => {

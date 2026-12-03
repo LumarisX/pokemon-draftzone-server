@@ -99,6 +99,18 @@ describe("achievementsFrom", () => {
     ]);
   });
 
+  it("ranks a person's own achievements among the team ones by rarity", () => {
+    const achievements = achievementsFrom(
+      [{ id: "victor", rarity: "silver" }],
+      [
+        { id: "oracle", name: "Oracle", icon: "visibility", rarity: "gold", seasons: 1 },
+        { id: "pundit", name: "Pundit", icon: "how_to_vote", rarity: "bronze", seasons: 2 },
+      ],
+    );
+
+    expect(achievements.map((entry) => entry.id)).toEqual(["oracle", "victor", "pundit"]);
+  });
+
   it("leaves out achievements that were never earned and ids the catalog no longer has", () => {
     expect(achievementsFrom([{ id: "retired-achievement", rarity: "gold" }])).toEqual(
       [],

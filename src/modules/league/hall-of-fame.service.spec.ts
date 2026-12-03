@@ -41,6 +41,7 @@ describe("HallOfFameService", () => {
         teamIdsInSeedOrder: jest.fn().mockReturnValue([]),
       } as never,
       matchupRepo as never,
+      { crowd: jest.fn().mockResolvedValue(null) } as never,
     );
     return { service, matchupRepo, fingerprint, tournament };
   }

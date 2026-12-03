@@ -30,6 +30,7 @@ import { SignUpDto } from "./hosted-tournament.dto";
 import { DEFAULT_SIGNUP_QUESTIONS } from "./signup-questions";
 import { HostedTournamentRepository } from "./hosted-tournament.repository";
 import { HostedTournamentService } from "./hosted-tournament.service";
+import { PreseasonService } from "@modules/power-ranking/preseason.service";
 import { TOURNAMENT_EVENTS } from "./tournament-events";
 
 const LEAGUE_KEY = "spring-league";
@@ -37,6 +38,9 @@ const TOURNAMENT_KEY = "spring-cup";
 const SUB = "auth0|coach-1";
 
 const logWriter = { record: jest.fn() } as unknown as TournamentLogWriter;
+const preseason = {
+  crowd: jest.fn().mockResolvedValue(null),
+} as unknown as PreseasonService;
 const IDENTITY_ID = new Types.ObjectId();
 let identityRepo: jest.Mocked<TeamIdentityRepository>;
 let userService: jest.Mocked<UserService>;
@@ -216,6 +220,7 @@ describe("HostedTournamentService signup", () => {
       logWriter,
       identityRepo,
       userService,
+      preseason,
     );
   });
 
@@ -1658,6 +1663,7 @@ describe("HostedTournamentService removeParticipant", () => {
       logWriter,
       identityRepo,
       userService,
+      preseason,
     );
   });
 
@@ -1762,6 +1768,7 @@ describe("HostedTournamentService settings", () => {
       logWriter,
       identityRepo,
       userService,
+      preseason,
     );
     (logWriter.record as jest.Mock).mockClear();
   });
@@ -2170,6 +2177,7 @@ describe("HostedTournamentService coach details", () => {
       logWriter,
       identityRepo,
       userService,
+      preseason,
     );
   });
 
@@ -2406,6 +2414,7 @@ describe("HostedTournamentService updateTeam", () => {
       logWriter,
       identityRepo,
       userService,
+      preseason,
     );
   });
 
@@ -2808,6 +2817,7 @@ describe("HostedTournamentService team identity library", () => {
       logWriter,
       identityRepo,
       userService,
+      preseason,
     );
   });
 
@@ -2930,6 +2940,7 @@ describe("HostedTournamentService assignTeams", () => {
       logWriter,
       identityRepo,
       userService,
+      preseason,
     );
   });
 
@@ -3183,6 +3194,7 @@ describe("HostedTournamentService teams", () => {
       logWriter,
       identityRepo,
       userService,
+      preseason,
     );
     return { service, matchupRepo, stageRepo, teamRepo };
   }
@@ -3837,6 +3849,7 @@ describe("HostedTournamentService getInfo", () => {
       logWriter,
       identityRepo,
       userService,
+      preseason,
     );
 
     teamRepo.findManyByIds.mockImplementation(async () => [
@@ -3907,6 +3920,7 @@ describe("HostedTournamentService getInfo", () => {
       logWriter,
       identityRepo,
       userService,
+      preseason,
     );
   }
 });
@@ -3955,6 +3969,7 @@ describe("HostedTournamentService completing a tournament", () => {
       logWriter,
       identityRepo,
       userService,
+      preseason,
     );
     computeOutcomes = jest.fn(async () => {
       transactions.log.push("compute");

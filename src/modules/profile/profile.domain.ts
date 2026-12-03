@@ -31,6 +31,14 @@ export type ProfileSeason = {
 
 export type EarnedAchievement = { id: string; rarity: string };
 
+export type PersonAchievement = {
+  id: string;
+  name: string;
+  icon: string;
+  rarity: string;
+  seasons: number;
+};
+
 const RARITY_ORDER = ["bronze", "silver", "gold", "platinum"];
 
 function time(value: string | null): number {
@@ -68,7 +76,10 @@ export function careerFrom(
   };
 }
 
-export function achievementsFrom(earned: EarnedAchievement[]) {
+export function achievementsFrom(
+  earned: EarnedAchievement[],
+  person: readonly PersonAchievement[] = [],
+) {
   return achievementCatalog()
     .flatMap((definition) => {
       const mine = earned.filter((entry) => entry.id === definition.id);
@@ -87,6 +98,16 @@ export function achievementsFrom(earned: EarnedAchievement[]) {
         },
       ];
     })
+    .concat(
+      person.map((entry) => ({
+        id: entry.id,
+        name: entry.name,
+        icon: entry.icon,
+        rarity: entry.rarity,
+        rank: RARITY_ORDER.indexOf(entry.rarity),
+        seasons: entry.seasons,
+      })),
+    )
     .sort((a, b) => b.rank - a.rank || b.seasons - a.seasons)
     .map(({ rank: _rank, ...achievement }) => achievement);
 }

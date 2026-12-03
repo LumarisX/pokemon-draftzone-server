@@ -29,6 +29,8 @@ const OWNED_COLLECTIONS: ReadonlyArray<{ collection: string; field: string }> = 
   { collection: "tierlistimportaliases", field: "owner" },
   { collection: "teamidentities", field: "owner" },
   { collection: "leagueads", field: "owner" },
+  { collection: "rankingballots", field: "account" },
+  { collection: "rankinggradeevents", field: "account" },
 ];
 
 const UNFINISHED = {

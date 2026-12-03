@@ -7,7 +7,7 @@ import {
   evaluateAchievements,
 } from "./achievement";
 import { ACHIEVEMENTS } from "./catalog";
-import { buildTeamSeasons } from "./team-season";
+import { buildTeamSeasons, emptySeason } from "./team-season";
 
 const day = (n: number) => new Date(Date.UTC(2026, 9, n));
 
@@ -21,7 +21,7 @@ function match(
 }
 
 function season(matches: TeamMatch[], extra: Partial<TeamSeason> = {}): TeamSeason {
-  return { teamId: "t", matches, trades: [], champion: null, ...extra };
+  return { ...emptySeason("t"), matches, ...extra };
 }
 
 function definition(id: string): AchievementDefinition {
@@ -127,6 +127,56 @@ describe("the catalog", () => {
   });
 });
 
+describe("crowd achievements", () => {
+  const crowd = (rank: number, of = 10) => ({ rank, of, at: day(3) });
+  const placed = (place: number, of = 10) => ({ place, of, at: day(20) });
+  const underdog = (extra: Partial<TeamSeason>) =>
+    evaluateAchievement(definition("underdog"), season([], extra));
+
+  it("grades Underdog by how far a team climbed from its crowd rank", () => {
+    expect(underdog({ crowd: crowd(6), placement: placed(3) })).toMatchObject({
+      rarity: "gold",
+      earnedAt: day(20),
+    });
+    expect(underdog({ crowd: crowd(8), placement: placed(5) })).toMatchObject({
+      rarity: "silver",
+    });
+    expect(underdog({ crowd: crowd(5), placement: placed(2) })).toMatchObject({
+      rarity: "bronze",
+    });
+    expect(
+      underdog({ crowd: crowd(9), placement: placed(1), champion: { at: day(19) } }),
+    ).toMatchObject({ rarity: "platinum" });
+  });
+
+  it("gives no Underdog without a crowd rank, before placements, or for a small climb", () => {
+    expect(underdog({ placement: placed(1) })).toBeNull();
+    expect(underdog({ crowd: crowd(9) })).toBeNull();
+    expect(underdog({ crowd: crowd(4), placement: placed(2) })).toBeNull();
+  });
+
+  it("makes the crowd's #1 the Crowd Favorite as of the cutoff", () => {
+    expect(
+      evaluateAchievement(definition("crowd-favorite"), season([], { crowd: crowd(1) })),
+    ).toMatchObject({ rarity: "silver", earnedAt: day(3) });
+    expect(
+      evaluateAchievement(definition("crowd-favorite"), season([], { crowd: crowd(2) })),
+    ).toBeNull();
+  });
+
+  it("awards Lived Up to the Hype only to a crowd #1 that won it all", () => {
+    const hype = (extra: Partial<TeamSeason>) =>
+      evaluateAchievement(definition("lived-up-to-the-hype"), season([], extra));
+    expect(
+      hype({ crowd: crowd(1), placement: placed(1), champion: { at: day(19) } }),
+    ).toMatchObject({ rarity: "gold", earnedAt: day(20) });
+    expect(hype({ crowd: crowd(1), placement: placed(2) })).toBeNull();
+    expect(
+      hype({ crowd: crowd(2), placement: placed(1), champion: { at: day(19) } }),
+    ).toBeNull();
+  });
+});
+
 describe("buildTeamSeasons", () => {
   it("splits each matchup into both teams' view, in date order, with approved trades only", () => {
     const seasons = buildTeamSeasons({
@@ -168,5 +218,26 @@ describe("buildTeamSeasons", () => {
     expect(a.trades).toHaveLength(1);
     expect(a.champion).toEqual({ at: day(2) });
     expect(b.champion).toBeNull();
+  });
+
+  it("attaches placements and the preseason crowd rank to each team", () => {
+    const seasons = buildTeamSeasons({
+      teamIds: ["a", "b"],
+      championId: null,
+      matchups: [],
+      trades: [],
+      placements: new Map([["a", { place: 1, of: 2 }]]),
+      placedAt: day(9),
+      crowd: { cutoff: day(2), teams: new Map([["b", { rank: 1, of: 2 }]]) },
+    });
+
+    expect(seasons.get("a")).toMatchObject({
+      placement: { place: 1, of: 2, at: day(9) },
+      crowd: null,
+    });
+    expect(seasons.get("b")).toMatchObject({
+      placement: null,
+      crowd: { rank: 1, of: 2, at: day(2) },
+    });
   });
 });

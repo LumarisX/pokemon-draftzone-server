@@ -47,7 +47,7 @@ function season(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const PROFILE_KEYS = ["achievements", "career", "completed"];
+const PROFILE_KEYS = ["achievements", "career", "completed", "rankings"];
 const RESPONSE_KEYS = [
   "displayName",
   "isYou",
@@ -63,6 +63,8 @@ describe("ProfileService public profiles", () => {
   let archiveRepo: { findAllByOwner: jest.Mock };
   let users: { findPublicCard: jest.Mock };
   let merges: { keptProfileFor: jest.Mock };
+  let ballots: { findBallotsByAccount: jest.Mock };
+  let tournaments: { findManyByIds: jest.Mock };
   let service: ProfileService;
 
   beforeEach(() => {
@@ -107,13 +109,61 @@ describe("ProfileService public profiles", () => {
     archiveRepo = { findAllByOwner: jest.fn().mockResolvedValue([]) };
     users = { findPublicCard: jest.fn().mockResolvedValue(card()) };
     merges = { keptProfileFor: jest.fn().mockResolvedValue(null) };
+    ballots = { findBallotsByAccount: jest.fn().mockResolvedValue([]) };
+    tournaments = { findManyByIds: jest.fn().mockResolvedValue([]) };
     service = new ProfileService(
       seasons as any,
       externalRepo as any,
       archiveRepo as any,
       users as unknown as UserService,
       merges as unknown as AccountMergeService,
+      ballots as any,
+      tournaments as any,
+      { forAccount: jest.fn().mockResolvedValue([]) } as any,
     );
+  });
+
+  it("lists the tournaments a person graded teams in, with a graded count", async () => {
+    ballots.findBallotsByAccount.mockResolvedValue([
+      {
+        account: OWNER,
+        tournament: "t1",
+        updatedAt: new Date("2026-11-02T00:00:00.000Z"),
+        grades: [
+          { team: "a", pool: "p", grade: 9, order: 0 },
+          { team: "b", pool: "p", grade: null, order: 1, note: "later" },
+        ],
+      },
+      {
+        account: OWNER,
+        tournament: "t2",
+        updatedAt: null,
+        grades: [{ team: "c", pool: "p", grade: null, order: 0, note: "hm" }],
+      },
+    ]);
+    tournaments.findManyByIds.mockResolvedValue([
+      {
+        id: "t1",
+        slug: "spring-cup",
+        name: "Spring Cup",
+        leagueSlug: "kanto",
+        leagueName: "Kanto League",
+      },
+    ]);
+
+    const result = await service.getPublicProfile(PROFILE_ID, STRANGER);
+
+    expect(result.profile!.rankings).toEqual([
+      {
+        leagueSlug: "kanto",
+        leagueName: "Kanto League",
+        tournamentSlug: "spring-cup",
+        tournamentName: "Spring Cup",
+        graded: 1,
+        updatedAt: "2026-11-02T00:00:00.000Z",
+      },
+    ]);
+    expect(tournaments.findManyByIds).toHaveBeenCalledWith(["t1"]);
   });
 
   it("answers a merged-away profile id with the kept account's profile", async () => {

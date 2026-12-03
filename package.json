@@ -8,8 +8,9 @@
     "build:server": "node --max-old-space-size=4096 ./node_modules/.bin/tsc",
     "typecheck": "tsc --noEmit",
     "start": "nest start",
-    "start:dev": "nest start --watch",
-    "start:debug": "nest start --debug --watch",
+    "start:local": "node tools/start/start.mjs local",
+    "start:prod-db": "node tools/start/start.mjs prod",
+    "start:debug": "node tools/start/start.mjs local --debug",
     "start:prod": "node dist/src/main",
     "testOne": "ts-node src/tests/runTest.ts",
     "mongoAction": "ts-node src/tests/database/database.functions.ts",
@@ -20,7 +21,9 @@
     "test:safe": "jest --runInBand --silent",
     "report:users": "ts-node src/scripts/auth0-user-report.ts",
     "gen:champions": "ts-node -r tsconfig-paths/register src/mods/champions/generate.ts",
-    "sim:draft": "ts-node --transpile-only tools/draft-sim/sim.ts"
+    "sim:draft": "ts-node --transpile-only tools/draft-sim/sim.ts",
+    "seed:test-league": "ts-node --transpile-only tools/seed-test-league/seed.ts",
+    "metrics:rankings": "ts-node --transpile-only -r tsconfig-paths/register tools/ranking-metrics/metrics.ts"
   },
   "engines": {
     "node": "24.12.0"

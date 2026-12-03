@@ -5,6 +5,9 @@ import { ArchiveMapper } from "@modules/archive/archive.mapper";
 import { ArchiveRepository } from "@modules/archive/archive.repository";
 import { MySeasonsService } from "@modules/league/my-seasons.service";
 import { PokemonMapper } from "@modules/pokemon/pokemon.mapper";
+import { PersonAchievementsService } from "@modules/power-ranking/person-achievements.service";
+import { PowerRankingRepository } from "@modules/power-ranking/power-ranking.repository";
+import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { ExternalTournament } from "@modules/tournament/sub-modules/external-tournament/external-tournament.domain";
 import { ExternalTournamentRepository } from "@modules/tournament/sub-modules/external-tournament/external-tournament.repository";
 import { displayNameOrFallback } from "@modules/user/user.identity";
@@ -33,6 +36,9 @@ export class ProfileService {
     private readonly archiveRepo: ArchiveRepository,
     private readonly users: UserService,
     private readonly merges: AccountMergeService,
+    private readonly ballots: PowerRankingRepository,
+    private readonly tournaments: HostedTournamentRepository,
+    private readonly personAchievements: PersonAchievementsService,
   ) {}
 
   private async findCard(profileId: unknown) {
@@ -185,7 +191,39 @@ export class ProfileService {
         hosted.tournaments.flatMap(
           (season) => season.outcome?.achievements ?? [],
         ),
+        await this.personAchievements.forAccount(sub),
       ),
+      rankings: await this.rankings(sub),
     };
+  }
+
+  private async rankings(sub: string) {
+    const ballots = (await this.ballots.findBallotsByAccount(sub))
+      .map((ballot) => ({
+        ...ballot,
+        graded: ballot.grades.filter((grade) => grade.grade !== null).length,
+      }))
+      .filter((ballot) => ballot.graded > 0);
+    const tournaments = new Map(
+      (
+        await this.tournaments.findManyByIds(
+          ballots.map((ballot) => ballot.tournament),
+        )
+      ).map((tournament) => [tournament.id, tournament]),
+    );
+    return ballots.flatMap((ballot) => {
+      const tournament = tournaments.get(ballot.tournament);
+      if (!tournament) return [];
+      return [
+        {
+          leagueSlug: tournament.leagueSlug,
+          leagueName: tournament.leagueName,
+          tournamentSlug: tournament.slug,
+          tournamentName: tournament.name,
+          graded: ballot.graded,
+          updatedAt: ballot.updatedAt?.toISOString() ?? null,
+        },
+      ];
+    });
   }
 }

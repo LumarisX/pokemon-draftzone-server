@@ -1,6 +1,7 @@
 import { CoachModule } from "@modules/coach/coach.module";
 import { DraftCoreModule } from "@modules/draft/draft-core.module";
 import { LeagueMatchupModule } from "@modules/matchup/sub-modules/league-matchup/league-matchup.module";
+import { PowerRankingCoreModule } from "@modules/power-ranking/power-ranking-core.module";
 import { TeamModule } from "@modules/team/team.module";
 import { HostedTournamentCoreModule } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament-core.module";
 import { HostingAccessModule } from "@modules/tournament/sub-modules/hosted-tournament/hosting-access.module";
@@ -44,6 +45,7 @@ import {
     UploadsModule,
     StageCoreModule,
     UserModule,
+    PowerRankingCoreModule,
   ],
   controllers: [
     LeagueController,

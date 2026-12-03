@@ -6,6 +6,7 @@ import {
 import { ACHIEVEMENTS } from "@modules/achievement/domain/catalog";
 import {
   buildTeamSeasons,
+  SeasonCrowd,
   SeasonMatchup,
   SeasonTrade,
 } from "@modules/achievement/domain/team-season";
@@ -28,6 +29,12 @@ export type OutcomeRepositories = {
   stageRepo: StageRepository;
   teamRepo: TeamRepository;
   matchupRepo: LeagueMatchupRepository;
+};
+
+export type OutcomeOptions = {
+  final?: boolean;
+  publicOnly?: boolean;
+  crowd?: SeasonCrowd | null;
 };
 
 export type TournamentOutcomes = {
@@ -56,6 +63,7 @@ export type FinalResult = TeamOutcome & {
   draws: number;
   mvp: SeasonMvp | null;
   top: SeasonMvp[];
+  crowd: { rank: number; of: number } | null;
 };
 
 export const SEASON_LEADERS = 3;
@@ -94,6 +102,7 @@ export function finalResults(
   standings: StandingsRow[],
   leaders: Map<string, SeasonMvp[]>,
   achievements: Map<string, EarnedAchievement[]> = new Map(),
+  crowd: SeasonCrowd | null = null,
 ): FinalResult[] {
   const rows = new Map(standings.map((row) => [row.id, row]));
   return [...outcomes]
@@ -114,6 +123,7 @@ export function finalResults(
           mvp: leaders.get(teamId)?.[0] ?? null,
           top: leaders.get(teamId) ?? [],
           achievements: achievements.get(teamId) ?? [],
+          crowd: crowd?.teams.get(teamId) ?? null,
         },
       ];
     })
@@ -123,7 +133,7 @@ export function finalResults(
 export async function computeTournamentOutcomes(
   { stageRepo, teamRepo, matchupRepo }: OutcomeRepositories,
   tournament: HostedTournament,
-  options: { final?: boolean; publicOnly?: boolean } = {},
+  options: OutcomeOptions = {},
 ): Promise<TournamentOutcomes> {
   const stages = (await stageRepo.findAllByTournament(tournament.id)).filter(
     (stage) => !options.publicOnly || stage.public !== false,
@@ -175,10 +185,26 @@ export async function computeTournamentOutcomes(
   const crowned = [...outcomes].find(([, outcome]) => outcome.champion)?.[0];
   const championDecided = !!tournament.completedAt || options.final === true;
   const seasons = buildTeamSeasons({
-    teamIds: [...teams.keys()],
+    teamIds: [
+      ...new Set([...teams.keys(), ...(options.crowd?.teams.keys() ?? [])]),
+    ],
     matchups: matchups as unknown as SeasonMatchup[],
     trades: (tournament.trades ?? []) as unknown as SeasonTrade[],
     championId: championDecided ? (crowned ?? null) : null,
+    placements: championDecided
+      ? new Map(
+          [...outcomes].map(([teamId, outcome]) => [
+            teamId,
+            { place: outcome.placement, of: outcome.of },
+          ]),
+        )
+      : undefined,
+    placedAt: tournament.completedAt
+      ? new Date(tournament.completedAt)
+      : options.final
+        ? new Date()
+        : null,
+    crowd: options.crowd ?? null,
   });
   const achievements = new Map(
     [...seasons].map(([teamId, season]) => [
@@ -194,7 +220,13 @@ export async function computeTournamentOutcomes(
     teams,
     standings: teamStandings,
     bracketMatchups: bracketDocs.length,
-    results: finalResults(outcomes, teamStandings, leaders, achievements),
+    results: finalResults(
+      outcomes,
+      teamStandings,
+      leaders,
+      achievements,
+      options.crowd ?? null,
+    ),
     unplayed: paired.filter((matchup) => !matchup.winner).length,
     pendingReports: paired.filter(
       (matchup) => matchup.report && matchup.status !== "approved",

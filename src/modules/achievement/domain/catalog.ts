@@ -30,9 +30,32 @@ export function achievementCatalog() {
       rarity: tier.rarity,
       count: tier.count,
       hint: definition.hint(tier.count),
+      hidden: tier.hidden ?? false,
     })),
   }));
 }
+
+function inCrowdBottomHalf(crowd: NonNullable<TeamSeason["crowd"]>): boolean {
+  return crowd.rank > crowd.of / 2;
+}
+
+function underdogLevel(season: TeamSeason): number {
+  const { placement, crowd } = season;
+  if (!placement || !crowd) return 0;
+  if (inCrowdBottomHalf(crowd)) {
+    if (season.champion) return 4;
+    if (placement.place <= 3) return 3;
+    if (placement.place <= placement.of / 2) return 2;
+  }
+  return placement.place <= crowd.rank - 3 ? 1 : 0;
+}
+
+const UNDERDOG_HINTS: Record<number, string> = {
+  1: "Finish 3 places above your crowd rank.",
+  2: "Go from the crowd's bottom half to the top half.",
+  3: "Go from the crowd's bottom half to the top 3.",
+  4: "Go from the crowd's bottom half to champion.",
+};
 
 export const ACHIEVEMENTS: readonly AchievementDefinition[] = [
   {
@@ -175,5 +198,41 @@ export const ACHIEVEMENTS: readonly AchievementDefinition[] = [
     hint: () => "Win the season.",
     tiers: [{ rarity: "platinum", count: 1 }],
     events: (season) => (season.champion ? [dated(season.champion.at)] : []),
+  },
+  {
+    id: "underdog",
+    name: "Underdog",
+    icon: "trending_up",
+    hint: (count) => UNDERDOG_HINTS[count],
+    tiers: [
+      { rarity: "bronze", count: 1 },
+      { rarity: "silver", count: 2 },
+      { rarity: "gold", count: 3 },
+      { rarity: "platinum", count: 4, hidden: true },
+    ],
+    events: (season) =>
+      Array.from({ length: underdogLevel(season) }, () =>
+        dated(season.placement?.at ?? null),
+      ),
+  },
+  {
+    id: "crowd-favorite",
+    name: "Crowd Favorite",
+    icon: "favorite",
+    hint: () => "Be the crowd's #1 team before the season.",
+    tiers: [{ rarity: "silver", count: 1 }],
+    events: (season) =>
+      season.crowd?.rank === 1 ? [dated(season.crowd.at)] : [],
+  },
+  {
+    id: "lived-up-to-the-hype",
+    name: "Lived Up to the Hype",
+    icon: "stars",
+    hint: () => "Win the season as the crowd's #1 team.",
+    tiers: [{ rarity: "gold", count: 1 }],
+    events: (season) =>
+      season.crowd?.rank === 1 && season.champion
+        ? [dated(season.placement?.at ?? season.champion.at)]
+        : [],
   },
 ];

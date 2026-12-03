@@ -22,11 +22,13 @@ export type TeamSeason = {
   matches: TeamMatch[];
   trades: { at: Date | null }[];
   champion: { at: Date | null } | null;
+  placement: { place: number; of: number; at: Date | null } | null;
+  crowd: { rank: number; of: number; at: Date } | null;
 };
 
 export type AchievementEvent = { at: Date | null };
 
-export type AchievementTier = { rarity: Rarity; count: number };
+export type AchievementTier = { rarity: Rarity; count: number; hidden?: boolean };
 
 export interface AchievementDefinition {
   id: string;
@@ -51,22 +53,29 @@ export type AchievementProgress = Omit<EarnedAchievement, "rarity"> & {
   rarity: Rarity | null;
 };
 
+export function progressFrom(
+  id: string,
+  tiers: readonly AchievementTier[],
+  events: readonly AchievementEvent[],
+): AchievementProgress {
+  const reached = tiers.filter((tier) => events.length >= tier.count);
+  const tier = reached.length - 1;
+  const top = reached[tier];
+  return {
+    id,
+    rarity: top?.rarity ?? null,
+    tier,
+    count: events.length,
+    next: tiers[tier + 1]?.count ?? null,
+    earnedAt: top ? (events[top.count - 1]?.at ?? null) : null,
+  };
+}
+
 export function achievementProgress(
   definition: AchievementDefinition,
   season: TeamSeason,
 ): AchievementProgress {
-  const events = definition.events(season);
-  const reached = definition.tiers.filter((tier) => events.length >= tier.count);
-  const tier = reached.length - 1;
-  const top = reached[tier];
-  return {
-    id: definition.id,
-    rarity: top?.rarity ?? null,
-    tier,
-    count: events.length,
-    next: definition.tiers[tier + 1]?.count ?? null,
-    earnedAt: top ? (events[top.count - 1]?.at ?? null) : null,
-  };
+  return progressFrom(definition.id, definition.tiers, definition.events(season));
 }
 
 export function evaluateAchievement(

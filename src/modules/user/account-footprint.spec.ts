@@ -32,6 +32,8 @@ const PLAN_INVENTORY: Record<string, string[]> = {
   plannerplans: ["owner"],
   fileuploads: ["uploadedBy"],
   tournamentlogs: ["actor"],
+  rankingballots: ["account"],
+  rankinggradeevents: ["account"],
 };
 
 describe("ACCOUNT_FOOTPRINT", () => {
@@ -46,15 +48,15 @@ describe("ACCOUNT_FOOTPRINT", () => {
     expect(table).toEqual(expected);
   });
 
-  it("covers 37 fields in 23 collections once the users row is counted", () => {
+  it("covers 39 fields in 25 collections once the users row is counted", () => {
     const fields = ACCOUNT_FOOTPRINT.reduce(
       (total, source) => total + source.fields.length,
       1,
     );
 
-    expect(fields).toBe(37);
-    expect(ACCOUNT_FOOTPRINT.length + 1).toBe(23);
-    expect(Object.values(PLAN_INVENTORY).flat()).toHaveLength(37);
+    expect(fields).toBe(39);
+    expect(ACCOUNT_FOOTPRINT.length + 1).toBe(25);
+    expect(Object.values(PLAN_INVENTORY).flat()).toHaveLength(39);
   });
 
   it("never lists a collection twice", () => {

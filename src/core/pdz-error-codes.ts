@@ -708,6 +708,11 @@ export const ErrorCodes = {
       status: 403,
       message: "This tournament's log is only open to its coaches and organizers",
     },
+    RANKING_TEAM_NOT_GRADABLE: {
+      code: "TRN-025",
+      status: 400,
+      message: "That team can't be graded until its draft is finished",
+    },
   },
   TEAMBUILDER: {
     TEAM_NOT_FOUND: {

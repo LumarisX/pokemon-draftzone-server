@@ -1,5 +1,6 @@
 import { achievementCatalog } from "@modules/achievement/domain/catalog";
 import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-matchup/league-matchup.repository";
+import { PreseasonService } from "@modules/power-ranking/preseason.service";
 import { StageRepository } from "@modules/stage/stage.repository";
 import { PopulatedTeam, TeamRepository } from "@modules/team/team.repository";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
@@ -85,6 +86,7 @@ export class HallOfFameService {
     private readonly teamRepo: TeamRepository,
     private readonly stageRepo: StageRepository,
     private readonly matchupRepo: LeagueMatchupRepository,
+    private readonly preseason: PreseasonService,
   ) {}
 
   async getHallOfFame(leagueSlug: string) {
@@ -169,7 +171,11 @@ export class HallOfFameService {
     tournament: HostedTournament,
     stages: StageFingerprints,
   ): Promise<Map<string, StoredAchievement[]>> {
-    const fingerprint = achievementsFingerprint(tournament, stages);
+    const crowd = await this.preseason.crowd(tournament);
+    const fingerprint = JSON.stringify([
+      achievementsFingerprint(tournament, stages),
+      crowd?.cutoff.getTime() ?? null,
+    ]);
     const cached = this.liveAchievements.get(tournament.id);
     if (cached?.fingerprint === fingerprint) return cached.achievements;
 
@@ -180,7 +186,7 @@ export class HallOfFameService {
         matchupRepo: this.matchupRepo,
       },
       tournament,
-      { publicOnly: true },
+      { publicOnly: true, crowd },
     );
     this.liveAchievements.delete(tournament.id);
     this.liveAchievements.set(tournament.id, { fingerprint, achievements });

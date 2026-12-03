@@ -1,6 +1,6 @@
 import { AppCacheModule } from "@core/cache/app-cache.module";
 import { DatabaseModule } from "@core/database/database.module";
-import { buildMongoUri } from "@core/database/mongo-uri";
+import { buildMongoUri, describeMongoUri } from "@core/database/mongo-uri";
 import { StorageModule } from "@core/storage/storage.module";
 import { AdminModule } from "@modules/admin/admin.module";
 import { AgendaModule } from "@modules/agenda/agenda.module";
@@ -13,6 +13,7 @@ import { ErrorReportModule } from "@modules/error-report/error-report.module";
 import { LeagueModule } from "@modules/league/league.modules";
 import { MatchupModule } from "@modules/matchup/matchup.module";
 import { PlannerModule } from "@modules/planner/planner.module";
+import { PowerRankingModule } from "@modules/power-ranking/power-ranking.module";
 import { ProfileModule } from "@modules/profile/profile.module";
 import { ReplayLegacyModule } from "@modules/replay-analysis-legacy/replay-legacy.module";
 import { ReplayAnalysisModule } from "@modules/replay-analyzer/replay-analysis.module";
@@ -49,7 +50,7 @@ import { AuthModule } from "./modules/auth/auth.module";
 
         const uri = buildMongoUri(configService);
 
-        dbLogger.log("Attempting MongoDB connection...");
+        dbLogger.log(`Connecting to MongoDB at ${describeMongoUri(uri)}`);
 
         return {
           uri,
@@ -93,6 +94,7 @@ import { AuthModule } from "./modules/auth/auth.module";
     LeagueModule,
     MatchupModule,
     PlannerModule,
+    PowerRankingModule,
     ProfileModule,
     ReplayAnalysisModule,
     ReplayLegacyModule,

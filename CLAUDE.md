@@ -6,12 +6,19 @@ NestJS + Mongoose API. The SPA lives in the sibling repo `pokemon-draftzone-clie
 
 | Task | Command |
 | --- | --- |
-| Dev server (watch) | `npm run start:dev` |
+| Dev server against the local copy (watch) | `npm run start:local` |
+| Dev server against the production database (watch) | `npm run start:prod-db` — only when the user asks |
 | Typecheck only | `npm run typecheck` |
 | Build | `npm run build` |
 | Production start | `npm run start:prod` |
 
 Prefer `npm run typecheck` over a full build when you only need to know it compiles.
+
+`PDZ_DATABASE` picks the database (`src/core/database/mongo-uri.ts`): `local` uses `MONGODB_URI`
+(or `mongodb://127.0.0.1:27017/draftzone_dev`) and refuses anything that isn't on this machine;
+`prod` uses the Atlas database even when `.env` has a local `MONGODB_URI`. Unset (the deployed
+server) keeps the old rule: `MONGODB_URI` if set, else Atlas. Startup logs the host and database it
+connects to.
 
 ### Testing
 
@@ -68,6 +75,34 @@ It needs the local Mongo as a replica set (draft writes are transactions);
 flags make it possible, both ignored unless `NODE_ENV=development`: `DRAFT_JOBS_IN_DEV=true`
 runs the skip-timer jobs (never the upload cleanup or account purge, which are not
 even defined in development) and `DRAFT_CLOCK_SCALE` shortens every turn.
+
+### Test league
+
+`npm run seed:test-league` (`tools/seed-test-league/`) builds `test-league/power-rankings-test` in the
+local `draftzone_dev` (it refuses any database not named `draftzone_dev`, `draftzone_sim*` or
+`draftzone_test*`) from a real tournament's tier list and drafted rosters (`--source`, default
+`pdbl/s3-singles`: 3 finished pools, 48 teams), with fake coaches and a crowd of graded power-ranking
+ballots. Each run replaces the previous test league. `--me <username>` makes you the league owner and a
+co-coach of the first team, `--preseason` puts the round 1 deadline in the past so the preseason
+snapshot is taken on the first load, `--fans`, `--seed`, and `--remove` deletes it.
+
+### Power ranking metrics
+
+`npm run metrics:rankings` (`tools/ranking-metrics/`, math in `power-ranking/ranking-metrics.ts`)
+rebuilds crowd opinion from the grade events at one or more cutoffs and writes `teams.csv`,
+`pokemon.csv` and `summary.md` (Spearman: crowd vs win rate and placement, stats vs both) to
+`reports/ranking-metrics/<stamp>/`. It is read-only: it boots only the power-ranking modules with
+`autoIndex`/`autoCreate` off and Discord disabled, and never takes a snapshot. The normalized grade
+measures each rater against their own grades everywhere (at least 10, own team excluded).
+
+```
+npm run metrics:rankings -- --source pdbl/s4-singles --cutoff preseason,first-result,now
+npm run metrics:rankings -- --all --prod
+```
+
+Local `draftzone_dev` unless `--prod`. `--cutoff` takes `preseason`, `first-result` (just before
+the first result), `now` or an ISO date; a cutoff that hasn't happened is skipped. `--out` sets the
+folder. Rosters are the drafted ones (round 0).
 
 ## Layout
 

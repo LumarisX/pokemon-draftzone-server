@@ -3,6 +3,7 @@ import { DiscordModule } from "@modules/discord/discord.module";
 import { DraftCoreModule } from "@modules/draft/draft-core.module";
 import { LeagueCoreModule } from "@modules/league/league-core.module";
 import { LeagueMatchupModule } from "@modules/matchup/sub-modules/league-matchup/league-matchup.module";
+import { PowerRankingCoreModule } from "@modules/power-ranking/power-ranking-core.module";
 import { StageCoreModule } from "@modules/stage/stage-core.module";
 import { TeamModule } from "@modules/team/team.module";
 import { TierListModule } from "@modules/tier-list/tier-list.module";
@@ -42,6 +43,7 @@ import { TournamentOpenGuard } from "./tournament-open.guard";
     TournamentLogCoreModule,
     TeamIdentityModule,
     UserModule,
+    PowerRankingCoreModule,
   ],
   controllers: [
     HostedTournamentController,
