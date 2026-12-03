@@ -4,61 +4,42 @@ import * as MA from "./ma";
 import * as MB from "./mb";
 import * as MC from "./mc";
 import * as MD from "./md";
+import * as Pending from "./pending-pkmn";
 import { VendoredSource } from "../ps-source";
 
 export type ChampionsRegulation = "M-A" | "M-B" | "M-C" | "M-D";
-
-type VendoredRegulation = Exclude<ChampionsRegulation, "M-D">;
 
 type Table = Record<string, unknown> | undefined;
 
 const layer = (base: Table, over: Table): Table =>
   over ? { ...base, ...over } : base;
 
-type LearnsetEntry = { learnset?: Record<string, string[]> };
+const substrate = Substrate as unknown as Record<string, unknown>;
 
-const withAddedMoves = (base: Table, additions: Table): Table => {
-  const merged: Record<string, unknown> = { ...base };
-  for (const [id, entry] of Object.entries(additions ?? {})) {
-    const current = (merged[id] ?? {}) as LearnsetEntry;
-    merged[id] = {
-      ...current,
-      learnset: {
-        ...current.learnset,
-        ...(entry as LearnsetEntry).learnset,
-      },
-    };
-  }
-  return merged;
+const md = {
+  ...substrate,
+  FormatsData: MD.FormatsData,
+  Learnsets: MD.Learnsets,
+  Items: MD.Items,
+  Moves: MD.Moves,
+  Species: Pending.Species,
+  Abilities: layer(Substrate.Abilities as Table, Pending.Abilities as Table),
 };
 
 const mc = {
-  ...(Substrate as unknown as Record<string, unknown>),
+  ...substrate,
   FormatsData: MC.FormatsData,
   Learnsets: MC.Learnsets,
   Items: MC.Items,
   Moves: MC.Moves,
 };
 
-const md = {
-  ...mc,
-  FormatsData: layer(MC.FormatsData as Table, MD.FormatsData as Table),
-  Learnsets: withAddedMoves(
-    MC.Learnsets as Table,
-    MD.LearnsetAdditions as Table,
-  ),
-  Items: layer(MC.Items as Table, MD.Items as Table),
-  Moves: layer(MC.Moves as Table, MD.Moves as Table),
-  Species: MD.Pokedex,
-  Abilities: layer(Substrate.Abilities as Table, MD.Abilities as Table),
-};
-
 const mb = {
-  ...mc,
+  ...substrate,
   FormatsData: MB.FormatsData,
-  Learnsets: layer(MC.Learnsets as Table, MB.Learnsets as Table),
-  Items: layer(MC.Items as Table, MB.Items as Table),
-  Moves: layer(MC.Moves as Table, MB.Moves as Table),
+  Learnsets: layer(MD.Learnsets as Table, MB.Learnsets as Table),
+  Items: layer(MD.Items as Table, MB.Items as Table),
+  Moves: layer(MD.Moves as Table, MB.Moves as Table),
 };
 
 const ma = {
@@ -112,10 +93,11 @@ export const CHAMPIONS_REGULATION_DATA: Record<ChampionsRegulation, ModData> = {
 };
 
 export const CHAMPIONS_REGULATION_SOURCES: Record<
-  VendoredRegulation,
+  ChampionsRegulation,
   VendoredSource
 > = {
   "M-A": MA.SOURCE,
   "M-B": MB.SOURCE,
   "M-C": MC.SOURCE,
+  "M-D": MD.SOURCE,
 };

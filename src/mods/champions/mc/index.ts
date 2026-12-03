@@ -7,5 +7,5 @@ export { Moves } from "./moves";
 
 export const SOURCE: VendoredSource = {
   path: "data/mods/champions",
-  ref: "aa6d5f0856d24679be8f5df167d1b528c2dcbd71",
+  ref: "75b873fd929db7ebf13288ba446ed5acde2c80d4",
 };

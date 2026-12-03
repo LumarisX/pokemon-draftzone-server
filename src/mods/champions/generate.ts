@@ -3,7 +3,9 @@ import { TableFile, vendor, VendorTarget } from "../ps-vendor";
 
 const MODS_ROOT = join(__dirname, "..");
 
-const MASTER = "aa6d5f0856d24679be8f5df167d1b528c2dcbd71";
+const MASTER = "dd7a835cdc34cc02cbbfbc5c2e5dd6e21179ed24";
+
+const REGMC_FINAL = "75b873fd929db7ebf13288ba446ed5acde2c80d4";
 
 const REGMA_FINAL = "81c39fb3facd0c82bc6753295b2b079190fa3e6f";
 
@@ -11,10 +13,16 @@ const TABLES: TableFile[] = ["formats-data", "learnsets", "items", "moves"];
 
 const REGULATIONS: VendorTarget[] = [
   {
-    dir: "mc",
+    dir: "md",
     path: "data/mods/champions",
     ref: MASTER,
     note: "head regulation; upstream keeps it in data/mods/champions",
+  },
+  {
+    dir: "mc",
+    path: "data/mods/champions",
+    ref: REGMC_FINAL,
+    note: "replaced upstream when M-D landed; pinned to its final commit",
   },
   {
     dir: "mb",

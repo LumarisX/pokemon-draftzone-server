@@ -1,6 +1,11 @@
+import { VendoredSource } from "../../ps-source";
+
 export { FormatsData } from "./formats-data";
-export { LearnsetAdditions } from "./learnsets";
+export { Learnsets } from "./learnsets";
 export { Items } from "./items";
 export { Moves } from "./moves";
-export { Pokedex } from "./pokedex";
-export { Abilities } from "./abilities";
+
+export const SOURCE: VendoredSource = {
+  path: "data/mods/champions",
+  ref: "dd7a835cdc34cc02cbbfbc5c2e5dd6e21179ed24",
+};

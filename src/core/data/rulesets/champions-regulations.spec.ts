@@ -84,13 +84,30 @@ describe("champions regulation legality", () => {
         "tatsugiristretchymega",
       ]) {
         expect(ruleset.dex.species.get(id).abilities).toEqual({
-          0: "Premium Grade",
+          0: "Special Order",
         });
       }
-      expect(ruleset.abilities.get("premiumgrade")?.name).toBe(
-        "Premium Grade",
+      expect(ruleset.abilities.get("specialorder")?.name).toBe(
+        "Special Order",
       );
     }
+  });
+
+  it("applies the M-D ability changes only to M-D", () => {
+    const shortDesc = (regulation: string, id: string) =>
+      Rulesets["Champions"][regulation].ruleset.abilities.get(id)?.shortDesc;
+    expect(shortDesc("M-C", "toxicboost")).toContain("1.5×");
+    expect(shortDesc("M-D", "toxicboost")).toContain("2×");
+    expect(shortDesc("M-C", "stalwart")).not.toContain("substitutes");
+    expect(shortDesc("M-D", "stalwart")).toContain("substitutes");
+  });
+
+  it("gives the M-D species their Champions movepools", async () => {
+    const learns = (species: string, move: string) =>
+      ruleset("M-D").learnsets.canLearn(species, move);
+    expect(await learns("heatran", "return")).toBe(false);
+    expect(await learns("latios", "wish")).toBe(true);
+    expect(await learns("terrakion", "headsmash")).toBe(true);
   });
 
   it("gates later-regulation species", () => {
@@ -224,7 +241,11 @@ describe("champions regulation sources", () => {
     expect(CHAMPIONS_REGULATION_SOURCES["M-B"].path).toBe(
       "data/mods/championsregmb",
     );
-    expect(CHAMPIONS_REGULATION_SOURCES["M-C"].path).toBe(
+    expect(CHAMPIONS_REGULATION_SOURCES["M-C"]).toEqual({
+      path: "data/mods/champions",
+      ref: "75b873fd929db7ebf13288ba446ed5acde2c80d4",
+    });
+    expect(CHAMPIONS_REGULATION_SOURCES["M-D"].path).toBe(
       "data/mods/champions",
     );
   });
