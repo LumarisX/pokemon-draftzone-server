@@ -32,6 +32,7 @@ import {
   calculateTeamStandings,
   calculateTeamScore,
   PopulatedStageMatchup,
+  standingsCuts,
 } from "@modules/stage/domain/standings";
 import { StageRepository } from "@modules/stage/stage.repository";
 import { StageDocument } from "@modules/stage/stage.schema";
@@ -311,11 +312,13 @@ export class HostedTournamentService {
       visibleStages.map((stage) => this.composeStageTeams(stage)),
     );
 
-    const filters = [
+    const filters: StandingsResponse["filters"] = [
       { value: "all", label: "All Stages" },
       ...visibleStages.map((stage) => ({
         value: stage.slug,
         label: stage.name,
+        type: stage.type,
+        cuts: standingsCuts(stage._id.toString(), visibleStages),
       })),
     ];
 
@@ -338,7 +341,9 @@ export class HostedTournamentService {
       );
 
       const { teamStandings, diffMode, rules } =
-        await calculateTeamStandings(matchups, stage, tournament);
+        await calculateTeamStandings(matchups, stage, tournament, {
+          movement: true,
+        });
       views[stage.slug] = {
         teamStandings: { diffMode, rules, teams: teamStandings },
         pokemonStandings: await calculatePokemonStandings(matchups),
@@ -367,7 +372,11 @@ export class HostedTournamentService {
       pokemonStandings: await calculatePokemonStandings(allMatchups),
     };
 
-    return { filters, views };
+    return {
+      filters,
+      rounds: tournament.rounds.map((round) => ({ name: round.name })),
+      views,
+    };
   }
 
   async setMySeasonCompleted(

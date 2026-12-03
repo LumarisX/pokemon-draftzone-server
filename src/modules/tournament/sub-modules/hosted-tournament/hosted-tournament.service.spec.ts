@@ -3674,6 +3674,7 @@ describe("HostedTournamentService teams", () => {
       _id: new Types.ObjectId(),
       slug: "group-phase",
       name: "Group Phase",
+      type: "round-robin",
       order: 0,
       public: true,
     };
@@ -3681,8 +3682,13 @@ describe("HostedTournamentService teams", () => {
       _id: new Types.ObjectId(),
       slug: "playoffs",
       name: "Playoffs",
+      type: "single-elimination",
       order: 1,
       public: true,
+      entrants: [
+        { kind: "place", sourceStage: groupStage._id, place: 1 },
+        { kind: "place", sourceStage: groupStage._id, place: 2 },
+      ],
     };
     const hiddenStage = {
       _id: new Types.ObjectId(),
@@ -3738,9 +3744,20 @@ describe("HostedTournamentService teams", () => {
 
       expect(result.filters).toEqual([
         { value: "all", label: "All Stages" },
-        { value: "group-phase", label: "Group Phase" },
-        { value: "playoffs", label: "Playoffs" },
+        {
+          value: "group-phase",
+          label: "Group Phase",
+          type: "round-robin",
+          cuts: [{ after: 2, label: "Playoffs" }],
+        },
+        {
+          value: "playoffs",
+          label: "Playoffs",
+          type: "single-elimination",
+          cuts: [],
+        },
       ]);
+      expect(result.rounds).toEqual([{ name: "Week 1" }]);
 
       const groupTeams = result.views["group-phase"].teamStandings.teams as any[];
       expect(groupTeams.find((t) => t.id === TEAM_ID.toString())).toMatchObject(

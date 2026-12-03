@@ -2,8 +2,10 @@ import type { DiffMode, StandingsRules } from "@modules/stage/domain/scoring";
 import type {
   PokemonRecord,
   PokemonStanding,
+  StandingsCut,
   StandingsRow,
 } from "@modules/stage/domain/standings";
+import type { StageType } from "@modules/stage/stage.schema";
 import type { TeamStatus } from "@modules/team/team.schema";
 
 export type DraftForme = { id: string; name: string };
@@ -67,7 +69,13 @@ export type StandingsView = {
 };
 
 export type StandingsResponse = {
-  filters: { value: string; label: string }[];
+  filters: {
+    value: string;
+    label: string;
+    type?: StageType;
+    cuts?: StandingsCut[];
+  }[];
+  rounds: { name: string }[];
   views: Record<string, StandingsView>;
 };
 

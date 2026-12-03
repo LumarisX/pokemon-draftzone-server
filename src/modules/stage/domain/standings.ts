@@ -44,6 +44,8 @@ export type PokemonStanding = {
   coach: string;
   teamName: string;
   teamId: string;
+  teamSlug?: string;
+  logo?: string;
   record: PokemonRecord;
 };
 
@@ -59,6 +61,8 @@ export async function calculatePokemonStandings(
       coach: string;
       teamName: string;
       teamId: string;
+      teamSlug?: string;
+      logo?: string;
       brought: number;
       kills: number;
       deaths: number;
@@ -87,6 +91,8 @@ export async function calculatePokemonStandings(
               coach: team1Coach,
               teamName: team1Doc.teamName,
               teamId: team1Key,
+              teamSlug: team1Doc.slug,
+              logo: team1Doc.logo,
               brought: 0,
               kills: 0,
               deaths: 0,
@@ -120,6 +126,8 @@ export async function calculatePokemonStandings(
               coach: team2Coach,
               teamName: team2Doc.teamName,
               teamId: team2Key,
+              teamSlug: team2Doc.slug,
+              logo: team2Doc.logo,
               brought: 0,
               kills: 0,
               deaths: 0,
@@ -148,6 +156,8 @@ export async function calculatePokemonStandings(
         coach: pokemon.coach,
         teamName: pokemon.teamName,
         teamId: pokemon.teamId,
+        teamSlug: pokemon.teamSlug,
+        logo: pokemon.logo,
         record: {
           brought: pokemon.brought,
           kills: pokemon.kills,
@@ -163,10 +173,60 @@ export async function calculatePokemonStandings(
     });
 }
 
-export type StandingResult = {
+export type StandingsCut = { after: number; label: string };
+
+type CutSourceStage = {
+  name: string;
+  entrants?: {
+    kind: string;
+    place?: number;
+    sourceStage?: { toString(): string };
+  }[];
+};
+
+export function standingsCuts(
+  stageId: string,
+  stages: CutSourceStage[],
+): StandingsCut[] {
+  const target = new Map<number, string>();
+  for (const stage of stages) {
+    for (const entrant of stage.entrants ?? []) {
+      if (
+        entrant.kind === "place" &&
+        entrant.place &&
+        entrant.sourceStage?.toString() === stageId
+      )
+        target.set(entrant.place, stage.name);
+    }
+  }
+  if (!target.size) return [];
+  const cuts: StandingsCut[] = [];
+  const last = Math.max(...target.keys());
+  for (let place = 1; place <= last; place++) {
+    const here = target.get(place);
+    if (here && target.get(place + 1) !== here)
+      cuts.push({ after: place, label: here });
+  }
+  return cuts;
+}
+
+export type StandingOpponent = {
+  name: string;
+  teamSlug: string;
+  logo?: string;
+};
+
+type ResultDetail = {
+  matchupSlug?: string;
+  opponent?: StandingOpponent;
+  for?: number;
+  against?: number;
+};
+
+export type StandingResult = ({
   outcome: MatchOutcome | "t";
   score: number;
-} | null;
+} & ResultDetail) | null;
 
 export type ScoringTournament = {
   diffMode: DiffMode;
@@ -182,6 +242,7 @@ export type StandingsRow = {
   logo?: string;
   results: StandingResult[];
   streak: number;
+  direction?: number;
   wins: number;
   draws: number;
   losses: number;
@@ -243,12 +304,37 @@ function createTeamStanding(
   };
 }
 
+function resultDetail(
+  matchup: PopulatedStageMatchup,
+  side: Side,
+  played: boolean,
+): ResultDetail {
+  const other: Side = side === "side1" ? "side2" : "side1";
+  const opponent = matchup[other].team;
+  const detail: ResultDetail = {};
+  if (matchup.slug) detail.matchupSlug = matchup.slug;
+  if (opponent)
+    detail.opponent = {
+      name: opponent.teamName,
+      teamSlug: opponent.slug,
+      ...(opponent.logo ? { logo: opponent.logo } : {}),
+    };
+  const own = matchup[side].score;
+  const theirs = matchup[other].score;
+  if (played && !matchup.forfeit && own != null && theirs != null) {
+    detail.for = own;
+    detail.against = theirs;
+  }
+  return detail;
+}
+
 function applySideResult(
   standing: TeamStanding,
   roundIndex: number,
   result: SideResult,
   rules: StandingsRules,
   diffMode: DiffMode,
+  detail: ResultDetail = {},
 ) {
   if (result.outcome === "w") standing.wins += 1;
   else if (result.outcome === "d") standing.draws += 1;
@@ -260,17 +346,22 @@ function applySideResult(
     standing.results[roundIndex] = {
       outcome: result.outcome,
       score: diffMode === "game" ? result.gameDiff : result.pokemonDiff,
+      ...detail,
     };
   }
 }
 
-function markScheduled(standing: TeamStanding, roundIndex: number) {
+function markScheduled(
+  standing: TeamStanding,
+  roundIndex: number,
+  detail: ResultDetail = {},
+) {
   if (
     roundIndex >= 0 &&
     roundIndex < standing.results.length &&
     !standing.results[roundIndex]
   )
-    standing.results[roundIndex] = { outcome: "t", score: 0 };
+    standing.results[roundIndex] = { outcome: "t", score: 0, ...detail };
 }
 
 function roundIndexOf(matchup: PopulatedStageMatchup, rounds: RoundLike[]) {
@@ -298,6 +389,7 @@ export async function calculateTeamStandings(
   matchups: PopulatedStageMatchup[],
   stage: StageDocument & { teams: PopulatedTeam[] },
   tournament: AxisTournament & ScoringTournament,
+  options: { movement?: boolean } = {},
 ): Promise<{
   teamStandings: StandingsRow[];
   diffMode: DiffMode;
@@ -306,55 +398,90 @@ export async function calculateTeamStandings(
   const rules = resolveStandingsRules(tournament);
   const diffMode = tournament.diffMode;
   const rounds = tournament.rounds ?? [];
-  const standings = new Map<string, TeamStanding>();
-  for (const team of stage.teams) {
-    const standing = createTeamStanding(team, rounds.length);
-    standings.set(standing.teamId, standing);
-  }
 
-  const games: PlayedGame[] = [];
-  for (const matchup of matchups) {
-    const roundIndex = roundIndexOf(matchup, rounds);
-    for (const side of SIDES) {
-      const team = matchup[side].team;
-      if (!team) continue;
-
-      const teamId = team._id.toString();
-      let standing = standings.get(teamId);
-      if (!standing) {
-        standing = createTeamStanding(team, rounds.length);
-        standings.set(teamId, standing);
-      }
-
-      const result = sideResult(matchup, side, tournament.forfeit);
-      if (!result) {
-        markScheduled(standing, roundIndex);
-        continue;
-      }
-      applySideResult(standing, roundIndex, result, rules, diffMode);
-
-      const opponent = matchup[side === "side1" ? "side2" : "side1"].team;
-      if (opponent)
-        games.push({
-          teamId,
-          opponentId: opponent._id.toString(),
-          points: pointsFor(result.outcome, rules.points),
-        });
+  const tally = (counted: PopulatedStageMatchup[]) => {
+    const standings = new Map<string, TeamStanding>();
+    for (const team of stage.teams) {
+      const standing = createTeamStanding(team, rounds.length);
+      standings.set(standing.teamId, standing);
     }
-  }
 
-  const ranked = rankStandings(
-    Array.from(standings.values()),
-    games,
-    rules.tiebreakers,
-  );
+    const games: PlayedGame[] = [];
+    const playedRounds = new Set<number>();
+    for (const matchup of counted) {
+      const roundIndex = roundIndexOf(matchup, rounds);
+      for (const side of SIDES) {
+        const team = matchup[side].team;
+        if (!team) continue;
+
+        const teamId = team._id.toString();
+        let standing = standings.get(teamId);
+        if (!standing) {
+          standing = createTeamStanding(team, rounds.length);
+          standings.set(teamId, standing);
+        }
+
+        const result = sideResult(matchup, side, tournament.forfeit);
+        if (!result) {
+          markScheduled(
+            standing,
+            roundIndex,
+            resultDetail(matchup, side, false),
+          );
+          continue;
+        }
+        applySideResult(
+          standing,
+          roundIndex,
+          result,
+          rules,
+          diffMode,
+          resultDetail(matchup, side, true),
+        );
+        if (roundIndex >= 0) playedRounds.add(roundIndex);
+
+        const opponent = matchup[side === "side1" ? "side2" : "side1"].team;
+        if (opponent)
+          games.push({
+            teamId,
+            opponentId: opponent._id.toString(),
+            points: pointsFor(result.outcome, rules.points),
+          });
+      }
+    }
+
+    return {
+      ranked: rankStandings(
+        Array.from(standings.values()),
+        games,
+        rules.tiebreakers,
+      ),
+      playedRounds,
+    };
+  };
+
+  const { ranked, playedRounds } = tally(matchups);
+
+  let previousPlace: Map<string, number> | null = null;
+  if (options.movement && playedRounds.size >= 2) {
+    const latest = Math.max(...playedRounds);
+    const before = tally(
+      matchups.filter((matchup) => roundIndexOf(matchup, rounds) !== latest),
+    );
+    previousPlace = new Map(
+      before.ranked.map((team, index) => [team.teamId, index]),
+    );
+  }
 
   return {
-    teamStandings: ranked.map((team) => ({
+    teamStandings: ranked.map((team, index) => ({
       name: team.name,
       results: team.results,
       coach: team.coach,
       streak: calculateStreak(team.results),
+      ...(previousPlace?.has(team.teamId)
+        ? { direction: previousPlace.get(team.teamId)! - index }
+        : {}),
       wins: team.wins,
       draws: team.draws,
       losses: team.losses,

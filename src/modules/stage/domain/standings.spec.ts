@@ -2,6 +2,7 @@ import { Types } from "mongoose";
 import {
   calculateTeamStandings,
   calculateTeamScore,
+  standingsCuts,
 } from "./standings";
 
 describe("calculateTeamStandings", () => {
@@ -85,8 +86,15 @@ describe("calculateTeamStandings", () => {
     expect(teamOneStanding?.losses).toBe(1);
     expect(teamTwoStanding?.losses).toBe(1);
 
-    expect(teamOneStanding?.results[0]).toEqual({ outcome: "ff", score: -6 });
-    expect(teamTwoStanding?.results[0]).toEqual({ outcome: "ff", score: -6 });
+    expect(teamOneStanding?.results[0]).toMatchObject({
+      outcome: "ff",
+      score: -6,
+    });
+    expect(teamTwoStanding?.results[0]).toMatchObject({
+      outcome: "ff",
+      score: -6,
+    });
+    expect(teamOneStanding?.results[0]).not.toHaveProperty("for");
   });
 
   it("gives the known team a scheduled square when its opponent slot is unresolved", async () => {
@@ -197,7 +205,86 @@ describe("calculateTeamStandings ranking", () => {
       ["C", 0],
     ]);
     expect(teamStandings[1]).toMatchObject({ wins: 0, draws: 1, losses: 0 });
-    expect(teamStandings[1].results[0]).toEqual({ outcome: "d", score: 0 });
+    expect(teamStandings[1].results[0]).toEqual({
+      outcome: "d",
+      score: 0,
+      opponent: { name: "B", teamSlug: "b" },
+      for: 1,
+      against: 1,
+    });
+  });
+
+  it("tells each team who it plays in an unplayed round", async () => {
+    const a = team("A");
+    const b = team("B");
+
+    const { teamStandings } = await calculateTeamStandings(
+      [
+        {
+          slug: "a-v-b",
+          side1: { team: a },
+          side2: { team: b },
+          round: roundId,
+          results: [],
+        },
+      ] as any,
+      { teams: [a, b] } as any,
+      { diffMode: "pokemon", rounds: [{ _id: roundId }] } as any,
+    );
+
+    expect(teamStandings.find((row) => row.name === "B")?.results[0]).toEqual(
+      {
+        outcome: "t",
+        score: 0,
+        matchupSlug: "a-v-b",
+        opponent: { name: "A", teamSlug: "a" },
+      },
+    );
+  });
+
+  it("reports movement since the latest played round when asked", async () => {
+    const week1 = new Types.ObjectId();
+    const week2 = new Types.ObjectId();
+    const a = team("A");
+    const b = team("B");
+    const c = team("C");
+    const d = team("D");
+    const inRound = (matchup: ReturnType<typeof played>, round: unknown) => ({
+      ...matchup,
+      round,
+    });
+    const matchups = [
+      inRound(played(a, b, "side1", [2, 0], [4, 0]), week1),
+      inRound(played(c, d, "side1", [2, 1], [1, 0]), week1),
+      inRound(played(c, a, "side1", [2, 0], [5, 0]), week2),
+      inRound(played(b, d, "side1", [2, 0], [1, 0]), week2),
+    ];
+    const tournament = {
+      diffMode: "pokemon",
+      rounds: [{ _id: week1 }, { _id: week2 }],
+    } as any;
+
+    const moved = await calculateTeamStandings(
+      matchups as any,
+      { teams: [a, b, c, d] } as any,
+      tournament,
+      { movement: true },
+    );
+    const still = await calculateTeamStandings(
+      matchups as any,
+      { teams: [a, b, c, d] } as any,
+      tournament,
+    );
+
+    expect(
+      moved.teamStandings.map((row) => [row.name, row.direction]),
+    ).toEqual([
+      ["C", 1],
+      ["A", -1],
+      ["B", 1],
+      ["D", -1],
+    ]);
+    expect(still.teamStandings[0]).not.toHaveProperty("direction");
   });
 
   it("orders ties by the diff mode's differential first", async () => {
@@ -251,6 +338,51 @@ describe("calculateTeamStandings ranking", () => {
     );
 
     expect(teamStandings[0].name).toBe("BigGames");
+  });
+});
+
+describe("standingsCuts", () => {
+  const season = new Types.ObjectId();
+  const other = new Types.ObjectId();
+  const place = (sourceStage: Types.ObjectId, at: number) => ({
+    kind: "place",
+    sourceStage,
+    place: at,
+  });
+
+  it("draws one line under the last place a later stage takes", () => {
+    expect(
+      standingsCuts(season.toString(), [
+        { name: "Regular Season", entrants: [] },
+        {
+          name: "Playoffs",
+          entrants: [1, 2, 3, 4].map((at) => place(season, at)),
+        },
+      ]),
+    ).toEqual([{ after: 4, label: "Playoffs" }]);
+  });
+
+  it("draws a line per later stage and ignores other sources", () => {
+    expect(
+      standingsCuts(season.toString(), [
+        { name: "Winners", entrants: [place(season, 1), place(season, 2)] },
+        {
+          name: "Wildcard",
+          entrants: [place(season, 3), place(season, 4), place(other, 1)],
+        },
+      ]),
+    ).toEqual([
+      { after: 2, label: "Winners" },
+      { after: 4, label: "Wildcard" },
+    ]);
+  });
+
+  it("draws nothing when no later stage seeds from it", () => {
+    expect(
+      standingsCuts(season.toString(), [
+        { name: "Playoffs", entrants: [{ kind: "team" }] },
+      ]),
+    ).toEqual([]);
   });
 });
 
