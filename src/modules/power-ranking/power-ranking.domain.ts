@@ -1,19 +1,4 @@
-export const GRADES = [
-  "F",
-  "D-",
-  "D",
-  "D+",
-  "C-",
-  "C",
-  "C+",
-  "B-",
-  "B",
-  "B+",
-  "A-",
-  "A",
-  "A+",
-  "S",
-] as const;
+export const GRADES = ["F", "D", "C", "B", "A", "S"] as const;
 
 export type GradeLabel = (typeof GRADES)[number];
 
@@ -35,7 +20,6 @@ export const MIN_FACTOR = 1;
 export const MAX_FACTOR = 5;
 export const MIN_BALLOTS = 5;
 export const NOTE_MAX_LENGTH = 500;
-export const CUTOFF_FALLBACK_MS = 3 * 24 * 60 * 60 * 1000;
 
 export type BallotGrade = {
   team: string;
@@ -298,15 +282,8 @@ export function oracleAccounts(
     .map((score) => score.account);
 }
 
-export function preseasonCutoff(
-  rounds: readonly { matchDeadline?: Date | null }[],
-  firstResultAt: Date | null,
-): Date | null {
-  const deadline = rounds[0]?.matchDeadline;
-  if (deadline) return new Date(deadline);
-  if (firstResultAt)
-    return new Date(firstResultAt.getTime() + CUTOFF_FALLBACK_MS);
-  return null;
+export function preseasonCutoff(firstResultAt: Date | null): Date | null {
+  return firstResultAt ? new Date(firstResultAt.getTime() - 1) : null;
 }
 
 export function normalizeFactors(

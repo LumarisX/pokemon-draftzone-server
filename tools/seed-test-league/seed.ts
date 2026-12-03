@@ -1,6 +1,7 @@
 import { config } from "dotenv";
 import { Db, MongoClient, ObjectId } from "mongodb";
 import { join } from "path";
+import { generateSlug } from "../../src/core/slug";
 import { Rng } from "../draft-sim/rng";
 
 config({ path: join(__dirname, "..", "..", ".env") });
@@ -11,7 +12,9 @@ const TOURNAMENT_SLUG = "power-rankings-test";
 const DAY = 24 * 60 * 60 * 1000;
 const WEEK = 7 * DAY;
 const ROUNDS = 7;
-const MAX_GRADE = 13;
+const MAX_GRADE = 5;
+const LINEUP = 6;
+const FIRST_GAMES = 5;
 const FACTORS = ["speed", "hazards", "defense", "coverage", "wincons"] as const;
 const BLURBS = [
   "Speed control for days.",
@@ -30,8 +33,15 @@ type Options = {
   me: string | null;
   fans: number;
   seed: number;
-  preseason: boolean;
+  played: number | null;
   remove: boolean;
+};
+
+type Round = { _id: ObjectId; name: string; matchDeadline: Date };
+
+type PokemonLine = {
+  kills: { direct: number; indirect: number; teammate: number };
+  status: "brought" | "survived" | "fainted";
 };
 
 type SeededTeam = {
@@ -54,13 +64,17 @@ function parseArgs(argv: string[]): Options {
       values.set(key, argv[++i]);
     else flags.add(key);
   }
+  const played =
+    values.get("played") ??
+    (flags.has("played") ? "3" : flags.has("preseason") ? "1" : null);
   return {
     source: values.get("source") ?? "pdbl/s3-singles",
     database: values.get("db") ?? "draftzone_dev",
     me: values.get("me") ?? null,
     fans: Number(values.get("fans") ?? 14),
     seed: Number(values.get("seed") ?? 7),
-    preseason: flags.has("preseason"),
+    played:
+      played === null ? null : Math.min(ROUNDS, Math.max(0, Number(played))),
     remove: flags.has("remove"),
   };
 }
@@ -107,7 +121,7 @@ async function removeExisting(db: Db): Promise<boolean> {
   });
   await db.collection("leagueteams").deleteMany({ tournamentId: { $in: ids } });
   await db.collection("leaguedrafts").deleteMany({ tournamentId: { $in: ids } });
-  await db.collection("leaguestages").deleteMany({ tournament: { $in: ids } });
+  await db.collection("leaguestages").deleteMany({ tournamentId: { $in: ids } });
   await db.collection("leaguematchups").deleteMany({ tournamentId: { $in: ids } });
   for (const collection of [
     "rankingballots",
@@ -183,7 +197,7 @@ async function seedGrades(
   const span = window.cutoff.getTime() - window.from.getTime();
 
   for (const account of graders) {
-    const bias = rng.between(-1, 1);
+    const bias = rng.between(-0.5, 0.5);
     const coverage = rng.between(0.4, 0.95);
     const grades: {
       team: ObjectId;
@@ -197,7 +211,7 @@ async function seedGrades(
       if (!rng.chance(coverage)) continue;
       const own = team.coachAccounts.includes(account);
       const first = clampGrade(
-        team.quality + bias + rng.between(-2.5, 2.5) + (own ? 2 : 0),
+        team.quality + bias + rng.between(-1, 1) + (own ? 1 : 0),
       );
       const factors = rng.chance(0.35) ? factorsFor(rng, first) : undefined;
       const note = rng.chance(0.08) ? rng.pick(BLURBS) : undefined;
@@ -216,7 +230,7 @@ async function seedGrades(
 
       let grade = first;
       if (preseason && rng.chance(0.25)) {
-        grade = clampGrade(first + rng.pick([-2, -1, 1, 2]));
+        grade = clampGrade(first + rng.pick([-1, 1]));
         events.push({
           tournament: tournamentId,
           account,
@@ -251,6 +265,161 @@ async function seedGrades(
   return { ballots: ballots.length, events: events.length };
 }
 
+function roundRobin<T>(items: T[], rounds: number): [T, T][][] {
+  const slots: (T | null)[] = items.length % 2 ? [...items, null] : [...items];
+  const schedule: [T, T][][] = [];
+  for (let round = 0; round < rounds; round++) {
+    const pairs: [T, T][] = [];
+    for (let i = 0; i < slots.length / 2; i++) {
+      const a = slots[i];
+      const b = slots[slots.length - 1 - i];
+      if (a !== null && b !== null) pairs.push(round % 2 ? [b, a] : [a, b]);
+    }
+    schedule.push(pairs);
+    slots.splice(1, 0, slots.pop()!);
+  }
+  return schedule;
+}
+
+function playGame(rng: Rng, side1: SeededTeam, side2: SeededTeam) {
+  const side1Chance = 1 / (1 + Math.exp((side2.quality - side1.quality) / 1.2));
+  const winner = rng.chance(side1Chance) ? "side1" : "side2";
+  const remaining = 1 + rng.int(4);
+  const lineups = [side1, side2].map((team) =>
+    rng.shuffle(team.roster).slice(0, LINEUP),
+  );
+  const lines = lineups.map(
+    (lineup) =>
+      new Map<string, PokemonLine>(
+        lineup.map((id) => [
+          id,
+          {
+            kills: { direct: 0, indirect: 0, teammate: 0 },
+            status: "survived",
+          },
+        ]),
+      ),
+  );
+  const fainted = [
+    winner === "side1" ? LINEUP - remaining : LINEUP,
+    winner === "side2" ? LINEUP - remaining : LINEUP,
+  ];
+
+  for (const side of [0, 1]) {
+    const own = lineups[side];
+    const foe = lineups[1 - side];
+    for (const id of rng.shuffle(own).slice(0, fainted[side])) {
+      lines[side].get(id)!.status = "fainted";
+      const killer = lines[1 - side].get(rng.pick(foe))!;
+      if (rng.chance(0.15)) killer.kills.indirect += 1;
+      else killer.kills.direct += 1;
+    }
+    for (const line of lines[side].values())
+      if (line.status === "survived" && rng.chance(0.2)) line.status = "brought";
+  }
+
+  const sideResult = (side: 0 | 1) => ({
+    score: LINEUP - fainted[side],
+    pokemon: Object.fromEntries(lines[side]),
+  });
+  return { winner, side1: sideResult(0), side2: sideResult(1) };
+}
+
+async function seedSchedule(
+  db: Db,
+  rng: Rng,
+  tournamentId: ObjectId,
+  teams: SeededTeam[],
+  rounds: Round[],
+  played: number,
+  seasonStart: Date,
+  now: Date,
+): Promise<{
+  stageId: ObjectId;
+  matchups: number;
+  results: number;
+  firstResultAt: Date | null;
+}> {
+  const stageId = new ObjectId();
+  await db.collection("leaguestages").insertOne({
+    _id: stageId,
+    slug: generateSlug(),
+    tournamentId,
+    order: 0,
+    name: "Regular Season",
+    type: "round-robin",
+    public: true,
+    teamIds: teams.map((team) => team.id),
+    entrants: [],
+    seedingLog: [],
+    createdAt: seasonStart,
+    updatedAt: now,
+  });
+
+  const seedOf = new Map(
+    teams.map((team, index) => [team.id.toHexString(), index + 1]),
+  );
+  const pools = new Map<string, SeededTeam[]>();
+  for (const team of teams)
+    pools.set(team.pool.toHexString(), [
+      ...(pools.get(team.pool.toHexString()) ?? []),
+      team,
+    ]);
+  const schedules = [...pools.values()].map((poolTeams) =>
+    roundRobin(poolTeams, rounds.length),
+  );
+
+  const matchups: Record<string, unknown>[] = [];
+  let results = 0;
+  let firstResultAt: Date | null = null;
+  rounds.forEach((round, roundIndex) => {
+    const pairs = schedules.flatMap((schedule) => schedule[roundIndex]);
+    pairs.forEach(([a, b], position) => {
+      const side = (team: SeededTeam) => ({
+        team: team.id,
+        slot: { type: "seed", seed: seedOf.get(team.id.toHexString()) },
+      });
+      const matchup: Record<string, unknown> = {
+        _id: new ObjectId(),
+        slug: generateSlug(),
+        tournamentId,
+        stage: stageId,
+        round: round._id,
+        position,
+        side1: side(a),
+        side2: side(b),
+        results: [],
+        createdAt: seasonStart,
+        updatedAt: seasonStart,
+      };
+      if (roundIndex < played) {
+        const game = playGame(rng, a, b);
+        const deadline = round.matchDeadline.getTime();
+        const playedAt = new Date(
+          Math.min(
+            deadline - rng.between(0.5, FIRST_GAMES) * DAY,
+            now.getTime(),
+          ),
+        );
+        Object.assign(matchup, {
+          side1: { ...side(a), score: game.winner === "side1" ? 1 : 0 },
+          side2: { ...side(b), score: game.winner === "side2" ? 1 : 0 },
+          results: [game],
+          winner: game.winner,
+          status: "approved",
+          updatedAt: playedAt,
+        });
+        if (!firstResultAt || playedAt < firstResultAt) firstResultAt = playedAt;
+        results += 1;
+      }
+      matchups.push(matchup);
+    });
+  });
+
+  if (matchups.length) await db.collection("leaguematchups").insertMany(matchups);
+  return { stageId, matchups: matchups.length, results, firstResultAt };
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   assertLocalDatabase(options.database);
@@ -283,10 +452,20 @@ async function main() {
     const rng = new Rng(options.seed);
     const me = options.me ? await resolveMe(db, options.me) : null;
     const now = new Date();
-    const cutoff = options.preseason
-      ? new Date(now.getTime() - DAY)
-      : new Date(now.getTime() + WEEK);
-    const seasonStart = new Date(cutoff.getTime() - WEEK);
+    const played = options.played ?? 0;
+    const roundOneEnd =
+      played > 0
+        ? new Date(now.getTime() - (played - 1) * WEEK - DAY)
+        : new Date(now.getTime() + WEEK);
+    const rounds: Round[] = Array.from({ length: ROUNDS }, (_, index) => ({
+      _id: new ObjectId(),
+      name: `Week ${index + 1}`,
+      matchDeadline: new Date(roundOneEnd.getTime() + index * WEEK),
+    }));
+    const currentRoundIndex = played > 0 ? Math.min(played, ROUNDS - 1) : -1;
+    const gradesClose =
+      played > 0 ? new Date(roundOneEnd.getTime() - FIRST_GAMES * DAY) : now;
+    const seasonStart = new Date(roundOneEnd.getTime() - WEEK);
     const draftEnd = new Date(seasonStart.getTime() - 4 * DAY);
     const draftStart = new Date(draftEnd.getTime() - 2 * DAY);
 
@@ -347,19 +526,15 @@ async function main() {
       tierList: tierListId,
       stages: [],
       currentStageIndex: -1,
-      rounds: Array.from({ length: ROUNDS }, (_, index) => ({
-        _id: new ObjectId(),
-        name: `Week ${index + 1}`,
-        matchDeadline: new Date(cutoff.getTime() + index * WEEK),
-      })),
-      currentRoundIndex: options.preseason ? 0 : -1,
+      rounds,
+      currentRoundIndex,
       trades: [],
       signUpQuestions: [],
       signUpDeadline: new Date(draftStart.getTime() - DAY),
       draftStart,
       draftEnd,
       seasonStart,
-      seasonEnd: new Date(cutoff.getTime() + ROUNDS * WEEK),
+      seasonEnd: new Date(roundOneEnd.getTime() + ROUNDS * WEEK),
       createdAt: now,
       updatedAt: now,
     });
@@ -450,7 +625,7 @@ async function main() {
             (entry: { pokemon: { id: string } }) => entry.pokemon.id,
           ),
           coachAccounts,
-          quality: rng.between(2, 12),
+          quality: rng.between(0.5, 4.5),
         });
       }
 
@@ -477,16 +652,50 @@ async function main() {
       tournamentId,
       teams,
       graders,
-      { from: draftEnd, cutoff, now },
-      options.preseason,
+      { from: draftEnd, cutoff: gradesClose, now },
+      played > 0,
     );
+
+    const schedule =
+      options.played === null
+        ? null
+        : await seedSchedule(
+            db,
+            rng,
+            tournamentId,
+            teams,
+            rounds,
+            played,
+            seasonStart,
+            now,
+          );
+    if (schedule)
+      await db
+        .collection("leaguetournaments")
+        .updateOne(
+          { _id: tournamentId },
+          {
+            $set: {
+              stages: [schedule.stageId],
+              currentStageIndex: 0,
+              ...(schedule.firstResultAt
+                ? { firstResultAt: schedule.firstResultAt }
+                : {}),
+            },
+          },
+        );
 
     console.log(
       [
         `Seeded ${LEAGUE_SLUG}/${TOURNAMENT_SLUG} from ${options.source}:`,
         `  ${sourceDrafts.length} pools, ${teams.length} teams`,
         `  ${graded.ballots} ballots, ${graded.events} grade events from ${graders.length} graders`,
-        `  preseason cutoff ${cutoff.toISOString()} (${options.preseason ? "passed, the snapshot is taken on the first page load" : "a week away"})`,
+        schedule?.firstResultAt
+          ? `  first result ${schedule.firstResultAt.toISOString()}: preseason closed, the snapshot is taken on the first page load`
+          : "  no results yet, so preseason grading is still open",
+        schedule
+          ? `  Regular Season: ${schedule.matchups} matchups, ${schedule.results} played through Week ${played}, current round ${rounds[currentRoundIndex]?.name ?? "none"}`
+          : "  no schedule (run with --played N to play N weeks)",
         me
           ? `  ${me.name} owns the league and co-coaches ${teams.length ? "the first team" : "nothing"}`
           : "  run with --me <username> to own the league and co-coach the first team",

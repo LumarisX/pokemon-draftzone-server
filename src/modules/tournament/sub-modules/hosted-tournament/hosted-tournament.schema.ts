@@ -454,6 +454,9 @@ export class HostedTournamentEntity {
   @Prop()
   completedAt?: Date;
 
+  @Prop()
+  firstResultAt?: Date;
+
   @Prop({ type: TournamentAdSettingsSchema })
   adSettings?: TournamentAdSettingsEntity;
 

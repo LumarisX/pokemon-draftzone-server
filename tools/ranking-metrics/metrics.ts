@@ -12,7 +12,6 @@ import {
   crowdFor,
   GradeEvent,
   gradesAt,
-  preseasonCutoff,
 } from "@modules/power-ranking/power-ranking.domain";
 import { PowerRankingRepository } from "@modules/power-ranking/power-ranking.repository";
 import { PreseasonService } from "@modules/power-ranking/preseason.service";
@@ -142,37 +141,20 @@ async function sourcesFor(options: Options, t: Tools): Promise<string[]> {
   return [...new Set([...options.sources, ...sources])];
 }
 
-async function firstResultAt(
-  t: Tools,
-  tournament: PopulatedTournament,
-): Promise<Date | null> {
-  const stages = await t.stageRepo.findAllByTournament(tournament.id);
-  return t.matchupRepo.firstResultAt(stages.map((stage) => stage._id));
-}
-
 async function resolveCutoff(
   t: Tools,
   tournament: PopulatedTournament,
   label: string,
 ): Promise<Date | null> {
   if (label === "now") return new Date();
-  if (label === "first-result") {
-    const first = await firstResultAt(t, tournament);
-    return first ? new Date(first.getTime() - 1) : null;
-  }
   if (label === "preseason") {
     const stored = await t.repo.findSnapshot(tournament.id, "preseason");
-    if (stored) return stored.cutoff;
-    const first = tournament.rounds[0]?.matchDeadline
-      ? null
-      : await firstResultAt(t, tournament);
-    const cutoff = preseasonCutoff(tournament.rounds, first);
-    return cutoff && cutoff.getTime() <= Date.now() ? cutoff : null;
+    return stored?.cutoff ?? (await t.preseason.cutoff(tournament));
   }
   const date = new Date(label);
   if (Number.isNaN(date.getTime()))
     throw new Error(
-      `--cutoff takes preseason, first-result, now or an ISO date, not "${label}"`,
+      `--cutoff takes preseason, now or an ISO date, not "${label}"`,
     );
   return date;
 }

@@ -60,23 +60,23 @@ function team(
 describe("raterScales", () => {
   it("measures each rater against their own grades once they have enough", () => {
     const grades = [
-      grade("harsh", "t1", 2),
-      grade("harsh", "t2", 4),
-      grade("kind", "t1", 10),
-      grade("kind", "t2", 12),
-      grade("few", "t1", 8),
+      grade("harsh", "t1", 0),
+      grade("harsh", "t2", 2),
+      grade("kind", "t1", 3),
+      grade("kind", "t2", 5),
+      grade("few", "t1", 3),
     ];
     const scales = raterScales(grades, 2);
-    expect(scales.get("harsh")).toEqual({ mean: 3, sd: 1 });
-    expect(scales.get("kind")).toEqual({ mean: 11, sd: 1 });
+    expect(scales.get("harsh")).toEqual({ mean: 1, sd: 1 });
+    expect(scales.get("kind")).toEqual({ mean: 4, sd: 1 });
     expect(scales.has("few")).toBe(false);
   });
 
   it("skips own-team grades and raters who give everything the same grade", () => {
     const grades = [
-      grade("flat", "t1", 6),
-      grade("flat", "t2", 6),
-      grade("homer", "t1", 13, true),
+      grade("flat", "t1", 2),
+      grade("flat", "t2", 2),
+      grade("homer", "t1", 5, true),
       grade("homer", "t2", 1),
     ];
     const scales = raterScales(grades, 2);
@@ -88,10 +88,10 @@ describe("raterScales", () => {
 describe("normalizedCrowd", () => {
   it("puts a harsh and a kind rater on the same scale", () => {
     const grades = [
-      grade("harsh", "t1", 4),
-      grade("harsh", "t2", 2),
-      grade("kind", "t1", 12),
-      grade("kind", "t2", 10),
+      grade("harsh", "t1", 2),
+      grade("harsh", "t2", 0),
+      grade("kind", "t1", 5),
+      grade("kind", "t2", 3),
     ];
     const normalized = normalizedCrowd(["t1", "t2", "t3"], grades, raterScales(grades, 2));
     expect(normalized.get("t1")).toEqual({ mean: 1, raters: 2 });
@@ -116,11 +116,11 @@ describe("results", () => {
 describe("pokemonRows", () => {
   it("averages the crowd and results of every team that drafted a Pokémon", () => {
     const rows = pokemonRows([
-      team("t1", 10, result({ wins: 4 }), ["garchomp", "rotom"]),
-      team("t2", 6, result({ losses: 4 }), ["garchomp"]),
+      team("t1", 4, result({ wins: 4 }), ["garchomp", "rotom"]),
+      team("t2", 2, result({ losses: 4 }), ["garchomp"]),
     ]);
     const garchomp = rows.find((row) => row.id === "garchomp")!;
-    expect(garchomp).toMatchObject({ teams: 2, crowdMean: 8, winRate: 0.5, placement: null });
+    expect(garchomp).toMatchObject({ teams: 2, crowdMean: 3, winRate: 0.5, placement: null });
     expect(rows.map((row) => row.id)).toEqual(["garchomp", "rotom"]);
   });
 });
@@ -128,11 +128,11 @@ describe("pokemonRows", () => {
 describe("correlations", () => {
   it("compares crowd and results only for teams with enough grades", () => {
     const teams = [
-      team("t1", 12, result({ wins: 5, place: 1, of: 4 })),
-      team("t2", 9, result({ wins: 3, losses: 2, place: 2, of: 4 })),
-      team("t3", 6, result({ wins: 1, losses: 4, place: 3, of: 4 })),
-      team("t4", 3, result({ losses: 5, place: 4, of: 4 })),
-      team("t5", 13, result({ losses: 5, place: 4, of: 4 }), [], 2),
+      team("t1", 5, result({ wins: 5, place: 1, of: 4 })),
+      team("t2", 4, result({ wins: 3, losses: 2, place: 2, of: 4 })),
+      team("t3", 2, result({ wins: 1, losses: 4, place: 3, of: 4 })),
+      team("t4", 1, result({ losses: 5, place: 4, of: 4 })),
+      team("t5", 5, result({ losses: 5, place: 4, of: 4 }), [], 2),
     ];
     const byLabel = new Map(correlations(teams).map((entry) => [entry.label, entry]));
     expect(byLabel.get("crowd mean vs win rate")).toMatchObject({ rho: 1, teams: 4 });

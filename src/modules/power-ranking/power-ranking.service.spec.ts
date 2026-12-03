@@ -21,7 +21,7 @@ function team(name: string, pool: Types.ObjectId, coach: string) {
 }
 
 function build(options: {
-  rounds?: { matchDeadline?: Date }[];
+  firstResultAt?: Date;
   ballots?: (beta: { _id: Types.ObjectId }) => StoredBallot[];
   events?: (beta: { _id: Types.ObjectId }) => GradeEvent[];
   privateProfile?: boolean;
@@ -31,7 +31,7 @@ function build(options: {
   const gamma = team("Gamma", DRAFTING_POOL, "coach-c");
   const tournament = {
     id: new Types.ObjectId().toString(),
-    rounds: options.rounds ?? [],
+    rounds: [],
     trades: [],
   };
   let ballots = [...(options.ballots?.(beta) ?? [])];
@@ -75,6 +75,7 @@ function build(options: {
     { findAllByTournament: jest.fn(async () => [alpha, beta, gamma]) } as any,
     { findAllByTournament: jest.fn(async () => []) } as any,
     { firstResultAt: jest.fn(async () => null) } as any,
+    { findFirstResultAt: jest.fn(async () => options.firstResultAt ?? null) } as any,
   );
   const service = new PowerRankingService(
     repo as any,
@@ -120,7 +121,7 @@ describe("PowerRankingService", () => {
     const { service, alpha, beta, appended } = build({});
     const view = await service.saveBallot("l", "t", "coach-a", {
       grades: [
-        { team: alpha._id.toString(), grade: 13 },
+        { team: alpha._id.toString(), grade: 5 },
         { team: beta._id.toString(), grade: 4 },
       ],
     });
@@ -130,7 +131,7 @@ describe("PowerRankingService", () => {
     expect(crowd(beta._id.toString()).ballots).toBe(1);
     expect(view.ballot?.grades).toHaveLength(2);
     expect(appended).toEqual([
-      expect.objectContaining({ team: alpha._id.toString(), own: true, grade: 13 }),
+      expect.objectContaining({ team: alpha._id.toString(), own: true, grade: 5 }),
       expect.objectContaining({ team: beta._id.toString(), own: false, grade: 4 }),
     ]);
   });
@@ -163,38 +164,39 @@ describe("PowerRankingService", () => {
     expect(view.teams.find((entry) => entry.own)?.id).toBe(alpha._id.toString());
   });
 
-  it("snapshots preseason from grades given before the cutoff", async () => {
-    const cutoff = new Date(Date.now() - 1000);
+  it("snapshots preseason from grades given before the first result", async () => {
+    const firstResultAt = new Date(Date.now() - 1000);
+    const grade = (value: number, at: Date) => (graded: { _id: Types.ObjectId }) => ({
+      account: "fan",
+      team: graded._id.toString(),
+      pool: OPEN_POOL.toString(),
+      grade: value,
+      own: false,
+      at,
+    });
     const { service, beta, inserted } = build({
-      rounds: [{ matchDeadline: cutoff }],
+      firstResultAt,
       events: (graded) => [
-        {
-          account: "fan",
-          team: graded._id.toString(),
-          pool: OPEN_POOL.toString(),
-          grade: 9,
-          own: false,
-          at: new Date(cutoff.getTime() - 5000),
-        },
+        grade(3, new Date(firstResultAt.getTime() - 5000))(graded),
+        grade(5, firstResultAt)(graded),
       ],
     });
     const view = await service.getRankings("l", "t", undefined);
     expect(inserted).toHaveLength(1);
+    expect(view.preseason!.cutoff).toEqual(new Date(firstResultAt.getTime() - 1));
     const row = view.preseason!.teams.find(
       (entry) => entry.team === beta._id.toString(),
     )!;
     expect(row.ballots).toBe(1);
-    expect(row.mean).toBe(9);
+    expect(row.mean).toBe(3);
     expect(row.roster).toEqual(["betamon"]);
   });
 
-  it("takes no snapshot before the cutoff", async () => {
-    const { service, inserted } = build({
-      rounds: [{ matchDeadline: new Date(Date.now() + 60_000) }],
-    });
+  it("takes no snapshot before any result", async () => {
+    const { service, inserted } = build({});
     const view = await service.getRankings("l", "t", undefined);
     expect(view.preseason).toBeNull();
-    expect(view.cutoff).not.toBeNull();
+    expect(view.cutoff).toBeNull();
     expect(inserted).toHaveLength(0);
   });
 
@@ -232,7 +234,7 @@ describe("PowerRankingService.getBallot", () => {
         {
           team: graded._id.toString(),
           pool: OPEN_POOL.toString(),
-          grade: 11,
+          grade: 4,
           order: 0,
           note: "Strong core",
         },
@@ -256,7 +258,7 @@ describe("PowerRankingService.getBallot", () => {
         grades: [
           expect.objectContaining({
             team: beta._id.toString(),
-            grade: 11,
+            grade: 4,
             note: "Strong core",
           }),
         ],

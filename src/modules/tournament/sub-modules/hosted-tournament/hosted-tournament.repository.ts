@@ -145,6 +145,28 @@ export class HostedTournamentRepository {
     return new Set(docs.map((doc) => doc._id.toString()));
   }
 
+  async markFirstResult(
+    tournamentId: Types.ObjectId | string,
+    at: Date,
+  ): Promise<void> {
+    await this.hostedTournamentModel
+      .updateOne(
+        { _id: tournamentId, firstResultAt: null },
+        { $set: { firstResultAt: at } },
+      )
+      .exec();
+  }
+
+  async findFirstResultAt(
+    tournamentId: Types.ObjectId | string,
+  ): Promise<Date | null> {
+    const doc = await this.hostedTournamentModel
+      .findById(tournamentId, { firstResultAt: 1 })
+      .lean()
+      .exec();
+    return doc?.firstResultAt ?? null;
+  }
+
   async findById(
     tournamentId: Types.ObjectId | string,
   ): Promise<HostedTournament> {

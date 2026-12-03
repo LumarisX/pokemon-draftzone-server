@@ -63,16 +63,16 @@ function build(options: { completed: boolean; mine: GradeEvent[]; all: GradeEven
 
 describe("PersonAchievementsService", () => {
   const sharp = [
-    event("me", "a", 13),
-    event("me", "b", 9),
-    event("me", "c", 5),
+    event("me", "a", 5),
+    event("me", "b", 4),
+    event("me", "c", 2),
     event("me", "d", 1),
   ];
   const off = [
     event("them", "a", 1),
-    event("them", "b", 13),
-    event("them", "c", 9),
-    event("them", "d", 5),
+    event("them", "b", 5),
+    event("them", "c", 4),
+    event("them", "d", 2),
   ];
 
   it("gives Pundit for a pool graded before the cutoff and Oracle to the best ballot", async () => {

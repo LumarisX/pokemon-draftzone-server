@@ -176,6 +176,7 @@ export class StageService {
         team,
         teamName: side.team.teamName,
         coach: side.team.primaryCoach.name,
+        logo: side.team.logo ?? null,
         owner: side.team.primaryCoach?.auth0Id,
         notes: side.notes,
       };
@@ -384,6 +385,7 @@ export class StageService {
     const winner = dto.winner ?? this.tallyWinner(score);
     const side1Paste = dto.side1Paste?.trim() || undefined;
     const side2Paste = dto.side2Paste?.trim() || undefined;
+    const submittedAt = new Date();
 
     if (viewer.isOrganizer) {
       matchupDoc.results = results;
@@ -396,6 +398,7 @@ export class StageService {
       matchupDoc.status = "approved";
       matchupDoc.report = undefined;
       await this.saveAndAdvance(matchupDoc);
+      await this.hostedTournamentRepo.markFirstResult(tournament.id, submittedAt);
       return { message: "Result recorded.", status: "approved" as const };
     }
 
@@ -412,7 +415,7 @@ export class StageService {
       team: reportingTeam._id,
       submittedBy: sub,
       submittedByName: reporter.name,
-      submittedAt: new Date(),
+      submittedAt,
       results,
       side1Score: score.team1,
       side2Score: score.team2,
@@ -428,6 +431,7 @@ export class StageService {
       { status: { $ne: "approved" } },
       ErrorCodes.MATCHUP.ALREADY_APPROVED,
     );
+    await this.hostedTournamentRepo.markFirstResult(tournament.id, submittedAt);
 
     return {
       message: "Result submitted for review.",

@@ -86,6 +86,7 @@ describe("StageService", () => {
     hostedTournamentRepo = {
       findBySlug: jest.fn(),
       findById: jest.fn().mockResolvedValue(null),
+      markFirstResult: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<HostedTournamentRepository>;
     tierListRepo = {
       findById: jest.fn().mockResolvedValue(null),
@@ -283,6 +284,10 @@ describe("StageService", () => {
       );
 
       expect(transactionLog).toEqual(["begin", "save", "advance", "commit"]);
+      expect(hostedTournamentRepo.markFirstResult).toHaveBeenCalledWith(
+        TOURNAMENT_ID.toString(),
+        expect.any(Date),
+      );
     });
 
     it("refuses to approve when the organizer saw a different report", async () => {
@@ -342,6 +347,10 @@ describe("StageService", () => {
         side2Score: 0,
         winner: "side1",
       });
+      expect(hostedTournamentRepo.markFirstResult).toHaveBeenCalledWith(
+        TOURNAMENT_ID.toString(),
+        matchup.report.submittedAt,
+      );
     });
 
     it("names the co-coach who submitted, not the primary coach", async () => {

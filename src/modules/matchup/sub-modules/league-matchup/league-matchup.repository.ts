@@ -211,7 +211,13 @@ export class LeagueMatchupRepository {
   ): Promise<Date | null> {
     if (stageIds.length === 0) return null;
     const docs = await this.matchupModel
-      .find({ stage: { $in: stageIds }, winner: { $exists: true, $ne: null } })
+      .find({
+        stage: { $in: stageIds },
+        $or: [
+          { winner: { $exists: true, $ne: null } },
+          { "report.submittedAt": { $exists: true } },
+        ],
+      })
       .select("updatedAt report.submittedAt")
       .lean()
       .exec();

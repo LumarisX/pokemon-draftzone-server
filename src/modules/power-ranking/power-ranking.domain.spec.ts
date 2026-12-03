@@ -1,7 +1,6 @@
 import {
   BallotGrade,
   CountedGrade,
-  CUTOFF_FALLBACK_MS,
   crowdFor,
   GradeEvent,
   gradeChanges,
@@ -85,9 +84,9 @@ describe("oracleAccounts", () => {
       oracleAccounts(
         4,
         [
-          ...ballot("sharp", [13, 10, 6, 1]),
-          ...ballot("twin", [12, 9, 5, 0]),
-          ...ballot("close", [13, 6, 10, 1]),
+          ...ballot("sharp", [5, 4, 2, 1]),
+          ...ballot("twin", [4, 3, 1, 0]),
+          ...ballot("close", [5, 2, 4, 1]),
         ],
         placements,
       ).sort(),
@@ -96,19 +95,19 @@ describe("oracleAccounts", () => {
 
   it("needs half the field graded and leaves out a coach's own team", () => {
     expect(
-      oracleAccounts(4, [grade("lazy", "a", 13), grade("lazy", "b", 1)], placements),
+      oracleAccounts(4, [grade("lazy", "a", 5), grade("lazy", "b", 1)], placements),
     ).toEqual([]);
     expect(
       oracleAccounts(
         4,
-        [...ballot("coach", [13, 10, 6, 1], "a"), ...ballot("fan", [10, 13, 6, 1])],
+        [...ballot("coach", [5, 4, 2, 1], "a"), ...ballot("fan", [4, 5, 2, 1])],
         placements,
       ),
     ).toEqual(["coach"]);
   });
 
   it("names nobody when every ballot got it backwards", () => {
-    expect(oracleAccounts(4, ballot("wrong", [1, 6, 10, 13]), placements)).toEqual([]);
+    expect(oracleAccounts(4, ballot("wrong", [1, 2, 4, 5]), placements)).toEqual([]);
   });
 });
 
@@ -128,15 +127,13 @@ function counted(
 describe("crowdFor", () => {
   it("averages grades and leaves out a coach's own team", () => {
     const [row] = crowdFor(["t1"], [
-      ...counted("t1", [8, 10]),
-      { account: "coach", team: "t1", grade: 13, own: true },
+      ...counted("t1", [2, 4]),
+      { account: "coach", team: "t1", grade: 5, own: true },
     ]);
     expect(row.ballots).toBe(2);
-    expect(row.mean).toBe(9);
-    expect(row.median).toBe(9);
-    expect(row.distribution[8]).toBe(1);
-    expect(row.distribution[10]).toBe(1);
-    expect(row.distribution[13]).toBe(0);
+    expect(row.mean).toBe(3);
+    expect(row.median).toBe(3);
+    expect(row.distribution).toEqual([0, 0, 1, 0, 1, 0]);
   });
 
   it("ranks only teams with enough ballots, by median then mean", () => {
@@ -145,10 +142,10 @@ describe("crowdFor", () => {
     const rows = crowdFor(
       ["low", "high", "thin", "tie"],
       [
-        ...enough("low", [5, 5, 5, 5, 5]),
-        ...enough("high", [10, 10, 10, 9, 13]),
-        ...counted("thin", [13]),
-        ...enough("tie", [10, 10, 10, 9, 12]),
+        ...enough("low", [2, 2, 2, 2, 2]),
+        ...enough("high", [4, 4, 4, 3, 5]),
+        ...counted("thin", [5]),
+        ...enough("tie", [4, 4, 4, 3, 4]),
       ],
     );
     const rank = (team: string) => rows.find((row) => row.team === team)!.rank;
@@ -161,7 +158,7 @@ describe("crowdFor", () => {
   it("shares a rank when median and mean match", () => {
     const rows = crowdFor(
       ["a", "b"],
-      [...counted("a", [7, 7, 7, 7, 7]), ...counted("b", [7, 7, 7, 7, 7])],
+      [...counted("a", [3, 3, 3, 3, 3]), ...counted("b", [3, 3, 3, 3, 3])],
     );
     expect(rows.map((row) => row.rank)).toEqual([1, 1]);
   });
@@ -193,13 +190,13 @@ describe("gradeChanges", () => {
       [grade("same", 5), grade("moved", 5), grade("gone", 3), grade("noted", 4)],
       [
         grade("same", 5, { order: 3 }),
-        grade("moved", 9),
+        grade("moved", 2),
         grade("noted", 4, { note: "nice" }),
         grade("new", 1),
       ],
     );
     expect(changes).toEqual([
-      { team: "moved", pool: "p", grade: 9, factors: undefined },
+      { team: "moved", pool: "p", grade: 2, factors: undefined },
       { team: "new", pool: "p", grade: 1, factors: undefined },
       { team: "gone", pool: "p", grade: null },
     ]);
@@ -244,9 +241,9 @@ describe("gradesAt", () => {
   it("keeps each person's latest grade before the cutoff", () => {
     const grades = gradesAt(
       [
-        event("a", "t", 3, 1),
-        event("a", "t", 7, 2),
-        event("a", "t", 13, 9),
+        event("a", "t", 1, 1),
+        event("a", "t", 3, 2),
+        event("a", "t", 5, 9),
         event("b", "t", 5, 1),
         event("b", "t", null, 3),
         event("c", "t", 4, 2),
@@ -254,29 +251,20 @@ describe("gradesAt", () => {
       new Date(2026, 0, 5),
     );
     expect(grades).toEqual([
-      { account: "a", team: "t", grade: 7, factors: undefined, own: false },
+      { account: "a", team: "t", grade: 3, factors: undefined, own: false },
       { account: "c", team: "t", grade: 4, factors: undefined, own: false },
     ]);
   });
 });
 
 describe("preseasonCutoff", () => {
-  it("uses the first round's match deadline", () => {
-    const deadline = new Date("2026-02-01T00:00:00Z");
-    expect(
-      preseasonCutoff([{ matchDeadline: deadline }, {}], new Date("2026-01-01")),
-    ).toEqual(deadline);
-  });
-
-  it("falls back to the first result plus the grace period", () => {
+  it("closes just before the first result was submitted", () => {
     const first = new Date("2026-01-10T00:00:00Z");
-    expect(preseasonCutoff([{}], first)).toEqual(
-      new Date(first.getTime() + CUTOFF_FALLBACK_MS),
-    );
+    expect(preseasonCutoff(first)).toEqual(new Date(first.getTime() - 1));
   });
 
-  it("is unknown before a deadline or a result", () => {
-    expect(preseasonCutoff([], null)).toBeNull();
+  it("is unknown before any result", () => {
+    expect(preseasonCutoff(null)).toBeNull();
   });
 });
 

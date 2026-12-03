@@ -6,6 +6,7 @@ import { RosterContext, rosterContext } from "@modules/stage/domain/stage-axis";
 import { StageRepository } from "@modules/stage/stage.repository";
 import { PopulatedTeam, TeamRepository } from "@modules/team/team.repository";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
+import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { Injectable } from "@nestjs/common";
 import { crowdFor, gradesAt, preseasonCutoff } from "./power-ranking.domain";
 import {
@@ -41,6 +42,7 @@ export class PreseasonService {
     private readonly teamRepo: TeamRepository,
     private readonly stageRepo: StageRepository,
     private readonly matchupRepo: LeagueMatchupRepository,
+    private readonly tournamentRepo: HostedTournamentRepository,
   ) {}
 
   async field(tournament: HostedTournament): Promise<RankingField> {
@@ -114,14 +116,17 @@ export class PreseasonService {
     return { cutoff, snapshot: winner };
   }
 
-  private async cutoff(tournament: HostedTournament): Promise<Date | null> {
-    const firstResult = tournament.rounds[0]?.matchDeadline
-      ? null
-      : await this.matchupRepo.firstResultAt(
-          (await this.stageRepo.findAllByTournament(tournament.id)).map(
-            (stage) => stage._id,
-          ),
-        );
-    return preseasonCutoff(tournament.rounds, firstResult);
+  async firstResultAt(tournament: HostedTournament): Promise<Date | null> {
+    const stamped = await this.tournamentRepo.findFirstResultAt(tournament.id);
+    if (stamped) return stamped;
+    return this.matchupRepo.firstResultAt(
+      (await this.stageRepo.findAllByTournament(tournament.id)).map(
+        (stage) => stage._id,
+      ),
+    );
+  }
+
+  async cutoff(tournament: HostedTournament): Promise<Date | null> {
+    return preseasonCutoff(await this.firstResultAt(tournament));
   }
 }

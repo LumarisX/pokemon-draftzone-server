@@ -20,6 +20,7 @@ export interface MatchupSide {
   unresolvedTeam?: PokemonEntity[];
   teamName: string;
   coach?: string;
+  logo?: string | null;
   owner?: string;
   paste?: string;
   notes?: string;
@@ -91,8 +92,14 @@ export class ExternalMatchup {
         scheduledDate: this.scheduledDate?.toISOString(),
       },
       summary: [
-        summarizeTeam(aTeam.team, aTeam.teamName, aTeam.coach),
-        summarizeTeam(bTeam.team, bTeam.teamName, bTeam.coach),
+        {
+          ...summarizeTeam(aTeam.team, aTeam.teamName, aTeam.coach),
+          logo: aTeam.logo,
+        },
+        {
+          ...summarizeTeam(bTeam.team, bTeam.teamName, bTeam.coach),
+          logo: bTeam.logo,
+        },
       ],
       speedchart: speedchart([aTeam.team, bTeam.team], this.format.level),
       coveragechart: [aCoverageChart, bCoverageChart],

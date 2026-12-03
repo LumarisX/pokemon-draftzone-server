@@ -83,8 +83,14 @@ local `draftzone_dev` (it refuses any database not named `draftzone_dev`, `draft
 `draftzone_test*`) from a real tournament's tier list and drafted rosters (`--source`, default
 `pdbl/s3-singles`: 3 finished pools, 48 teams), with fake coaches and a crowd of graded power-ranking
 ballots. Each run replaces the previous test league. `--me <username>` makes you the league owner and a
-co-coach of the first team, `--preseason` puts the round 1 deadline in the past so the preseason
-snapshot is taken on the first load, `--fans`, `--seed`, and `--remove` deletes it.
+co-coach of the first team, `--played N` (default 3) adds a public round-robin Regular Season
+paired within each pool with weeks 1–N played and approved and week N+1 current (the first result
+stamps `firstResultAt`, so the preseason snapshot is taken on the first load), `--preseason` is
+`--played 1`, `--fans`, `--seed`, and `--remove` deletes it.
+
+The preseason cutoff is the moment the tournament's first result was submitted (a coach report or
+an organizer's entry), stamped once on `HostedTournament.firstResultAt` by `submitMatchupReport`;
+tournaments without the stamp fall back to the earliest result in their matchups.
 
 ### Power ranking metrics
 
@@ -96,12 +102,12 @@ rebuilds crowd opinion from the grade events at one or more cutoffs and writes `
 measures each rater against their own grades everywhere (at least 10, own team excluded).
 
 ```
-npm run metrics:rankings -- --source pdbl/s4-singles --cutoff preseason,first-result,now
+npm run metrics:rankings -- --source pdbl/s4-singles --cutoff preseason,now
 npm run metrics:rankings -- --all --prod
 ```
 
-Local `draftzone_dev` unless `--prod`. `--cutoff` takes `preseason`, `first-result` (just before
-the first result), `now` or an ISO date; a cutoff that hasn't happened is skipped. `--out` sets the
+Local `draftzone_dev` unless `--prod`. `--cutoff` takes `preseason` (just before the first result
+was submitted), `now` or an ISO date; a cutoff that hasn't happened is skipped. `--out` sets the
 folder. Rosters are the drafted ones (round 0).
 
 ## Layout
