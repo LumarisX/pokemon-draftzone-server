@@ -34,6 +34,8 @@ const FORME_SPELLINGS: [RegExp, string][] = [
   [/^therian\s+(.+)$/i, "$1-Therian"],
   [/^incarnate\s+(.+)$/i, "$1"],
   [/^(.+?)[\s-]+i(ncarnate)?$/i, "$1"],
+  [/^mega[\s-]+(.+?)[\s-]+([xyz])$/i, "$1-Mega-$2"],
+  [/^(.+?)[\s-]+([xyz])[\s-]+mega$/i, "$1-Mega-$2"],
   [/^shadow\s+rider\s+(.+)$/i, "$1-Shadow"],
   [/^ice\s+rider\s+(.+)$/i, "$1-Ice"],
   [/^(.+?)\s*\(\s*(.+?)\s*(forme?|mask|mode|form|style|strike)?\s*\)$/i, "$1-$2"],

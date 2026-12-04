@@ -68,11 +68,25 @@ describe("NameMatcher", () => {
     ["Tera Captain: Gholdengo", "gholdengo", "forme"],
     ["Ogerpon (Wellspring)", "ogerponwellspring", "exact"],
     ["Paldean Tauros", "taurospaldeacombat", "forme"],
+    ["Mega Charizard X", "charizardmegax", "alias"],
   ])("matches %s", (text, id, via) => {
     expect(matcher.match(text)).toMatchObject({
       status: "matched",
       pokemon: [expect.objectContaining({ id })],
       via,
+    });
+  });
+
+  it.each([
+    ["Mega Raichu X", "raichumegax"],
+    ["Mega Raichu Y", "raichumegay"],
+    ["Mega Lucario Z", "lucariomegaz"],
+    ["Mega-Absol-Z", "absolmegaz"],
+    ["Garchomp Z Mega", "garchompmegaz"],
+  ])("matches the lettered Mega %s", (text, id) => {
+    expect(new NameMatcher(getRuleset("ZA NatDex")).match(text)).toMatchObject({
+      status: "matched",
+      pokemon: [expect.objectContaining({ id })],
     });
   });
 
@@ -247,6 +261,28 @@ describe("detectLayouts", () => {
       ["S Tier", 20, 2],
       ["A Tier", 15, 2],
       ["Banned", undefined, 1],
+    ]);
+  });
+
+  it("keeps lettered Megas under their tier heading", () => {
+    const rows = parseSheet(
+      [
+        "S Tier (20)",
+        "Mega Raichu X",
+        "Garchomp",
+        "Mega Lucario Z",
+        "A Tier (15)",
+        "Mega Raichu Y",
+        "Kingambit",
+      ].join("\n"),
+    );
+
+    const za = new NameMatcher(getRuleset("ZA NatDex"));
+    const [best] = detectLayouts(rows, recognizer(za));
+
+    expect(best.tiers.map((tier) => [tier.name, tier.entries.length])).toEqual([
+      ["S Tier", 3],
+      ["A Tier", 2],
     ]);
   });
 
