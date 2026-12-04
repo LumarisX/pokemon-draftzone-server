@@ -10,6 +10,7 @@ import {
 } from "@modules/data/domain/specie-stats";
 import { LeagueRole } from "@modules/league/league-access";
 import { Types } from "mongoose";
+import { defaultFormes, isTierRow } from "./tier-list.formes";
 import { TierListVisibility } from "./tier-list.schema";
 
 export const RESERVED_TIER_NAMES = ["Untiered", "Banned", "Ban"] as const;
@@ -286,6 +287,23 @@ export class TierList {
 
     const nextBannedAbilities = new Set<string>();
     const pokemonMap = new Map<string, TierListPokemon>();
+    const submitted = new Set([
+      ...clientTiers.flatMap((tier) => tier.pokemon.map((pokemon) => pokemon.id)),
+      ...clientBanned.map((pokemon) => pokemon.id),
+    ]);
+    const formesFor = (pokemon: ClientTierPokemonInput) => {
+      const existing = this.pokemon.get(pokemon.id);
+      const placed = !!existing && (!!existing.tierId || !!existing.banned);
+      const formes =
+        pokemon.formes ??
+        (placed
+          ? undefined
+          : defaultFormes(this.ruleset, pokemon.id).filter(
+              (forme) =>
+                isTierRow(this.ruleset, forme) || !submitted.has(forme),
+            ));
+      return formes?.length ? formes : undefined;
+    };
 
     for (const { input: tier, tier: resolvedTier } of nextTiers) {
       for (const pokemon of tier.pokemon) {
@@ -300,7 +318,7 @@ export class TierList {
             tierId: resolvedTier.id,
             notes: pokemon.notes,
             addons: existingData?.addons,
-            formes: pokemon.formes?.length ? pokemon.formes : undefined,
+            formes: formesFor(pokemon),
           }),
         );
       }
@@ -321,7 +339,7 @@ export class TierList {
           banned: true,
           notes: pokemon.notes,
           addons: existingData?.addons,
-          formes: pokemon.formes?.length ? pokemon.formes : undefined,
+          formes: formesFor(pokemon),
         }),
       );
     }

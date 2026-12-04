@@ -1,4 +1,9 @@
 import { Ruleset } from "@core/data/rulesets/rulesets";
+import {
+  formeKind,
+  isTierRow,
+  tierRowFor,
+} from "@modules/tier-list/tier-list.formes";
 import { toID } from "@pkmn/data";
 import { Dex } from "@pkmn/dex";
 
@@ -102,8 +107,6 @@ function distance(a: string, b: string, limit: number): number {
   return table[a.length][b.length];
 }
 
-const SKIPPED_FORMES = /^(Gmax|Totem|.*Mega.*|Primal)$/;
-
 export class NameMatcher {
   private readonly speciesIds: { id: string; name: string }[];
   private readonly formesByBase = new Map<string, MatchOption[]>();
@@ -112,10 +115,9 @@ export class NameMatcher {
     private readonly ruleset: Ruleset,
     private readonly remembered: Map<string, string[]> = new Map(),
   ) {
-    this.speciesIds = Array.from(ruleset.species).map((specie) => ({
-      id: specie.id,
-      name: specie.name,
-    }));
+    this.speciesIds = Array.from(ruleset.species)
+      .filter((specie) => isTierRow(ruleset, specie.id))
+      .map((specie) => ({ id: specie.id, name: specie.name }));
     for (const specie of ruleset.species) {
       const baseId = toID(specie.baseSpecies);
       const list = this.formesByBase.get(baseId) ?? [];
@@ -129,21 +131,21 @@ export class NameMatcher {
     return specie ? { id: specie.id, name: specie.name } : null;
   }
 
+  private rowOption(id: string): MatchOption | null {
+    const row = tierRowFor(this.ruleset, id);
+    return row ? this.option(row) : null;
+  }
+
   private resolve(text: string): MatchOption | null {
     const specie = this.ruleset.species.get(text);
-    return specie ? { id: specie.id, name: specie.name } : null;
+    return specie ? this.rowOption(specie.id) : null;
   }
 
   draftableFormes(id: string): MatchOption[] {
     const specie = this.ruleset.species.get(id);
     if (!specie) return [];
     return (this.formesByBase.get(toID(specie.baseSpecies)) ?? []).filter(
-      (option) => {
-        const forme = this.ruleset.species.get(option.id);
-        if (!forme) return false;
-        if (forme.battleOnly) return false;
-        return !SKIPPED_FORMES.test(forme.forme ?? "");
-      },
+      (option) => formeKind(this.ruleset, option.id) === "row",
     );
   }
 
@@ -161,9 +163,14 @@ export class NameMatcher {
     const key = toID(raw);
     const remembered = this.remembered.get(key);
     if (remembered?.length) {
-      const pokemon = remembered
-        .map((id) => this.option(id))
-        .filter((option): option is MatchOption => !!option);
+      const pokemon = [
+        ...new Map(
+          remembered
+            .map((id) => this.rowOption(id))
+            .filter((option): option is MatchOption => !!option)
+            .map((option) => [option.id, option]),
+        ).values(),
+      ];
       if (pokemon.length)
         return { status: "matched", pokemon, via: "remembered" };
     }

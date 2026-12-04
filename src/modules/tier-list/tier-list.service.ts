@@ -46,6 +46,7 @@ import {
   TierListPokemon,
   tierListScorePool,
 } from "./tier-list.domain";
+import { defaultFormes, isTierRow } from "./tier-list.formes";
 import { TierListMapper } from "./tier-list.mapper";
 import {
   normalizeTag,
@@ -736,7 +737,7 @@ export class TierListService {
     }
 
     const leftOff = Array.from(ruleset.species)
-      .filter((specie) => !listed.has(specie.id))
+      .filter((specie) => isTierRow(ruleset, specie.id) && !listed.has(specie.id))
       .map((specie) => ({ id: specie.id, name: specie.name }));
 
     const placed = [...tierList.pokemon.entries()]
@@ -869,9 +870,10 @@ export class TierListService {
         .map(([pokemonId]) => pokemonId),
     );
     const untiered = Array.from(ruleset.species)
-      .filter((specie) => !placed.has(specie.id))
+      .filter((specie) => isTierRow(ruleset, specie.id) && !placed.has(specie.id))
       .map((specie) => {
         const draftSpecie = new PDZPokemon(specie.id as ID, ruleset);
+        const formes = defaultFormes(ruleset, specie.id);
         return {
           id: specie.id,
           name: specie.name,
@@ -883,6 +885,12 @@ export class TierListService {
             pool,
           ),
           stats: draftSpecie.baseStats,
+          ...(formes.length && {
+            formes: formes.map((formeId) => ({
+              id: formeId,
+              name: ruleset.species.get(formeId)?.name ?? formeId,
+            })),
+          }),
         };
       });
 

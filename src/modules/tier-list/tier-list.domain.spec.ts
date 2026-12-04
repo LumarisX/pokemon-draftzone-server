@@ -382,6 +382,63 @@ describe("TierList.applyTierUpdate", () => {
     });
   });
 
+  describe("default formes", () => {
+    it("gives a newly placed Pokémon its default formes", () => {
+      const tierList = buildTierList({ tiers: [] });
+
+      tierList.applyTierUpdate([
+        buildClientTier("S", 30, [
+          { id: "terapagos", name: "Terapagos" },
+          { id: "charizardmegax", name: "Charizard-Mega-X" },
+          { id: "charizard", name: "Charizard" },
+        ]),
+      ]);
+
+      expect(tierList.pokemon.get("terapagos")?.formes).toEqual([
+        "terapagosterastal",
+        "terapagosstellar",
+      ]);
+      expect(tierList.pokemon.get("charizardmegax")?.formes).toEqual(["charizard"]);
+      expect(tierList.pokemon.get("charizard")?.formes).toBeUndefined();
+    });
+
+    it("leaves out a default forme the list places on its own", () => {
+      const tierList = buildTierList({ tiers: [] });
+
+      tierList.applyTierUpdate(
+        [buildClientTier("S", 30, [{ id: "terapagos", name: "Terapagos" }])],
+        [{ id: "terapagosstellar", name: "Terapagos-Stellar" }],
+      );
+
+      expect(tierList.pokemon.get("terapagos")?.formes).toEqual(["terapagosterastal"]);
+    });
+
+    it("keeps an empty list the organizer chose", () => {
+      const tierList = buildTierList({ tiers: [] });
+
+      tierList.applyTierUpdate([
+        buildClientTier("S", 30, [{ id: "terapagos", name: "Terapagos", formes: [] }]),
+      ]);
+
+      expect(tierList.pokemon.get("terapagos")?.formes).toBeUndefined();
+    });
+
+    it("does not add defaults to a Pokémon that was already placed", () => {
+      const tierList = buildTierList({
+        tiers: [new Tier({ id: tierId("S"), name: "S", cost: 30 })],
+        pokemon: new Map([
+          ["terapagos", new TierListPokemon({ name: "Terapagos", tierId: tierId("S") })],
+        ]),
+      });
+
+      tierList.applyTierUpdate([
+        buildClientTier("S", 30, [{ id: "terapagos", name: "Terapagos" }]),
+      ]);
+
+      expect(tierList.pokemon.get("terapagos")?.formes).toBeUndefined();
+    });
+  });
+
   describe("isDraftable", () => {
     it.each([
       ["in a tier", "pikachu", true],

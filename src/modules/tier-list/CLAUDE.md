@@ -29,3 +29,13 @@ returns `tierList` (custom tiers only), `banned` and, in edit mode, `untiered`; 
 (`NotReservedTierName`). A Pokémon is draftable only through `TierList.isDraftable()`, and
 Play refuses while a tier has no cost. `scripts/migrate-banned-tiers.ts` turns old tiers named
 Ban/Banned into the flag.
+
+**Formes** (2026-12-04) come from `tier-list.formes.ts`, never from forme names. A row is any
+non-battle forme (Rotom-Wash, Meowstic-F, Arceus-Fire) or a transformation (mega, primal,
+Gmax, item-forced like Zacian-Crowned); a transformation's default `formes` are the formes
+it comes from, and a base never gets its mega. Battle forms (Palafin-Hero, Terapagos-Terastal)
+and formes that battle identically (Genesect drives, Keldeo-Resolute) are not rows: they fold
+into their base's default `formes`. Untiered and the importer offer rows only. A newly placed
+Pokémon sent without `formes` gets the defaults; `formes: []` means the organizer removed
+them. `scripts/migrate-tier-list-formes.ts` folds old rows (and renames the tournament's picks
+and results) and backfills defaults.
