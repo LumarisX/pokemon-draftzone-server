@@ -224,10 +224,6 @@ export class DecideApplicationDto {
   @IsOptional()
   teamName?: string;
 
-  @IsIn(["team", "sub"])
-  @IsOptional()
-  seat?: "team" | "sub";
-
   @IsString()
   @MinLength(1)
   @MaxLength(64)

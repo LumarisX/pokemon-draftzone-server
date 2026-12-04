@@ -1035,20 +1035,6 @@ export class HostedTournamentService {
       );
     }
 
-    const seat = dto.seat ?? application.intent;
-    if (seat === "sub") {
-      const decided = await this.transactions.run(() =>
-        this.approveWithoutSeat(
-          tournament,
-          application,
-          sub,
-          `Approved ${application.name}'s sign-up as a sub`,
-        ),
-      );
-      this.announceCoachSeated(tournament, application);
-      return decided;
-    }
-
     const pool = await this.seatingPool(tournament, dto.poolSlug);
 
     const outcome = await this.transactions.run(async () => {
@@ -1418,7 +1404,7 @@ export class HostedTournamentService {
       });
     if (pool.sequentialTurns && !isPreDraftStatus(pool.status))
       throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
-        reason: `${pool.name} is already drafting in turns. Add the team as a sub, or to another pool.`,
+        reason: `${pool.name} is already drafting in turns. Waitlist the coach, or add them to another pool.`,
       });
     return pool;
   }

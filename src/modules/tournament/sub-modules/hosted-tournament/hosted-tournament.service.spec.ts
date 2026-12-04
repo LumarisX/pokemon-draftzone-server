@@ -917,7 +917,7 @@ describe("HostedTournamentService signup", () => {
       );
     });
 
-    it("logs a waitlist once and a sub approval", async () => {
+    it("logs a waitlist once", async () => {
       applicationRepo.findInTournament.mockResolvedValue(
         buildApplication({ intent: "sub" }),
       );
@@ -947,22 +947,6 @@ describe("HostedTournamentService signup", () => {
         { status: "waitlisted" },
       );
       expect(logWriter.record).not.toHaveBeenCalled();
-
-      await service.decideApplication(
-        LEAGUE_KEY,
-        TOURNAMENT_KEY,
-        APPLICATION_ID.toString(),
-        SUB,
-        { status: "approved" },
-      );
-      expect(logWriter.record).toHaveBeenCalledWith(
-        tournament,
-        SUB,
-        expect.objectContaining({
-          type: "signup.approved",
-          summary: "Approved Ash Ketchum's sign-up as a sub",
-        }),
-      );
     });
 
     it("does not seat again when the re-read inside the transaction shows a team", async () => {
@@ -1065,22 +1049,6 @@ describe("HostedTournamentService signup", () => {
       expect(coachRepo.create).not.toHaveBeenCalled();
     });
 
-    it("creates no team when approving a sub", async () => {
-      applicationRepo.findInTournament.mockResolvedValue(
-        buildApplication({ intent: "sub" }),
-      );
-
-      await service.decideApplication(
-        LEAGUE_KEY,
-        TOURNAMENT_KEY,
-        APPLICATION_ID.toString(),
-        SUB,
-        { status: "approved" },
-      );
-
-      expect(teamRepo.create).not.toHaveBeenCalled();
-    });
-
     it("does not create a second team when re-approving", async () => {
       applicationRepo.findInTournament.mockResolvedValue(
         buildApplication({
@@ -1114,7 +1082,7 @@ describe("HostedTournamentService signup", () => {
         TOURNAMENT_KEY,
         APPLICATION_ID.toString(),
         SUB,
-        { status: "approved", seat: "team", poolSlug: "pool1" },
+        { status: "approved", poolSlug: "pool1" },
       );
 
       expect(teamRepo.create).toHaveBeenCalledWith(
@@ -1134,7 +1102,7 @@ describe("HostedTournamentService signup", () => {
           TOURNAMENT_KEY,
           APPLICATION_ID.toString(),
           SUB,
-          { status: "approved", seat: "team", poolSlug: "pool1" },
+          { status: "approved", poolSlug: "pool1" },
         ),
       ).rejects.toMatchObject({ code: ErrorCodes.DRAFT.INVALID_STATE.code });
       expect(teamRepo.create).not.toHaveBeenCalled();
@@ -1154,7 +1122,7 @@ describe("HostedTournamentService signup", () => {
         TOURNAMENT_KEY,
         APPLICATION_ID.toString(),
         SUB,
-        { status: "approved", seat: "team", poolSlug: "pool1" },
+        { status: "approved", poolSlug: "pool1" },
       );
 
       expect(teamRepo.create).toHaveBeenCalledWith(
@@ -1171,34 +1139,16 @@ describe("HostedTournamentService signup", () => {
           TOURNAMENT_KEY,
           APPLICATION_ID.toString(),
           SUB,
-          { status: "approved", seat: "team", poolSlug: "elsewhere" },
+          { status: "approved", poolSlug: "elsewhere" },
         ),
       ).rejects.toMatchObject({
         code: ErrorCodes.TOURNAMENT.POOL_NOT_FOUND.code,
       });
     });
 
-    it("adds a team applicant as a sub without creating a team", async () => {
-      applicationRepo.findInTournament.mockResolvedValue(buildApplication());
-
-      await service.decideApplication(
-        LEAGUE_KEY,
-        TOURNAMENT_KEY,
-        APPLICATION_ID.toString(),
-        SUB,
-        { status: "approved", seat: "sub" },
-      );
-
-      expect(teamRepo.create).not.toHaveBeenCalled();
-      expect(applicationRepo.decide).toHaveBeenCalledWith(
-        APPLICATION_ID.toString(),
-        expect.objectContaining({ status: "approved" }),
-      );
-    });
-
-    it("puts a sub on a roster when seated as a team", async () => {
+    it("seats a waitlisted sub applicant as a team when approved", async () => {
       applicationRepo.findInTournament.mockResolvedValue(
-        buildApplication({ intent: "sub", status: "approved", preferredTeamName: "" }),
+        buildApplication({ intent: "sub", status: "waitlisted", preferredTeamName: "" }),
       );
       teamRepo.create.mockResolvedValue(buildCreatedTeam());
       coachRepo.create.mockResolvedValue({ _id: new Types.ObjectId() } as any);
@@ -1208,7 +1158,7 @@ describe("HostedTournamentService signup", () => {
         TOURNAMENT_KEY,
         APPLICATION_ID.toString(),
         SUB,
-        { status: "approved", seat: "team" },
+        { status: "approved" },
       );
 
       expect(teamRepo.create).toHaveBeenCalledWith(
