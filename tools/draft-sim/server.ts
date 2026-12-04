@@ -48,7 +48,6 @@ export class SimServer {
       DISCORD_TOKEN: "",
       AWS_ACCESS_KEY_ID: "",
       AWS_SECRET_ACCESS_KEY: "",
-      GEMINI_API_KEY: "",
       DRAFT_JOBS_IN_DEV: "true",
       DRAFT_CLOCK_SCALE: String(this.options.clockScale),
       SWAGGER_ENABLED: "false",
