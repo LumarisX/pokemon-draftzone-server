@@ -27,9 +27,24 @@ export type NewLogEntry = {
 export type LogQuery = {
   tournamentId: string;
   types?: TournamentLogType[];
+  search?: string;
   before?: number;
   limit: number;
 };
+
+const SEARCH_FIELDS = [
+  "summary",
+  "actorName",
+  "target.name",
+  "reason",
+  "details.changes.label",
+  "details.changes.name",
+  "details.affectedPicks.name",
+];
+
+function escapeRegex(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 @Injectable()
 export class TournamentLogRepository {
@@ -75,11 +90,22 @@ export class TournamentLogRepository {
     };
     if (query.types?.length) filter.type = { $in: query.types };
     if (query.before !== undefined) filter.seq = { $lt: query.before };
+    const search = query.search?.trim();
+    if (search) {
+      const pattern = new RegExp(escapeRegex(search), "i");
+      filter.$or = SEARCH_FIELDS.map((field) => ({ [field]: pattern }));
+    }
     return this.logModel
       .find(filter)
       .sort({ seq: -1 })
       .limit(query.limit)
       .exec();
+  }
+
+  async typesIn(tournamentId: string): Promise<TournamentLogType[]> {
+    return this.logModel
+      .distinct("type", { tournament: new Types.ObjectId(tournamentId) })
+      .exec() as Promise<TournamentLogType[]>;
   }
 
   async findBySeq(

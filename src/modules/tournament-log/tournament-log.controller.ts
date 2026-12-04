@@ -19,7 +19,8 @@ export class TournamentLogController {
     @Query() query: LogQueryDto,
   ) {
     return this.logService.list(leagueSlug, tournamentSlug, sub, {
-      types: query.types?.split(",").filter(Boolean),
+      tags: query.tags?.split(",").filter(Boolean),
+      search: query.q,
       before: query.before,
       limit: query.limit,
     });

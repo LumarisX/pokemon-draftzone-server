@@ -72,7 +72,14 @@ import {
 } from "./hosted-tournament.dto";
 import { HostedTournamentMapper } from "./hosted-tournament.mapper";
 import { HostedTournamentRepository } from "./hosted-tournament.repository";
+import { draftRulesLocked } from "./draft-rules-lock";
 import { describeChanges, SECTION_LABELS, settingsChanges } from "./settings-log";
+import {
+  blockedSections,
+  changedSections,
+  LockFacts,
+  SECTION_LOCKS,
+} from "./settings-locks";
 import { computeTournamentOutcomes } from "./tournament-outcomes";
 import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
 import { achievementProgress } from "@modules/achievement/domain/achievement";
@@ -1924,6 +1931,26 @@ export class HostedTournamentService {
 
     if (dto.prizeSplit !== undefined) assertPrizeSplit(dto.prizeSplit);
 
+    const changes = settingsChanges(
+      tournament,
+      dto,
+      (tierId) => tierList?.getTierById(tierId)?.name ?? "Removed tier",
+    );
+    const touched = changedSections(changes);
+    const facts = touched.length
+      ? await this.lockFacts(tournament)
+      : { draftStarted: false, resultsIn: false };
+    const blocked = blockedSections(changes, facts, dto.unlocked ?? []);
+    if (blocked.length)
+      throw new PDZError(ErrorCodes.TOURNAMENT.SETTINGS_LOCKED, {
+        sections: blocked.map((section) => SECTION_LABELS[section]),
+      });
+    const unlockedUsed = touched.filter(
+      (section) =>
+        facts[SECTION_LOCKS[section].when] &&
+        (dto.unlocked ?? []).includes(section),
+    );
+
     const update: Record<string, unknown> = {};
     if (dto.name !== undefined) update["name"] = dto.name;
     if (dto.description !== undefined) update["description"] = dto.description;
@@ -2027,11 +2054,6 @@ export class HostedTournamentService {
     if (dto.logVisibility !== undefined)
       update["logVisibility"] = dto.logVisibility;
 
-    const changes = settingsChanges(
-      tournament,
-      dto,
-      (tierId) => tierList?.getTierById(tierId)?.name ?? "Removed tier",
-    );
     const live =
       tournament.signUpAccess !== "closed" ||
       (await this.teamRepo.countApprovedByTournament(tournament.id)) > 0;
@@ -2045,14 +2067,14 @@ export class HostedTournamentService {
       else if (outcomeWrite === "clear")
         await this.teamRepo.clearOutcomes(tournament.id);
       await this.tournamentRepo.updateSettings(tournament.id, update);
-      for (const section of new Set(dto.unlocked ?? []))
+      for (const section of unlockedUsed)
         await this.logWriter.record(tournament, sub, {
           type: "settings.unlocked",
           summary: `Unlocked ${SECTION_LABELS[section]} to change it`,
           target: { kind: "settings", id: section, name: SECTION_LABELS[section] },
           reason: dto.reason,
         });
-      if (changes.length && (live || dto.unlocked?.length))
+      if (changes.length && (live || unlockedUsed.length))
         await this.logWriter.record(tournament, sub, {
           type: "settings.changed",
           summary: describeChanges(changes),
@@ -2062,6 +2084,20 @@ export class HostedTournamentService {
         });
     });
     return { message: "Settings saved." };
+  }
+
+  private async lockFacts(tournament: HostedTournament): Promise<LockFacts> {
+    const [pools, resultsIn] = await Promise.all([
+      this.draftRepo.findAllByTournament(tournament.id),
+      this.matchupRepo.hasResultInTournament(tournament.id),
+    ]);
+    return {
+      draftStarted: draftRulesLocked(
+        { completed: false },
+        pools.map((pool) => pool.status),
+      ),
+      resultsIn,
+    };
   }
 
   private announceCoachSeated(

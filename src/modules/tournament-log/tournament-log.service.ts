@@ -12,6 +12,13 @@ import {
   TournamentLogDocument,
   TournamentLogType,
 } from "./tournament-log.schema";
+import {
+  isLogTag,
+  tagViews,
+  TournamentLogTag,
+  typesForTags,
+  TYPE_TAGS,
+} from "./tournament-log.tags";
 
 export const LOG_PAGE_SIZE = 50;
 
@@ -20,6 +27,7 @@ export type LogEntryView = {
   at?: Date;
   actorName: string | null;
   type: TournamentLogType;
+  tags: TournamentLogTag[];
   summary: string;
   target?: { kind: string; id?: string; name?: string };
   before?: unknown;
@@ -40,7 +48,7 @@ export class TournamentLogService {
     leagueSlug: string,
     tournamentSlug: string,
     sub: string | undefined,
-    query: { types?: string[]; before?: number; limit?: number },
+    query: { tags?: string[]; search?: string; before?: number; limit?: number },
   ) {
     const tournament = await this.tournamentRepo.findBySlug(
       leagueSlug,
@@ -48,21 +56,28 @@ export class TournamentLogService {
     );
     await this.assertCanRead(tournament, sub);
 
-    const types = (query.types ?? []).filter((type): type is TournamentLogType =>
-      (TOURNAMENT_LOG_TYPES as readonly string[]).includes(type),
-    );
+    const tags = (query.tags ?? []).filter(isLogTag);
     const limit = Math.min(query.limit ?? LOG_PAGE_SIZE, 100);
-    const docs = await this.logRepo.list({
-      tournamentId: tournament.id,
-      types,
-      before: query.before,
-      limit: limit + 1,
-    });
+    const [docs, present] = await Promise.all([
+      this.logRepo.list({
+        tournamentId: tournament.id,
+        types: typesForTags(tags),
+        search: query.search,
+        before: query.before,
+        limit: limit + 1,
+      }),
+      this.logRepo.typesIn(tournament.id),
+    ]);
     const page = docs.slice(0, limit);
 
     return {
       entries: page.map(toView),
       next: docs.length > limit ? page[page.length - 1].seq : null,
+      tags: tagViews(
+        present.filter((type): type is TournamentLogType =>
+          (TOURNAMENT_LOG_TYPES as readonly string[]).includes(type),
+        ),
+      ),
       visibility: tournament.logVisibility ?? "participants",
     };
   }
@@ -90,6 +105,7 @@ export function toView(doc: TournamentLogDocument): LogEntryView {
     at: doc.createdAt,
     actorName: doc.actorName ?? null,
     type: doc.type,
+    tags: [...(TYPE_TAGS[doc.type] ?? [])],
     summary: doc.summary,
     ...(doc.target && {
       target: { kind: doc.target.kind, id: doc.target.id, name: doc.target.name },

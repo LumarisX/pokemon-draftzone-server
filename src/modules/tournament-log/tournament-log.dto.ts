@@ -1,10 +1,16 @@
 import { Type } from "class-transformer";
-import { IsInt, IsOptional, IsString, Max, Min } from "class-validator";
+import { IsInt, IsOptional, IsString, Max, MaxLength, Min } from "class-validator";
 
 export class LogQueryDto {
   @IsString()
+  @MaxLength(200)
   @IsOptional()
-  types?: string;
+  tags?: string;
+
+  @IsString()
+  @MaxLength(100)
+  @IsOptional()
+  q?: string;
 
   @Type(() => Number)
   @IsInt()

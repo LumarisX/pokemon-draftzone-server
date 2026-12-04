@@ -713,6 +713,11 @@ export const ErrorCodes = {
       status: 400,
       message: "That team can't be graded until its draft is finished",
     },
+    SETTINGS_LOCKED: {
+      code: "TRN-026",
+      status: 409,
+      message: "These settings are locked. Unlock the section to change them",
+    },
   },
   TEAMBUILDER: {
     TEAM_NOT_FOUND: {

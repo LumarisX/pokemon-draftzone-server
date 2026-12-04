@@ -271,6 +271,15 @@ export class LeagueMatchupRepository {
     return result.deletedCount;
   }
 
+  async hasResultInTournament(
+    tournamentId: Types.ObjectId | string,
+  ): Promise<boolean> {
+    const found = await this.matchupModel
+      .exists({ tournamentId, winner: { $exists: true, $ne: null } })
+      .exec();
+    return !!found;
+  }
+
   async findByIdInTournament(
     tournamentId: Types.ObjectId | string,
     matchupId: Types.ObjectId | string,

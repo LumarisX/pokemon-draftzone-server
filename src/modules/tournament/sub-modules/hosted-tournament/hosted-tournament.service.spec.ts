@@ -1731,9 +1731,13 @@ describe("HostedTournamentService settings", () => {
   let uploads: jest.Mocked<UploadsService>;
   let service: HostedTournamentService;
   let tournament: HostedTournament;
+  let poolStatuses: string[];
+  let resultsIn: boolean;
 
   beforeEach(() => {
     tournament = buildTournament({ logo: "tournament-logos/current.png" });
+    poolStatuses = [];
+    resultsIn = false;
 
     tournamentRepo = {
       findBySlug: jest.fn().mockResolvedValue(tournament),
@@ -1757,9 +1761,15 @@ describe("HostedTournamentService settings", () => {
       } as unknown as TeamRepository,
       {} as CoachRepository,
       {} as TournamentApplicationRepository,
-      {} as DraftRepository,
+      {
+        findAllByTournament: jest.fn(async () =>
+          poolStatuses.map((status) => ({ status })),
+        ),
+      } as unknown as DraftRepository,
       {} as StageRepository,
-      {} as LeagueMatchupRepository,
+      {
+        hasResultInTournament: jest.fn(async () => resultsIn),
+      } as unknown as LeagueMatchupRepository,
       discordService,
       {} as S3Service,
       uploads,
@@ -1771,6 +1781,91 @@ describe("HostedTournamentService settings", () => {
       preseason,
     );
     (logWriter.record as jest.Mock).mockClear();
+  });
+
+  describe("locks", () => {
+    it("lets draft rules change before any pool starts, whatever the dates say", async () => {
+      tournament.draftStart = new Date("2020-01-01T00:00:00.000Z");
+      tournament.seasonStart = new Date("2020-01-02T00:00:00.000Z");
+
+      await service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+        pointTotal: 120,
+      });
+
+      expect(tournamentRepo.updateSettings).toHaveBeenCalled();
+    });
+
+    it("refuses a draft rule change once a pool has started, and saves nothing", async () => {
+      poolStatuses = ["IN_PROGRESS"];
+
+      await expect(
+        service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+          pointTotal: 120,
+          tradePointLimit: 5,
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCodes.TOURNAMENT.SETTINGS_LOCKED.code,
+      });
+      expect(tournamentRepo.updateSettings).not.toHaveBeenCalled();
+      expect(uploads.claimUpload).not.toHaveBeenCalled();
+    });
+
+    it("refuses a standings change once a result is in", async () => {
+      resultsIn = true;
+
+      await expect(
+        service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+          diffMode: tournament.diffMode === "game" ? "pokemon" : "game",
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCodes.TOURNAMENT.SETTINGS_LOCKED.code,
+      });
+    });
+
+    it("lets standings change while a pool drafts but no result is in", async () => {
+      poolStatuses = ["IN_PROGRESS"];
+
+      await service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+        standingsRules: { points: { win: 2, draw: 1, loss: 0 } },
+      });
+
+      expect(tournamentRepo.updateSettings).toHaveBeenCalled();
+    });
+
+    it("accepts a locked change when its section was unlocked", async () => {
+      poolStatuses = ["IN_PROGRESS"];
+
+      await service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+        pointTotal: 120,
+        unlocked: ["draft"],
+      });
+
+      expect(tournamentRepo.updateSettings).toHaveBeenCalled();
+    });
+
+    it("ignores a field resent unchanged", async () => {
+      poolStatuses = ["IN_PROGRESS"];
+      resultsIn = true;
+
+      await service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+        diffMode: tournament.diffMode,
+        name: "Renamed Cup",
+      });
+
+      expect(tournamentRepo.updateSettings).toHaveBeenCalled();
+    });
+
+    it("leaves settings outside a locked section alone", async () => {
+      poolStatuses = ["IN_PROGRESS"];
+      resultsIn = true;
+
+      await service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+        maxTeams: 16,
+        matchSettings: { chat: false, coachReporting: true },
+      });
+
+      expect(tournamentRepo.updateSettings).toHaveBeenCalled();
+    });
   });
 
   describe("the action log", () => {
@@ -1802,6 +1897,8 @@ describe("HostedTournamentService settings", () => {
     });
 
     it("records an unlock as its own entry", async () => {
+      poolStatuses = ["IN_PROGRESS"];
+
       await service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
         pointTotal: 120,
         unlocked: ["draft"],
@@ -1815,6 +1912,22 @@ describe("HostedTournamentService settings", () => {
           summary: "Unlocked Draft Rules to change it",
         }),
       );
+    });
+
+    it("records no unlock for a section the save did not change", async () => {
+      poolStatuses = ["IN_PROGRESS"];
+      resultsIn = true;
+
+      await service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+        pointTotal: 120,
+        unlocked: ["draft", "standings"],
+      });
+
+      const unlocks = (logWriter.record as jest.Mock).mock.calls.filter(
+        ([, , entry]) => entry.type === "settings.unlocked",
+      );
+      expect(unlocks).toHaveLength(1);
+      expect(unlocks[0][2]).toMatchObject({ target: { id: "draft" } });
     });
 
     it("stays quiet for a setting nobody plays by", async () => {

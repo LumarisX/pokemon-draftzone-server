@@ -34,6 +34,7 @@ describe("TournamentLogService", () => {
   beforeEach(() => {
     logRepo = {
       list: jest.fn().mockResolvedValue([entry(3), entry(2), entry(1)]),
+      typesIn: jest.fn().mockResolvedValue(["tier-list.edited"]),
     } as unknown as jest.Mocked<TournamentLogRepository>;
     tournamentRepo = {
       findBySlug: jest.fn().mockResolvedValue(tournament()),
@@ -84,13 +85,43 @@ describe("TournamentLogService", () => {
     expect(result.entries[0].actorName).toBe("Erika");
   });
 
-  it("ignores filter types it doesn't know", async () => {
+  it("filters by tag through the type map and ignores tags it doesn't know", async () => {
     await service.list("l", "t", "auth0|coach", {
-      types: ["tier-list.swapped", "nonsense"],
+      tags: ["unlock", "nonsense"],
     });
 
     expect(logRepo.list).toHaveBeenCalledWith(
-      expect.objectContaining({ types: ["tier-list.swapped"] }),
+      expect.objectContaining({ types: ["settings.unlocked"] }),
     );
+  });
+
+  it("matches any of several tags", async () => {
+    await service.list("l", "t", "auth0|coach", { tags: ["tier-list", "unlock"] });
+
+    const { types } = logRepo.list.mock.calls[0][0];
+    expect(types).toEqual(
+      expect.arrayContaining(["tier-list.edited", "tier-list.swapped", "settings.unlocked"]),
+    );
+    expect(types).not.toContain("settings.changed");
+  });
+
+  it("passes the search through", async () => {
+    await service.list("l", "t", "auth0|coach", { search: "Garchomp" });
+
+    expect(logRepo.list).toHaveBeenCalledWith(
+      expect.objectContaining({ search: "Garchomp", types: [] }),
+    );
+  });
+
+  it("tags each entry and lists only the tags this log has", async () => {
+    logRepo.typesIn.mockResolvedValue(["settings.unlocked", "retired.type" as never]);
+
+    const result = await service.list("l", "t", "auth0|coach", {});
+
+    expect(result.entries[0].tags).toEqual(["tier-list"]);
+    expect(result.tags).toEqual([
+      { id: "settings", label: "Settings" },
+      { id: "unlock", label: "Unlocks", attention: true },
+    ]);
   });
 });

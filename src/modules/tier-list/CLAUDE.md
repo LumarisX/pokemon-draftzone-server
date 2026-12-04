@@ -8,7 +8,11 @@ owner, or by the owning league's owner and organizers, and is otherwise view or 
 the tournament, and frozen once it completes. `TierListAccessService` resolves access for
 both. `ownerFor()` refuses a league the caller doesn't run on create, fork and save-as-preset;
 `move` hands a personal list to a league, one way. Edits, Replace and Pull on a tournament's
-list check `draftRulesLocked()` (`LR-TIER-011` without `unlocked: true`).
+list check `draftRulesLocked()` (`LR-TIER-011` without `unlocked: true`). Locks follow facts,
+never dates: Draft Rules lock once any pool has started (or the tournament completed), so
+moving a date can't lift one. Settings saves use the same rule through `SECTION_LOCKS` in
+`hosted-tournament/settings-locks.ts` (`TRN-026` for a changed field in a locked section
+without `unlocked`; Standings lock once any matchup has a winner).
 
 Tournaments always get their own copy (`copiedFrom`/`copiedFromVersion` record the upstream
 preset), never a live reference: attach or swap through `tier-list/attach`, never by writing

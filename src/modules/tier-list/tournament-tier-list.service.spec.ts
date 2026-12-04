@@ -430,15 +430,18 @@ describe("TournamentTierListService", () => {
       );
     });
 
-    it("locks once the draft start date passes, before any pool starts", async () => {
+    it("stays open when only the dates have passed and no pool has started", async () => {
       draftRepo.findAllByTournament.mockResolvedValue([]);
       tournamentRepo.findBySlug.mockResolvedValue(
-        tournament({ draftStart: new Date(Date.now() - 60_000) }),
+        tournament({
+          draftStart: new Date(Date.now() - 60_000),
+          seasonStart: new Date(Date.now() - 30_000),
+        }),
       );
 
       await expect(
         service.attach("league", "spring-cup", ORGANIZER, { tierListSlug: "incoming" }),
-      ).rejects.toMatchObject({ code: "LR-TIER-011" });
+      ).resolves.toBeDefined();
     });
 
     it("never swaps a completed tournament's list, unlocked or not", async () => {
