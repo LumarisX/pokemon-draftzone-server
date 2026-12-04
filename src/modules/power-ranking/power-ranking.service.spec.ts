@@ -1,6 +1,6 @@
 import { Types } from "mongoose";
 import { GradeEvent } from "./power-ranking.domain";
-import { StoredBallot, StoredSnapshot } from "./power-ranking.repository";
+import { StoredBallot } from "./power-ranking.repository";
 import { PowerRankingService } from "./power-ranking.service";
 import { PreseasonService, seasonCrowd } from "./preseason.service";
 
@@ -35,7 +35,6 @@ function build(options: {
     trades: [],
   };
   let ballots = [...(options.ballots?.(beta) ?? [])];
-  const inserted: StoredSnapshot[] = [];
   const appended: unknown[] = [];
 
   const repo = {
@@ -57,11 +56,6 @@ function build(options: {
       appended.push(...events);
     }),
     findEventsUntil: jest.fn(async () => options.events?.(beta) ?? []),
-    findSnapshot: jest.fn(async () => inserted[0] ?? null),
-    insertSnapshot: jest.fn(async (_: string, snapshot: StoredSnapshot) => {
-      inserted.push(snapshot);
-      return true;
-    }),
   };
   const draftRepo = {
     findAllByTournament: jest.fn(async () => [
@@ -94,7 +88,7 @@ function build(options: {
       })),
     } as any,
   );
-  return { service, repo, alpha, beta, gamma, inserted, appended };
+  return { service, repo, alpha, beta, gamma, appended };
 }
 
 describe("PowerRankingService", () => {
@@ -164,7 +158,7 @@ describe("PowerRankingService", () => {
     expect(view.teams.find((entry) => entry.own)?.id).toBe(alpha._id.toString());
   });
 
-  it("snapshots preseason from grades given before the first result", async () => {
+  it("locks the crowd at the grades given before the first result", async () => {
     const firstResultAt = new Date(Date.now() - 1000);
     const grade = (value: number, at: Date) => (graded: { _id: Types.ObjectId }) => ({
       account: "fan",
@@ -174,7 +168,7 @@ describe("PowerRankingService", () => {
       own: false,
       at,
     });
-    const { service, beta, inserted } = build({
+    const { service, beta } = build({
       firstResultAt,
       events: (graded) => [
         grade(3, new Date(firstResultAt.getTime() - 5000))(graded),
@@ -182,22 +176,28 @@ describe("PowerRankingService", () => {
       ],
     });
     const view = await service.getRankings("l", "t", undefined);
-    expect(inserted).toHaveLength(1);
-    expect(view.preseason!.cutoff).toEqual(new Date(firstResultAt.getTime() - 1));
-    const row = view.preseason!.teams.find(
-      (entry) => entry.team === beta._id.toString(),
-    )!;
+    expect(view.lockedAt).toEqual(new Date(firstResultAt.getTime() - 1));
+    const row = view.crowd.find((entry) => entry.team === beta._id.toString())!;
     expect(row.ballots).toBe(1);
     expect(row.mean).toBe(3);
-    expect(row.roster).toEqual(["betamon"]);
   });
 
-  it("takes no snapshot before any result", async () => {
-    const { service, inserted } = build({});
+  it("refuses ballot changes once the first result is in", async () => {
+    const { service, beta } = build({ firstResultAt: new Date(Date.now() - 1000) });
+    await expect(
+      service.saveBallot("l", "t", "fan", {
+        grades: [{ team: beta._id.toString(), grade: 4 }],
+      }),
+    ).rejects.toMatchObject({ code: "TRN-027" });
+    await expect(service.deleteBallot("l", "t", "fan")).rejects.toMatchObject({
+      code: "TRN-027",
+    });
+  });
+
+  it("stays open before any result", async () => {
+    const { service } = build({});
     const view = await service.getRankings("l", "t", undefined);
-    expect(view.preseason).toBeNull();
-    expect(view.cutoff).toBeNull();
-    expect(inserted).toHaveLength(0);
+    expect(view.lockedAt).toBeNull();
   });
 
   it("records removals when a ballot is cleared", async () => {
@@ -283,7 +283,6 @@ describe("seasonCrowd", () => {
     const row = (team: string, rank: number | null) => ({
       team,
       pool: "p",
-      roster: [],
       ballots: rank === null ? 1 : 5,
       mean: 5,
       median: 5,
@@ -292,9 +291,8 @@ describe("seasonCrowd", () => {
       rank,
     });
     const crowd = seasonCrowd({
-      kind: "preseason",
       cutoff,
-      takenAt: cutoff,
+      grades: [],
       teams: [row("a", 1), row("b", null), row("c", 2)],
     })!;
 

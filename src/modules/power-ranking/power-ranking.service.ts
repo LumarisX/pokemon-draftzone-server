@@ -28,7 +28,10 @@ import {
   gradeChanges,
   normalizeFactors,
 } from "./power-ranking.domain";
-import { PowerRankingRepository } from "./power-ranking.repository";
+import {
+  PowerRankingRepository,
+  StoredBallot,
+} from "./power-ranking.repository";
 import { PreseasonService, RankingField as Field } from "./preseason.service";
 
 function isOwnTeam(team: PopulatedTeam, account: string | undefined) {
@@ -53,6 +56,24 @@ function teamViews(field: Field, sub: string | undefined) {
       name: getName(pokemon.id),
     })),
   }));
+}
+
+function liveGrades(field: Field, ballots: StoredBallot[]): CountedGrade[] {
+  return ballots.flatMap((ballot) =>
+    ballot.grades.flatMap((grade) => {
+      const team = field.teams.get(grade.team);
+      if (!team || grade.grade === null) return [];
+      return [
+        {
+          account: ballot.account,
+          team: grade.team,
+          grade: grade.grade,
+          factors: grade.factors,
+          own: isOwnTeam(team, ballot.account),
+        },
+      ];
+    }),
+  );
 }
 
 @Injectable()
@@ -89,6 +110,7 @@ export class PowerRankingService {
       tournamentSlug,
     );
     const field = await this.preseason.field(tournament);
+    await this.assertOpen(field);
     const next = this.validGrades(field, input);
     await this.applyBallot(field, sub, next);
     return this.view(field, sub);
@@ -104,6 +126,7 @@ export class PowerRankingService {
       tournamentSlug,
     );
     const field = await this.preseason.field(tournament);
+    await this.assertOpen(field);
     await this.applyBallot(field, sub, []);
     return this.view(field, sub);
   }
@@ -172,6 +195,11 @@ export class PowerRankingService {
     };
   }
 
+  private async assertOpen(field: Field): Promise<void> {
+    if (await this.preseason.cutoff(field.tournament))
+      throw new PDZError(ErrorCodes.TOURNAMENT.RANKINGS_LOCKED);
+  }
+
   private validGrades(field: Field, input: BallotInputDto): BallotGrade[] {
     const byTeam = new Map<string, BallotGrade>();
     input.grades.forEach((grade, index) => {
@@ -222,37 +250,20 @@ export class PowerRankingService {
   }
 
   private async view(field: Field, sub: string | undefined) {
-    const ballots = await this.repo.findBallots(field.tournament.id);
-    const counted: CountedGrade[] = ballots.flatMap((ballot) =>
-      ballot.grades.flatMap((grade) => {
-        const team = field.teams.get(grade.team);
-        if (!team || grade.grade === null) return [];
-        return [
-          {
-            account: ballot.account,
-            team: grade.team,
-            grade: grade.grade,
-            factors: grade.factors,
-            own: isOwnTeam(team, ballot.account),
-          },
-        ];
-      }),
-    );
-    const { cutoff, snapshot } = await this.preseason.preseason(field);
+    const [ballots, locked] = await Promise.all([
+      this.repo.findBallots(field.tournament.id),
+      this.preseason.locked(field),
+    ]);
     const mine = sub ? ballots.find((ballot) => ballot.account === sub) : null;
 
     return {
       pools: field.pools,
       teams: teamViews(field, sub),
-      crowd: crowdFor([...field.teams.keys()], counted),
-      cutoff,
-      preseason: snapshot
-        ? {
-            cutoff: snapshot.cutoff,
-            takenAt: snapshot.takenAt,
-            teams: snapshot.teams,
-          }
-        : null,
+      crowd: crowdFor(
+        [...field.teams.keys()],
+        locked ? locked.grades : liveGrades(field, ballots),
+      ),
+      lockedAt: locked?.cutoff ?? null,
       ballot: mine
         ? {
             grades: mine.grades.filter((grade) => field.teams.has(grade.team)),

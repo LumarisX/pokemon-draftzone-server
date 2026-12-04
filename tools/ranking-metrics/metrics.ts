@@ -147,10 +147,7 @@ async function resolveCutoff(
   label: string,
 ): Promise<Date | null> {
   if (label === "now") return new Date();
-  if (label === "preseason") {
-    const stored = await t.repo.findSnapshot(tournament.id, "preseason");
-    return stored?.cutoff ?? (await t.preseason.cutoff(tournament));
-  }
+  if (label === "preseason") return t.preseason.cutoff(tournament);
   const date = new Date(label);
   if (Number.isNaN(date.getTime()))
     throw new Error(

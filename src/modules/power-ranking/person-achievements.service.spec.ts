@@ -1,20 +1,18 @@
-import { GradeEvent } from "./power-ranking.domain";
-import { StoredSnapshot } from "./power-ranking.repository";
+import { GradeEvent, gradesAt } from "./power-ranking.domain";
 import { PersonAchievementsService } from "./person-achievements.service";
+import { LockedCrowd } from "./preseason.service";
 
 const CUTOFF = new Date(Date.UTC(2026, 9, 10));
 const COMPLETED = new Date(Date.UTC(2026, 11, 1));
 const TEAMS = ["a", "b", "c", "d"];
 
-function snapshot(): StoredSnapshot {
+function locked(all: GradeEvent[]): LockedCrowd {
   return {
-    kind: "preseason",
     cutoff: CUTOFF,
-    takenAt: CUTOFF,
+    grades: gradesAt(all, CUTOFF),
     teams: TEAMS.map((team) => ({
       team,
       pool: "p1",
-      roster: [],
       ballots: 0,
       mean: null,
       median: null,
@@ -46,9 +44,11 @@ function build(options: { completed: boolean; mine: GradeEvent[]; all: GradeEven
       findEventsByAccount: jest.fn(async () =>
         options.mine.map((entry) => ({ ...entry, tournament: "t1" })),
       ),
-      findEventsUntil: jest.fn(async () => options.all),
     } as any,
-    { snapshot: jest.fn(async () => snapshot()) } as any,
+    {
+      field: jest.fn(async () => ({})),
+      locked: jest.fn(async () => locked(options.all)),
+    } as any,
     { findManyByIds: jest.fn(async () => [tournament]) } as any,
     {
       findAllByTournament: jest.fn(async () =>

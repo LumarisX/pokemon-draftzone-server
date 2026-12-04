@@ -13,11 +13,8 @@ import {
   oracleAccounts,
   punditPools,
 } from "./power-ranking.domain";
-import {
-  PowerRankingRepository,
-  StoredSnapshot,
-} from "./power-ranking.repository";
-import { PreseasonService } from "./preseason.service";
+import { PowerRankingRepository } from "./power-ranking.repository";
+import { LockedCrowd, PreseasonService } from "./preseason.service";
 
 @Injectable()
 export class PersonAchievementsService {
@@ -41,13 +38,15 @@ export class PersonAchievementsService {
     for (const tournament of await this.tournamentRepo.findManyByIds([
       ...byTournament.keys(),
     ])) {
-      const snapshot = await this.preseason.snapshot(tournament);
-      if (!snapshot) continue;
-      const mine = gradesAt(byTournament.get(tournament.id) ?? [], snapshot.cutoff);
-      const pools = punditPools(snapshot.teams, mine);
+      const locked = await this.preseason.locked(
+        await this.preseason.field(tournament),
+      );
+      if (!locked) continue;
+      const mine = gradesAt(byTournament.get(tournament.id) ?? [], locked.cutoff);
+      const pools = punditPools(locked.teams, mine);
       for (let pool = 0; pool < pools; pool += 1)
-        record.pundit.push({ at: snapshot.cutoff, tournament: tournament.id });
-      if (await this.isOracle(tournament, snapshot, account))
+        record.pundit.push({ at: locked.cutoff, tournament: tournament.id });
+      if (await this.isOracle(tournament, locked, account))
         record.oracle.push({
           at: tournament.completedAt ? new Date(tournament.completedAt) : null,
           tournament: tournament.id,
@@ -58,7 +57,7 @@ export class PersonAchievementsService {
 
   private async isOracle(
     tournament: HostedTournament,
-    snapshot: StoredSnapshot,
+    locked: LockedCrowd,
     account: string,
   ): Promise<boolean> {
     if (!tournament.completedAt) return false;
@@ -68,11 +67,7 @@ export class PersonAchievementsService {
       ),
     );
     if (placements.size === 0) return false;
-    const grades = gradesAt(
-      await this.repo.findEventsUntil(tournament.id, snapshot.cutoff),
-      snapshot.cutoff,
-    );
-    return oracleAccounts(snapshot.teams.length, grades, placements).includes(
+    return oracleAccounts(locked.teams.length, locked.grades, placements).includes(
       account,
     );
   }

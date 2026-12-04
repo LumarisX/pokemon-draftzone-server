@@ -713,6 +713,11 @@ export const ErrorCodes = {
       status: 409,
       message: "These settings are locked. Unlock the section to change them",
     },
+    RANKINGS_LOCKED: {
+      code: "TRN-027",
+      status: 409,
+      message: "Power rankings locked when the season's first result came in",
+    },
   },
   TEAMBUILDER: {
     TEAM_NOT_FOUND: {

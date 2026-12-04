@@ -1,15 +1,12 @@
 import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
-import mongoose, { Model, Types } from "mongoose";
-import { BallotGrade, GradeEvent, TeamCrowd } from "./power-ranking.domain";
+import { Model, Types } from "mongoose";
+import { BallotGrade, GradeEvent } from "./power-ranking.domain";
 import {
   RankingBallotDocument,
   RankingBallotEntity,
   RankingGradeEventDocument,
   RankingGradeEventEntity,
-  RankingSnapshotDocument,
-  RankingSnapshotEntity,
-  SnapshotKind,
 } from "./power-ranking.schema";
 
 export type StoredBallot = {
@@ -19,15 +16,6 @@ export type StoredBallot = {
 };
 
 export type NewGradeEvent = GradeEvent & { roster: string[] };
-
-export type SnapshotTeam = TeamCrowd & { pool: string; roster: string[] };
-
-export type StoredSnapshot = {
-  kind: SnapshotKind;
-  cutoff: Date;
-  takenAt: Date;
-  teams: SnapshotTeam[];
-};
 
 function toBallot(doc: RankingBallotDocument): StoredBallot {
   return {
@@ -51,8 +39,6 @@ export class PowerRankingRepository {
     private readonly ballotModel: Model<RankingBallotDocument>,
     @InjectModel(RankingGradeEventEntity.name)
     private readonly eventModel: Model<RankingGradeEventDocument>,
-    @InjectModel(RankingSnapshotEntity.name)
-    private readonly snapshotModel: Model<RankingSnapshotDocument>,
   ) {}
 
   async findBallot(
@@ -178,59 +164,5 @@ export class PowerRankingRepository {
       own: doc.own,
       at: doc.at,
     }));
-  }
-
-  async findSnapshot(
-    tournamentId: string,
-    kind: SnapshotKind,
-  ): Promise<StoredSnapshot | null> {
-    const doc = await this.snapshotModel
-      .findOne({ tournament: new Types.ObjectId(tournamentId), kind })
-      .lean()
-      .exec();
-    if (!doc) return null;
-    return {
-      kind: doc.kind,
-      cutoff: doc.cutoff,
-      takenAt: doc.takenAt,
-      teams: doc.teams.map((team) => ({
-        team: team.team.toString(),
-        pool: team.pool.toString(),
-        roster: team.roster,
-        ballots: team.ballots,
-        mean: team.mean ?? null,
-        median: team.median ?? null,
-        distribution: team.distribution,
-        factors: team.factors ?? {},
-        rank: team.rank ?? null,
-      })),
-    };
-  }
-
-  async insertSnapshot(
-    tournamentId: string,
-    snapshot: StoredSnapshot,
-  ): Promise<boolean> {
-    try {
-      await this.snapshotModel.create({
-        tournament: new Types.ObjectId(tournamentId),
-        kind: snapshot.kind,
-        cutoff: snapshot.cutoff,
-        takenAt: snapshot.takenAt,
-        teams: snapshot.teams.map((team) => ({
-          ...team,
-          team: new Types.ObjectId(team.team),
-          pool: new Types.ObjectId(team.pool),
-        })),
-      });
-      return true;
-    } catch (error) {
-      if (
-        error instanceof mongoose.mongo.MongoServerError &&
-        error.code === 11000
-      )
-        return false;
-      throw error;
-    }
   }
 }

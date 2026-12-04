@@ -1,18 +1,20 @@
 import { SeasonCrowd } from "@modules/achievement/domain/team-season";
 import { DraftRepository } from "@modules/draft/draft.repository";
 import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-matchup/league-matchup.repository";
-import { getRosterByRound } from "@modules/stage/domain/roster";
 import { RosterContext, rosterContext } from "@modules/stage/domain/stage-axis";
 import { StageRepository } from "@modules/stage/stage.repository";
 import { PopulatedTeam, TeamRepository } from "@modules/team/team.repository";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { Injectable } from "@nestjs/common";
-import { crowdFor, gradesAt, preseasonCutoff } from "./power-ranking.domain";
 import {
-  PowerRankingRepository,
-  StoredSnapshot,
-} from "./power-ranking.repository";
+  CountedGrade,
+  crowdFor,
+  gradesAt,
+  preseasonCutoff,
+  TeamCrowd,
+} from "./power-ranking.domain";
+import { PowerRankingRepository } from "./power-ranking.repository";
 
 export type RankingField = {
   tournament: HostedTournament;
@@ -21,13 +23,17 @@ export type RankingField = {
   context: RosterContext;
 };
 
-export type Preseason = { cutoff: Date | null; snapshot: StoredSnapshot | null };
+export type LockedCrowd = {
+  cutoff: Date;
+  grades: CountedGrade[];
+  teams: (TeamCrowd & { pool: string })[];
+};
 
-export function seasonCrowd(snapshot: StoredSnapshot | null): SeasonCrowd | null {
-  if (!snapshot) return null;
-  const ranked = snapshot.teams.filter((team) => team.rank !== null);
+export function seasonCrowd(locked: LockedCrowd | null): SeasonCrowd | null {
+  if (!locked) return null;
+  const ranked = locked.teams.filter((team) => team.rank !== null);
   return {
-    cutoff: snapshot.cutoff,
+    cutoff: locked.cutoff,
     teams: new Map(
       ranked.map((team) => [team.team, { rank: team.rank!, of: ranked.length }]),
     ),
@@ -70,50 +76,24 @@ export class PreseasonService {
   }
 
   async crowd(tournament: HostedTournament): Promise<SeasonCrowd | null> {
-    return seasonCrowd(await this.snapshot(tournament));
+    return seasonCrowd(await this.locked(await this.field(tournament)));
   }
 
-  async snapshot(tournament: HostedTournament): Promise<StoredSnapshot | null> {
-    const stored = await this.repo.findSnapshot(tournament.id, "preseason");
-    if (stored) return stored;
-    const cutoff = await this.cutoff(tournament);
-    if (!cutoff || cutoff.getTime() > Date.now()) return null;
-    return (await this.preseason(await this.field(tournament))).snapshot;
-  }
-
-  async preseason(field: RankingField): Promise<Preseason> {
-    const { tournament } = field;
-    const stored = await this.repo.findSnapshot(tournament.id, "preseason");
-    if (stored) return { cutoff: stored.cutoff, snapshot: stored };
-
-    const cutoff = await this.cutoff(tournament);
-    if (!cutoff || cutoff.getTime() > Date.now())
-      return { cutoff, snapshot: null };
-
+  async locked(field: RankingField): Promise<LockedCrowd | null> {
+    const cutoff = await this.cutoff(field.tournament);
+    if (!cutoff) return null;
     const grades = gradesAt(
-      await this.repo.findEventsUntil(tournament.id, cutoff),
+      await this.repo.findEventsUntil(field.tournament.id, cutoff),
       cutoff,
-    );
-    const crowd = crowdFor([...field.teams.keys()], grades);
-    const snapshot: StoredSnapshot = {
-      kind: "preseason",
+    ).filter((grade) => field.teams.has(grade.team));
+    return {
       cutoff,
-      takenAt: new Date(),
-      teams: crowd.map((row) => {
-        const team = field.teams.get(row.team)!;
-        return {
-          ...row,
-          pool: team.draftId!.toString(),
-          roster: getRosterByRound(team, field.context, 0).map(
-            (pokemon) => pokemon.id,
-          ),
-        };
-      }),
+      grades,
+      teams: crowdFor([...field.teams.keys()], grades).map((row) => ({
+        ...row,
+        pool: field.teams.get(row.team)!.draftId!.toString(),
+      })),
     };
-    const inserted = await this.repo.insertSnapshot(tournament.id, snapshot);
-    if (inserted) return { cutoff, snapshot };
-    const winner = await this.repo.findSnapshot(tournament.id, "preseason");
-    return { cutoff, snapshot: winner };
   }
 
   async firstResultAt(tournament: HostedTournament): Promise<Date | null> {
@@ -127,6 +107,7 @@ export class PreseasonService {
   }
 
   async cutoff(tournament: HostedTournament): Promise<Date | null> {
-    return preseasonCutoff(await this.firstResultAt(tournament));
+    const cutoff = preseasonCutoff(await this.firstResultAt(tournament));
+    return cutoff && cutoff.getTime() <= Date.now() ? cutoff : null;
   }
 }

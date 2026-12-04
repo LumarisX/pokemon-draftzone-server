@@ -12,8 +12,6 @@ import {
   RankingBallotSchema,
   RankingGradeEventEntity,
   RankingGradeEventSchema,
-  RankingSnapshotEntity,
-  RankingSnapshotSchema,
 } from "./power-ranking.schema";
 import { PreseasonService } from "./preseason.service";
 
@@ -22,7 +20,6 @@ import { PreseasonService } from "./preseason.service";
     MongooseModule.forFeature([
       { name: RankingBallotEntity.name, schema: RankingBallotSchema },
       { name: RankingGradeEventEntity.name, schema: RankingGradeEventSchema },
-      { name: RankingSnapshotEntity.name, schema: RankingSnapshotSchema },
     ]),
     DraftCoreModule,
     TeamModule,
