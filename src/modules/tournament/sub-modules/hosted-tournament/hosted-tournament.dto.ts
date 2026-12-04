@@ -603,10 +603,6 @@ export class UpdateHostedTournamentSettingsDto {
   @IsOptional()
   completed?: boolean;
 
-  @IsIn(["participants", "public"])
-  @IsOptional()
-  logVisibility?: "participants" | "public";
-
   @IsArray()
   @ArrayMaxSize(200)
   @IsIn(LOCKABLE_SECTIONS, { each: true })

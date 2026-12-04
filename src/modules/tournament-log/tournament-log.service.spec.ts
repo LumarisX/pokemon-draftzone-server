@@ -56,21 +56,19 @@ describe("TournamentLogService", () => {
     service = new TournamentLogService(logRepo, tournamentRepo, teamRepo);
   });
 
-  it("shows the log to the tournament's coaches and organizers", async () => {
-    await expect(service.list("l", "t", "auth0|coach", {})).resolves.toBeDefined();
-    await expect(service.list("l", "t", "auth0|organizer", {})).resolves.toBeDefined();
-  });
-
-  it("keeps it from applicants and strangers unless it is public", async () => {
-    await expect(service.list("l", "t", "auth0|applicant", {})).rejects.toMatchObject({
-      code: "TRN-024",
+  it("opens the log to everyone at their own level", async () => {
+    await expect(service.list("l", "t", "auth0|organizer", {})).resolves.toMatchObject({
+      reader: "organizer",
     });
-    await expect(service.list("l", "t", undefined, {})).rejects.toMatchObject({
-      code: "TRN-024",
+    await expect(service.list("l", "t", "auth0|coach", {})).resolves.toMatchObject({
+      reader: "coach",
     });
-
-    tournamentRepo.findBySlug.mockResolvedValue(tournament({ logVisibility: "public" }));
-    await expect(service.list("l", "t", undefined, {})).resolves.toBeDefined();
+    await expect(service.list("l", "t", "auth0|applicant", {})).resolves.toMatchObject({
+      reader: "public",
+    });
+    await expect(service.list("l", "t", undefined, {})).resolves.toMatchObject({
+      reader: "public",
+    });
   });
 
   it("pages newest first and never exposes who acted by account", async () => {
@@ -114,8 +112,6 @@ describe("TournamentLogService", () => {
   });
 
   it("shows each reader only the entries their level allows", async () => {
-    tournamentRepo.findBySlug.mockResolvedValue(tournament({ logVisibility: "public" }));
-
     const typesFor = async (sub: string | undefined) => {
       logRepo.list.mockClear();
       const result = await service.list("l", "t", sub, {});
@@ -139,8 +135,6 @@ describe("TournamentLogService", () => {
   });
 
   it("finds nothing when a tag holds only entries above the reader", async () => {
-    tournamentRepo.findBySlug.mockResolvedValue(tournament({ logVisibility: "public" }));
-
     await service.list("l", "t", undefined, { tags: ["sign-ups"] });
 
     expect(logRepo.list).toHaveBeenCalledWith(expect.objectContaining({ types: [] }));

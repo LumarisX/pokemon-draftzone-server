@@ -703,11 +703,6 @@ export const ErrorCodes = {
       status: 409,
       message: "This tournament is completed and can no longer be changed",
     },
-    LOG_HIDDEN: {
-      code: "TRN-024",
-      status: 403,
-      message: "This tournament's log is only open to its coaches and organizers",
-    },
     RANKING_TEAM_NOT_GRADABLE: {
       code: "TRN-025",
       status: 400,

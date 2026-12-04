@@ -1,5 +1,3 @@
-import { PDZError } from "@core/pdz-error";
-import { ErrorCodes } from "@core/pdz-error-codes";
 import { TeamRepository } from "@modules/team/team.repository";
 import { canOnTeam } from "@modules/tournament/membership";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
@@ -89,7 +87,6 @@ export class TournamentLogService {
             visible.includes(type as TournamentLogType),
         ),
       ),
-      visibility: tournament.logVisibility ?? "participants",
       reader,
     };
   }
@@ -106,8 +103,7 @@ export class TournamentLogService {
       );
       if (coaches) return "coach";
     }
-    if (tournament.logVisibility === "public") return "public";
-    throw new PDZError(ErrorCodes.TOURNAMENT.LOG_HIDDEN, { tournamentSlug: tournament.slug });
+    return "public";
   }
 }
 

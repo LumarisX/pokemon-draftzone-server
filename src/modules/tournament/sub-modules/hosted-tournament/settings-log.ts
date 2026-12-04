@@ -210,11 +210,6 @@ const WATCHED: Watched[] = [
       coachReporting: dto.matchSettings?.coachReporting !== false,
     }),
   },
-  {
-    field: "logVisibility",
-    label: "Log visibility",
-    before: (t) => t.logVisibility ?? "participants",
-  },
 ];
 
 function canonical(value: unknown): unknown {

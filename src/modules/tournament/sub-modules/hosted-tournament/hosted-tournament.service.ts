@@ -2160,8 +2160,6 @@ export class HostedTournamentService {
           dto.matchSettings.coachReporting ??
           tournament.matchSettings?.coachReporting !== false,
       };
-    if (dto.logVisibility !== undefined)
-      update["logVisibility"] = dto.logVisibility;
 
     await this.transactions.run(async () => {
       if (outcomeWrite === "record")
