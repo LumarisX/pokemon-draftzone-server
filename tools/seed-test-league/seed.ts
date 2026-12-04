@@ -162,9 +162,8 @@ async function resolveMe(
     console.log(
       `"${me}" matches ${matches.length} accounts; using ${user._id.toHexString()} (${user.auth0Sub}), the most recent sign-in`,
     );
-  const internal = process.env.ACCOUNT_ID_MODE === "internal";
   return {
-    account: internal ? user._id.toHexString() : user.auth0Sub,
+    account: user._id.toHexString(),
     name: user.displayName ?? user.username ?? me,
   };
 }

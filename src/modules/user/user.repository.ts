@@ -3,7 +3,6 @@ import { ErrorCodes } from "@core/pdz-error-codes";
 import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model, Types } from "mongoose";
-import { AccountIdentityService } from "./account-identity.service";
 import { User } from "./user.domain";
 import { defaultDisplayName } from "./user.identity";
 import { UserMapper } from "./user.mapper";
@@ -104,7 +103,6 @@ export class UserRepository {
   constructor(
     @InjectModel(UserEntity.name)
     private readonly userModel: Model<UserDocument>,
-    private readonly identity: AccountIdentityService,
   ) {}
 
   async resolveAccountId(signIn: string, now: Date): Promise<string> {
@@ -136,26 +134,6 @@ export class UserRepository {
     return this.toDomain(await this.withDisplayName(userDoc));
   }
 
-  async getOrCreateUserBySub(sub: string, now: Date): Promise<User> {
-    const filter = this.byAccount(sub);
-    if (!filter) throw new PDZError(ErrorCodes.USER.NOT_FOUND);
-    const existing = await this.userModel.findOne(filter).exec();
-    if (existing) return this.toDomain(await this.withDisplayName(existing));
-    if (this.identity.internal) throw new PDZError(ErrorCodes.USER.NOT_FOUND);
-
-    const created = await this.upsert(filter, {
-      $setOnInsert: {
-        displayName: defaultDisplayName(undefined),
-        joined: now,
-        lastLogin: now,
-        lastCheckedAdsAt: new Date(0),
-        settings: {},
-        roles: [],
-      },
-    });
-    return this.toDomain(await this.withDisplayName(created));
-  }
-
   private async withDisplayName(doc: UserDocument): Promise<UserDocument> {
     if (doc.displayName) return doc;
     const filled = await this.userModel
@@ -170,19 +148,15 @@ export class UserRepository {
   }
 
   async findManyBySubs(subs: string[]): Promise<UserDocument[]> {
-    if (subs.length === 0) return [];
-    let filter: Record<string, unknown>;
-    if (this.identity.internal) {
-      const ids = subs
-        .filter((sub) => OBJECT_ID_PATTERN.test(sub))
-        .map((sub) => new Types.ObjectId(sub));
-      if (ids.length === 0) return [];
-      filter = { _id: { $in: ids } };
-    } else {
-      filter = { auth0Sub: { $in: subs } };
-    }
+    const ids = subs
+      .filter((sub) => OBJECT_ID_PATTERN.test(sub))
+      .map((sub) => new Types.ObjectId(sub));
+    if (ids.length === 0) return [];
     return this.userModel
-      .find(filter, { auth0Sub: 1, username: 1, displayName: 1, deletion: 1 })
+      .find(
+        { _id: { $in: ids } },
+        { auth0Sub: 1, username: 1, displayName: 1, deletion: 1 },
+      )
       .exec();
   }
 
@@ -192,7 +166,7 @@ export class UserRepository {
     const docs = await this.findManyBySubs(accountIds);
     return new Map(
       docs.map((doc) => [
-        this.identity.internal ? String(doc._id) : doc.auth0Sub,
+        String(doc._id),
         {
           profileId: String(doc._id),
           displayName: doc.displayName ?? null,
@@ -209,7 +183,7 @@ export class UserRepository {
       .lean()
       .exec();
     return docs.map((doc) => ({
-      accountId: this.identity.internal ? String(doc._id) : doc.auth0Sub,
+      accountId: String(doc._id),
       profileId: String(doc._id),
       signIn: doc.auth0Sub,
       requestedAt: doc.deletion!.requestedAt,
@@ -316,7 +290,7 @@ export class UserRepository {
       .exec();
     if (!doc) return null;
     return {
-      accountId: this.identity.internal ? String(doc._id) : doc.auth0Sub,
+      accountId: String(doc._id),
       signIn: doc.auth0Sub,
     };
   }
@@ -324,10 +298,9 @@ export class UserRepository {
   async profileOwnerSub(profileId: string): Promise<string | null> {
     if (!OBJECT_ID_PATTERN.test(profileId)) return null;
     const doc = await this.userModel
-      .findOne({ _id: new Types.ObjectId(profileId) }, { auth0Sub: 1 })
+      .findOne({ _id: new Types.ObjectId(profileId) }, { _id: 1 })
       .exec();
-    if (!doc) return null;
-    return this.identity.internal ? String(doc._id) : doc.auth0Sub;
+    return doc ? String(doc._id) : null;
   }
 
   async findPublicCardById(profileId: string): Promise<PublicCard | null> {
@@ -349,7 +322,7 @@ export class UserRepository {
       .exec();
     if (!doc) return null;
     return {
-      accountId: this.identity.internal ? String(doc._id) : doc.auth0Sub,
+      accountId: String(doc._id),
       profileId: String(doc._id),
       displayName: doc.displayName ?? null,
       username: doc.username ?? null,
@@ -452,13 +425,12 @@ export class UserRepository {
   }
 
   private byAccount(accountId: string): Record<string, unknown> | null {
-    if (!this.identity.internal) return { auth0Sub: { $eq: accountId } };
     if (!OBJECT_ID_PATTERN.test(accountId)) return null;
     return { _id: new Types.ObjectId(accountId) };
   }
 
   private toDomain(doc: UserDocument): User {
-    return UserMapper.fromDatabase(doc, this.identity.internal);
+    return UserMapper.fromDatabase(doc);
   }
 
   private async upsert(

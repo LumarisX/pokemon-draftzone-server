@@ -24,7 +24,6 @@ describe("UserController", () => {
       updateSettings: jest.fn(),
       syncUser: jest.fn(),
       getMe: jest.fn(),
-      getOrCreateMe: jest.fn(),
       getMeConnected: jest.fn(),
       connectDiscord: jest.fn(),
       completeDiscordConnect: jest.fn(),

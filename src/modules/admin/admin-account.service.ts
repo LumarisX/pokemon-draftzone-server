@@ -4,7 +4,6 @@ import {
   AccountFootprintService,
   isEmptyFootprint,
 } from "@modules/user/account-footprint.service";
-import { AccountIdentityService } from "@modules/user/account-identity.service";
 import { AccountMergeService } from "@modules/user/account-merge.service";
 import { UserSignInRepository } from "@modules/user/user-sign-in.repository";
 import {
@@ -44,7 +43,6 @@ export interface AccountDescription {
 @Injectable()
 export class AdminAccountService {
   constructor(
-    private readonly identity: AccountIdentityService,
     private readonly users: UserRepository,
     private readonly signIns: UserSignInRepository,
     private readonly userService: UserService,
@@ -54,7 +52,6 @@ export class AdminAccountService {
   ) {}
 
   async describe(profileId: string): Promise<AccountDescription> {
-    this.requireInternalIds();
     const account = await this.requireAccount(profileId);
     const [reaching, footprint] = await Promise.all([
       this.reachingSignIns(account),
@@ -76,7 +73,6 @@ export class AdminAccountService {
   }
 
   async search(query: string): Promise<{ accounts: AccountMatch[] }> {
-    this.requireInternalIds();
     const accounts = await this.users.searchAccounts(
       query.trim(),
       ACCOUNT_SEARCH_LIMIT,
@@ -85,7 +81,6 @@ export class AdminAccountService {
   }
 
   async lock(actor: string, dto: AccountNoteDto): Promise<{ locked: true; signIns: number }> {
-    this.requireInternalIds();
     const account = await this.requireAccount(dto.profileId);
     await this.requireMayActOn(actor, account);
 
@@ -110,7 +105,6 @@ export class AdminAccountService {
   }
 
   async unlock(actor: string, dto: AccountNoteDto): Promise<{ unlocked: true }> {
-    this.requireInternalIds();
     const account = await this.requireAccount(dto.profileId);
     await this.requireMayActOn(actor, account);
 
@@ -142,7 +136,6 @@ export class AdminAccountService {
     actor: string,
     dto: SetAccountRolesDto,
   ): Promise<{ roles: UserRole[] }> {
-    this.requireInternalIds();
     const account = await this.requireAccount(dto.profileId);
     await this.requireMayActOn(actor, account);
 
@@ -184,7 +177,6 @@ export class AdminAccountService {
     actor: string,
     dto: TransferAccountDto,
   ): Promise<{ transferred: true }> {
-    this.requireInternalIds();
     const fresh = await this.requireAccount(dto.newAccountProfileId);
     const existing = await this.requireAccount(dto.existingAccountProfileId);
     if (fresh.accountId === existing.accountId) {
@@ -262,7 +254,6 @@ export class AdminAccountService {
     actor: string,
     dto: AccountNoteDto,
   ): Promise<{ undone: true }> {
-    this.requireInternalIds();
     const existing = await this.requireAccount(dto.profileId);
     await this.requireMayActOn(actor, existing);
 
@@ -305,7 +296,6 @@ export class AdminAccountService {
     actor: string,
     dto: AccountNoteDto,
   ): Promise<{ undone: true }> {
-    this.requireInternalIds();
     const kept = await this.requireAccount(dto.profileId);
     await this.requireMayActOn(actor, kept);
     return this.merges.undo(actor, kept.accountId, dto.note);
@@ -340,12 +330,6 @@ export class AdminAccountService {
     const ownRow = await this.signIns.find(account.signIn);
     if (ownRow) return rows;
     return [{ signIn: account.signIn, blocked: false }, ...rows];
-  }
-
-  private requireInternalIds(): void {
-    if (!this.identity.internal) {
-      throw new PDZError(ErrorCodes.USER.ACCOUNT_TOOLS_UNAVAILABLE);
-    }
   }
 
   private async requireAccount(profileId: string): Promise<AccountRecord> {

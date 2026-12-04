@@ -37,7 +37,7 @@ describe("DiscordConnectService", () => {
   let repo: jest.Mocked<
     Pick<
       UserRepository,
-      "getOrCreateUserBySub" | "applyChanges" | "findDiscordHolder"
+      "getUserBySub" | "applyChanges" | "findDiscordHolder"
     >
   >;
   let cache: AppCacheService;
@@ -59,7 +59,7 @@ describe("DiscordConnectService", () => {
   beforeEach(() => {
     config = { ...CONFIG };
     repo = {
-      getOrCreateUserBySub: jest.fn().mockResolvedValue(buildUser()),
+      getUserBySub: jest.fn().mockResolvedValue(buildUser()),
       applyChanges: jest.fn().mockImplementation(async (_sub, changes) =>
         buildUser({
           discord: changes.set?.discord,
@@ -148,7 +148,7 @@ describe("DiscordConnectService", () => {
     });
 
     it("refuses an account that signs in with Discord", async () => {
-      repo.getOrCreateUserBySub.mockResolvedValue(
+      repo.getUserBySub.mockResolvedValue(
         buildUser({ sub: `oauth2|discord|${DISCORD_ID}`, signIn: `oauth2|discord|${DISCORD_ID}` }),
       );
 
@@ -359,7 +359,7 @@ describe("DiscordConnectService", () => {
 
     it("refuses an account that signs in with Discord", async () => {
       const { url } = await service.startConnect(ACCOUNT);
-      repo.getOrCreateUserBySub.mockResolvedValue(
+      repo.getUserBySub.mockResolvedValue(
         buildUser({ signIn: `oauth2|discord|${DISCORD_ID}` }),
       );
 
@@ -379,7 +379,7 @@ describe("DiscordConnectService", () => {
     };
 
     it("clears discord and drops the ids on running rows, leaving their names", async () => {
-      repo.getOrCreateUserBySub.mockResolvedValue(buildUser({ discord: connected }));
+      repo.getUserBySub.mockResolvedValue(buildUser({ discord: connected }));
 
       await service.disconnect(ACCOUNT);
 
@@ -390,7 +390,7 @@ describe("DiscordConnectService", () => {
     });
 
     it("refuses an account that signs in with Discord", async () => {
-      repo.getOrCreateUserBySub.mockResolvedValue(
+      repo.getUserBySub.mockResolvedValue(
         buildUser({
           signIn: `oauth2|discord|${DISCORD_ID}`,
           discord: connected,

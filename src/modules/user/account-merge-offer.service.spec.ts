@@ -1,6 +1,5 @@
 import { AppCacheService } from "@core/cache/app-cache.service";
 import { createCache } from "cache-manager";
-import { AccountIdentityService } from "./account-identity.service";
 import { AccountMergeOfferService } from "./account-merge-offer.service";
 import { AccountMergeRepository } from "./account-merge.repository";
 import { AccountRecord, UserRepository } from "./user.repository";
@@ -25,7 +24,7 @@ function record(overrides: Partial<AccountRecord>): AccountRecord {
   };
 }
 
-function setup(internal = true) {
+function setup() {
   const accounts: Record<string, AccountRecord> = {
     [CURRENT]: record({}),
     [OTHER]: record({
@@ -69,7 +68,6 @@ function setup(internal = true) {
   };
   const cache = new AppCacheService(createCache());
   const service = new AccountMergeOfferService(
-    { internal } as unknown as AccountIdentityService,
     users as unknown as UserRepository,
     repository as unknown as AccountMergeRepository,
     cache,
@@ -78,13 +76,6 @@ function setup(internal = true) {
 }
 
 describe("AccountMergeOfferService", () => {
-  it("makes no offer in auth0 mode", async () => {
-    const ctx = setup(false);
-
-    await expect(ctx.service.create(CURRENT, OTHER, DISCORD)).resolves.toBeNull();
-    expect(ctx.repository.counts).not.toHaveBeenCalled();
-  });
-
   it("describes both accounts with their counts and how they sign in", async () => {
     const ctx = setup();
 

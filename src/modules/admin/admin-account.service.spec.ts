@@ -1,5 +1,4 @@
 import { AccountFootprintService } from "@modules/user/account-footprint.service";
-import { AccountIdentityService } from "@modules/user/account-identity.service";
 import { AccountMergeService } from "@modules/user/account-merge.service";
 import {
   SignInRow,
@@ -35,7 +34,6 @@ function account(overrides: Partial<AccountRecord>): AccountRecord {
 
 function setup(
   options: {
-    internal?: boolean;
     rows?: SignInRow[];
     footprint?: Record<string, number>;
     actorRoles?: UserRole[];
@@ -133,12 +131,7 @@ function setup(
   const merges = {
     undo: jest.fn(async () => ({ undone: true as const })),
   };
-  const identity = {
-    internal: options.internal ?? true,
-  } as unknown as AccountIdentityService;
-
   const service = new AdminAccountService(
-    identity,
     users as unknown as UserRepository,
     signIns as unknown as UserSignInRepository,
     userService as unknown as UserService,
@@ -165,50 +158,6 @@ function leaks(value: unknown): boolean {
     text.includes(secret),
   );
 }
-
-describe("AdminAccountService in auth0 mode", () => {
-  it.each([
-    ["describe", (s: AdminAccountService) => s.describe("old_coach")],
-    ["search", (s: AdminAccountService) => s.search("old")],
-    ["lock", (s: AdminAccountService) => s.lock(ADMIN, { profileId: "old_coach", note: "n" })],
-    ["unlock", (s: AdminAccountService) => s.unlock(ADMIN, { profileId: "old_coach", note: "n" })],
-    [
-      "transfer",
-      (s: AdminAccountService) =>
-        s.transfer(ADMIN, {
-          newAccountProfileId: "new_coach",
-          existingAccountProfileId: "old_coach",
-          note: "n",
-        }),
-    ],
-    ["undo", (s: AdminAccountService) => s.undoTransfer(ADMIN, { profileId: "old_coach", note: "n" })],
-    ["undo merge", (s: AdminAccountService) => s.undoMerge(ADMIN, { profileId: "old_coach", note: "n" })],
-    [
-      "set roles",
-      (s: AdminAccountService) =>
-        s.setRoles(ADMIN, {
-          profileId: "old_coach",
-          roles: [UserRole.TOURNAMENT_CREATOR],
-          note: "n",
-        }),
-    ],
-  ])("refuses %s with a 409 and touches nothing", async (_name, run) => {
-    const ctx = setup({ internal: false });
-
-    await expect(run(ctx.service)).rejects.toMatchObject({
-      status: 409,
-      code: "USR-012",
-    });
-    expect(ctx.users.findAccountByProfileId).not.toHaveBeenCalled();
-    expect(ctx.users.searchAccounts).not.toHaveBeenCalled();
-    expect(ctx.signIns.find).not.toHaveBeenCalled();
-    expect(ctx.signIns.listByAccount).not.toHaveBeenCalled();
-    expect(ctx.signIns.block).not.toHaveBeenCalled();
-    expect(ctx.signIns.point).not.toHaveBeenCalled();
-    expect(ctx.audit.append).not.toHaveBeenCalled();
-    expect(ctx.userService.invalidateSignIn).not.toHaveBeenCalled();
-  });
-});
 
 describe("AdminAccountService.describe", () => {
   it("describes an account by profile id without account ids", async () => {

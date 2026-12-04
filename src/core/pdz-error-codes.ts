@@ -346,12 +346,6 @@ export const ErrorCodes = {
       status: 403,
       message: "This sign-in has been locked. Contact an admin.",
     },
-    ACCOUNT_TOOLS_UNAVAILABLE: {
-      code: "USR-012",
-      status: 409,
-      message:
-        "Locking and transferring accounts needs internal account ids, which are not switched on",
-    },
     TRANSFER_SAME_ACCOUNT: {
       code: "USR-013",
       status: 400,
@@ -427,11 +421,6 @@ export const ErrorCodes = {
       code: "USR-028",
       status: 400,
       message: "That merge offer expired or is not yours. Connect Discord again.",
-    },
-    MERGE_UNAVAILABLE: {
-      code: "USR-029",
-      status: 503,
-      message: "Merging accounts is not available right now",
     },
     MERGE_BLOCKED: {
       code: "USR-030",

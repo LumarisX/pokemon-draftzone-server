@@ -56,12 +56,9 @@ export class UserMapper {
     });
   }
 
-  static fromDatabase(
-    entity: UserEntity & { _id?: unknown },
-    internalIds = false,
-  ): User {
+  static fromDatabase(entity: UserEntity & { _id?: unknown }): User {
     return new User({
-      sub: internalIds ? String(entity._id) : entity.auth0Sub,
+      sub: String(entity._id),
       signIn: entity.auth0Sub,
       profileId: entity._id === undefined ? undefined : String(entity._id),
       username: entity.username,

@@ -3,7 +3,6 @@ import { PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
 import { EventEmitter2 } from "@nestjs/event-emitter";
 import { createCache } from "cache-manager";
-import { AccountIdentityService } from "./account-identity.service";
 import { DiscordConnectService } from "./discord-connect.service";
 import { User, UserProfile, UserSettings } from "./user.domain";
 import { UserSignInRepository } from "./user-sign-in.repository";
@@ -31,7 +30,6 @@ describe("UserService", () => {
       getUserBySub: jest.fn(),
       updateSettings: jest.fn(),
       updateUser: jest.fn(),
-      getOrCreateUserBySub: jest.fn(),
       applyChanges: jest.fn(),
       profileOwnerSub: jest.fn().mockResolvedValue(null),
       findPublicCardById: jest.fn().mockResolvedValue(null),
@@ -45,8 +43,7 @@ describe("UserService", () => {
     service = new UserService(
       userRepo,
       new AppCacheService(createCache()),
-      new AccountIdentityService({ get: () => undefined } as any),
-      {} as UserSignInRepository,
+      { find: jest.fn().mockResolvedValue(null) } as unknown as UserSignInRepository,
       discordConnect,
       events,
     );
@@ -61,7 +58,7 @@ describe("UserService", () => {
     };
 
     it("stores the connected Discord name and id", async () => {
-      userRepo.getOrCreateUserBySub.mockResolvedValue(
+      userRepo.getUserBySub.mockResolvedValue(
         buildUser({ discord: connected }),
       );
 
@@ -75,7 +72,7 @@ describe("UserService", () => {
     });
 
     it("refuses a sign-up that requires Discord when none is connected", async () => {
-      userRepo.getOrCreateUserBySub.mockResolvedValue(
+      userRepo.getUserBySub.mockResolvedValue(
         buildUser({ profile: new UserProfile({ discordName: "typed#1" }) }),
       );
 
@@ -88,7 +85,7 @@ describe("UserService", () => {
     });
 
     it("stores no Discord name for an unconnected account when Discord is not required, even with a stored profile name", async () => {
-      userRepo.getOrCreateUserBySub.mockResolvedValue(
+      userRepo.getUserBySub.mockResolvedValue(
         buildUser({ profile: new UserProfile({ discordName: "typed#1" }) }),
       );
 
@@ -101,7 +98,7 @@ describe("UserService", () => {
   describe("updateProfile and Discord names", () => {
     beforeEach(() => {
       userRepo.applyChanges.mockResolvedValue(buildUser());
-      userRepo.getOrCreateUserBySub.mockResolvedValue(buildUser());
+      userRepo.getUserBySub.mockResolvedValue(buildUser());
     });
 
     it("ignores a Discord name sent in the profile", async () => {
@@ -116,19 +113,16 @@ describe("UserService", () => {
   describe("getSettings", () => {
     it("returns the user's settings when present", async () => {
       const settings = new UserSettings({ theme: "dark" });
-      userRepo.getOrCreateUserBySub.mockResolvedValue(buildUser({ settings }));
+      userRepo.getUserBySub.mockResolvedValue(buildUser({ settings }));
 
       const result = await service.getSettings("auth0|user-1");
 
-      expect(userRepo.getOrCreateUserBySub).toHaveBeenCalledWith(
-        "auth0|user-1",
-        expect.any(Date),
-      );
+      expect(userRepo.getUserBySub).toHaveBeenCalledWith("auth0|user-1");
       expect(result).toBe(settings);
     });
 
     it("defaults to an empty object when the user has no settings", async () => {
-      userRepo.getOrCreateUserBySub.mockResolvedValue(
+      userRepo.getUserBySub.mockResolvedValue(
         buildUser({ settings: undefined }),
       );
 
@@ -196,7 +190,7 @@ describe("UserService", () => {
     it("invalidates the cached user so the next read is fresh", async () => {
       const user = buildUser();
       userRepo.getUserBySub.mockResolvedValue(user);
-      userRepo.updateUser.mockResolvedValue({} as any);
+      userRepo.updateUser.mockResolvedValue({ _id: user.sub } as any);
 
       await service.getMe(user.sub);
       await service.syncUser(user);
@@ -245,32 +239,6 @@ describe("UserService", () => {
       await expect(service.getMe("auth0|nobody")).rejects.toMatchObject({
         code: ErrorCodes.USER.NOT_FOUND.code,
       });
-      expect(userRepo.getOrCreateUserBySub).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("getOrCreateMe", () => {
-    it("creates the user through the repository when missing", async () => {
-      const user = buildUser();
-      userRepo.getOrCreateUserBySub.mockResolvedValue(user);
-
-      const result = await service.getOrCreateMe("auth0|user-1");
-
-      expect(userRepo.getOrCreateUserBySub).toHaveBeenCalledWith(
-        "auth0|user-1",
-        expect.any(Date),
-      );
-      expect(result).toBe(user);
-      expect(userRepo.getUserBySub).not.toHaveBeenCalled();
-    });
-
-    it("serves repeated reads from the cache", async () => {
-      userRepo.getOrCreateUserBySub.mockResolvedValue(buildUser());
-
-      await service.getOrCreateMe("auth0|user-1");
-      await service.getOrCreateMe("auth0|user-1");
-
-      expect(userRepo.getOrCreateUserBySub).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -336,8 +304,8 @@ describe("UserService", () => {
     it("sets Coach and four digits and clears the cache", async () => {
       userRepo.profileOwnerSub.mockResolvedValue("auth0|target");
       userRepo.applyChanges.mockResolvedValue(buildUser());
-      userRepo.getOrCreateUserBySub.mockResolvedValue(buildUser());
-      await service.getOrCreateMe("auth0|target");
+      userRepo.getUserBySub.mockResolvedValue(buildUser());
+      await service.getMe("auth0|target");
 
       const result = await service.resetDisplayName(PROFILE_ID);
 
@@ -350,8 +318,8 @@ describe("UserService", () => {
       expect(userRepo.applyChanges).toHaveBeenCalledWith("auth0|target", {
         set: { displayName: result.displayName },
       });
-      await service.getOrCreateMe("auth0|target");
-      expect(userRepo.getOrCreateUserBySub).toHaveBeenCalledTimes(2);
+      await service.getMe("auth0|target");
+      expect(userRepo.getUserBySub).toHaveBeenCalledTimes(2);
     });
 
     it("announces the reset so default nicknames follow it", async () => {
@@ -459,7 +427,7 @@ describe("UserService", () => {
     });
 
     it("saves trimmed profile fields under profile.*", async () => {
-      userRepo.getOrCreateUserBySub.mockResolvedValue(buildUser());
+      userRepo.getUserBySub.mockResolvedValue(buildUser());
 
       await service.updateProfile("auth0|user-1", {
         gameName: "AshK",
@@ -476,7 +444,7 @@ describe("UserService", () => {
     });
 
     it.each([true, false])("saves privateProfile %s", async (value) => {
-      userRepo.getOrCreateUserBySub.mockResolvedValue(buildUser());
+      userRepo.getUserBySub.mockResolvedValue(buildUser());
 
       await service.updateProfile("auth0|user-1", { privateProfile: value });
 
@@ -487,7 +455,7 @@ describe("UserService", () => {
     });
 
     it("accepts UTC as a time zone", async () => {
-      userRepo.getOrCreateUserBySub.mockResolvedValue(buildUser());
+      userRepo.getUserBySub.mockResolvedValue(buildUser());
 
       await service.updateProfile("auth0|user-1", { timezone: "UTC" });
 
@@ -498,7 +466,7 @@ describe("UserService", () => {
     });
 
     it("rejects an unknown time zone", async () => {
-      userRepo.getOrCreateUserBySub.mockResolvedValue(buildUser());
+      userRepo.getUserBySub.mockResolvedValue(buildUser());
 
       await expect(
         service.updateProfile("auth0|user-1", { timezone: "Mars/Olympus" }),
@@ -506,7 +474,7 @@ describe("UserService", () => {
     });
 
     it("rejects an over-long game name", async () => {
-      userRepo.getOrCreateUserBySub.mockResolvedValue(buildUser());
+      userRepo.getUserBySub.mockResolvedValue(buildUser());
 
       await expect(
         service.updateProfile("auth0|user-1", { gameName: "x".repeat(33) }),
@@ -515,7 +483,7 @@ describe("UserService", () => {
     });
 
     it("clears a field sent as null or an empty string", async () => {
-      userRepo.getOrCreateUserBySub.mockResolvedValue(buildUser());
+      userRepo.getUserBySub.mockResolvedValue(buildUser());
 
       await service.updateProfile("auth0|user-1", {
         gameName: "  ",
@@ -529,7 +497,7 @@ describe("UserService", () => {
     });
 
     it("validates and saves the display name", async () => {
-      userRepo.getOrCreateUserBySub.mockResolvedValue(buildUser());
+      userRepo.getUserBySub.mockResolvedValue(buildUser());
 
       await service.updateProfile("auth0|user-1", { displayName: " Ash K " });
 
@@ -540,7 +508,7 @@ describe("UserService", () => {
     });
 
     it("announces a changed display name so default nicknames follow it", async () => {
-      userRepo.getOrCreateUserBySub.mockResolvedValue(
+      userRepo.getUserBySub.mockResolvedValue(
         buildUser({ displayName: "Ash" }),
       );
 
@@ -554,7 +522,7 @@ describe("UserService", () => {
     });
 
     it("stays quiet when the display name is saved unchanged", async () => {
-      userRepo.getOrCreateUserBySub.mockResolvedValue(
+      userRepo.getUserBySub.mockResolvedValue(
         buildUser({ displayName: "Ash" }),
       );
 
@@ -564,7 +532,7 @@ describe("UserService", () => {
     });
 
     it("rejects an invalid display name", async () => {
-      userRepo.getOrCreateUserBySub.mockResolvedValue(buildUser());
+      userRepo.getUserBySub.mockResolvedValue(buildUser());
 
       await expect(
         service.updateProfile("auth0|user-1", { displayName: "A" }),
@@ -574,7 +542,7 @@ describe("UserService", () => {
     });
 
     it("refuses to clear the display name", async () => {
-      userRepo.getOrCreateUserBySub.mockResolvedValue(
+      userRepo.getUserBySub.mockResolvedValue(
         buildUser({ displayName: "Ash" }),
       );
 
@@ -593,7 +561,7 @@ describe("UserService", () => {
 
     it("writes nothing when no field is present", async () => {
       const current = buildUser();
-      userRepo.getOrCreateUserBySub.mockResolvedValue(current);
+      userRepo.getUserBySub.mockResolvedValue(current);
 
       const result = await service.updateProfile("auth0|user-1", {});
 
@@ -602,13 +570,13 @@ describe("UserService", () => {
     });
 
     it("invalidates the cached user after a write", async () => {
-      userRepo.getOrCreateUserBySub.mockResolvedValue(buildUser());
+      userRepo.getUserBySub.mockResolvedValue(buildUser());
 
-      await service.getOrCreateMe("auth0|user-1");
+      await service.getMe("auth0|user-1");
       await service.updateProfile("auth0|user-1", { gameName: "AshK" });
-      await service.getOrCreateMe("auth0|user-1");
+      await service.getMe("auth0|user-1");
 
-      expect(userRepo.getOrCreateUserBySub).toHaveBeenCalledTimes(3);
+      expect(userRepo.getUserBySub).toHaveBeenCalledTimes(3);
     });
   });
 });

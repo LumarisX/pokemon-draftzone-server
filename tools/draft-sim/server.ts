@@ -43,7 +43,6 @@ export class SimServer {
       MONGODB_URI: this.options.mongoUri,
       AUTH0_ISSUER: this.options.issuer,
       AUTH0_AUDIENCE: this.options.audience,
-      ACCOUNT_ID_MODE: "auth0",
       DISCORD_DISABLED: "true",
       DISCORD_TOKEN: "",
       AWS_ACCESS_KEY_ID: "",

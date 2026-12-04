@@ -142,12 +142,13 @@ describe("UserMapper.fromDatabase", () => {
   }
 
   it("maps every field, including nested settings", () => {
-    const entity = buildEntity();
+    const entity = { ...buildEntity(), _id: "65f0c0ffee0000000000abcd" };
 
     const result = UserMapper.fromDatabase(entity);
 
     expect(result).toBeInstanceOf(User);
-    expect(result.sub).toBe("auth0|user-1");
+    expect(result.sub).toBe("65f0c0ffee0000000000abcd");
+    expect(result.signIn).toBe("auth0|user-1");
     expect(result.joined).toEqual(entity.joined);
     expect(result.lastLogin).toEqual(entity.lastLogin);
     expect(result.lastCheckedAdsAt).toEqual(entity.lastCheckedAdsAt);

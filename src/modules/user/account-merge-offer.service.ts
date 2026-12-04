@@ -3,7 +3,6 @@ import { CacheKeys } from "@core/cache/cache-keys";
 import { Injectable } from "@nestjs/common";
 import { randomBytes } from "crypto";
 import { MAX_PLANS } from "@modules/planner/planner-plans.domain";
-import { AccountIdentityService } from "./account-identity.service";
 import { AccountMergeRepository, MergeCounts } from "./account-merge.repository";
 import {
   displayNameOrFallback,
@@ -49,7 +48,6 @@ function plannerName(key: string): string {
 @Injectable()
 export class AccountMergeOfferService {
   constructor(
-    private readonly identity: AccountIdentityService,
     private readonly users: UserRepository,
     private readonly repository: AccountMergeRepository,
     private readonly appCache: AppCacheService,
@@ -60,7 +58,6 @@ export class AccountMergeOfferService {
     other: string,
     discordId: string,
   ): Promise<MergeOffer | null> {
-    if (!this.identity.internal) return null;
     const [currentSummary, otherSummary] = await Promise.all([
       this.summarize(current),
       this.summarize(other),

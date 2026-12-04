@@ -10,7 +10,6 @@ import { HostedTournamentCoreModule } from "@modules/tournament/sub-modules/host
 import { TournamentApplicationModule } from "@modules/tournament-application/tournament-application.module";
 import { Module } from "@nestjs/common";
 import { MongooseModule } from "@nestjs/mongoose";
-import { AccountIdentityService } from "./account-identity.service";
 import { AccountDeletionRepository } from "./account-deletion.repository";
 import { AccountDeletionService } from "./account-deletion.service";
 import { AccountFootprintService } from "./account-footprint.service";
@@ -55,7 +54,6 @@ import { UserService } from "./user.service";
     UserService,
     DiscordConnectService,
     UserRepository,
-    AccountIdentityService,
     DiscordNameSyncService,
     DisplayNameSyncService,
     UserSignInRepository,
@@ -71,7 +69,6 @@ import { UserService } from "./user.service";
   exports: [
     UserService,
     UserRepository,
-    AccountIdentityService,
     UserSignInRepository,
     AccountFootprintService,
     AccountMergeService,

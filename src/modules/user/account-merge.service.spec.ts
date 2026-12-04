@@ -1,5 +1,4 @@
 import { AdminAuditRepository } from "@modules/admin/admin-audit.repository";
-import { AccountIdentityService } from "./account-identity.service";
 import { Doc, RewriteRecord } from "./account-id-rewriter";
 import {
   AccountMergeOfferService,
@@ -122,7 +121,6 @@ function initialCollections(): Collections {
 }
 
 interface Options {
-  internal?: boolean;
   keep?: "current" | "other";
   blockers?: string[];
   failOnRepoint?: number;
@@ -299,7 +297,6 @@ function setup(options: Options = {}) {
   };
 
   const service = new AccountMergeService(
-    { internal: options.internal ?? true } as unknown as AccountIdentityService,
     userRepository as unknown as UserRepository,
     signIns as unknown as UserSignInRepository,
     userService as unknown as UserService,
@@ -552,18 +549,6 @@ describe("AccountMergeService.merge", () => {
   });
 
   describe("misuse", () => {
-    it("is unavailable outside internal mode and leaves the token alone", async () => {
-      const ctx = setup({ internal: false });
-      ctx.offer();
-
-      await expect(ctx.service.merge(CUR, TOKEN, "current")).rejects.toMatchObject({
-        code: "USR-029",
-        status: 503,
-      });
-      expect(ctx.offers.has(TOKEN)).toBe(true);
-      expect(ctx.audit.append).not.toHaveBeenCalled();
-    });
-
     it("refuses a token nobody issued", async () => {
       const ctx = setup();
 

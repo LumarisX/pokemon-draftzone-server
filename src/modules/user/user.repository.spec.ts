@@ -1,5 +1,4 @@
 import { ErrorCodes } from "@core/pdz-error-codes";
-import { AccountIdentityService } from "./account-identity.service";
 import { User } from "./user.domain";
 import { UserRepository } from "./user.repository";
 import { UserRole } from "./user.schema";
@@ -23,6 +22,7 @@ const entity = {
 };
 
 const COACH_NAME = /^Coach \d{4}$/;
+const ACCOUNT = "a1a1a1a1a1a1a1a1a1a1a1a1";
 
 describe("UserRepository", () => {
   let userModel: {
@@ -40,10 +40,7 @@ describe("UserRepository", () => {
       findById: jest.fn(),
       find: jest.fn(),
     };
-    repo = new UserRepository(
-      userModel as any,
-      new AccountIdentityService({ get: () => undefined } as any),
-    );
+    repo = new UserRepository(userModel as any);
   });
 
   describe("updateUser", () => {
@@ -144,24 +141,25 @@ describe("UserRepository", () => {
     });
   });
 
-  describe("getOrCreateUserBySub", () => {
-    it("returns an existing row without writing", async () => {
-      userModel.findOne.mockReturnValue(execResult(entity));
+  describe("getUserBySub", () => {
+    it("returns an existing row by its account id without writing", async () => {
+      userModel.findOne.mockReturnValue(execResult({ ...entity, _id: ACCOUNT }));
 
-      const user = await repo.getOrCreateUserBySub("auth0|user-1", new Date());
+      const user = await repo.getUserBySub(ACCOUNT);
 
-      expect(user.sub).toBe("auth0|user-1");
+      expect(user.sub).toBe(ACCOUNT);
+      expect(user.signIn).toBe("auth0|user-1");
       expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it("fills and saves a default display name when the row has none", async () => {
-      const bare = { ...entity, _id: "row-1", username: "Gary Oak", displayName: undefined };
+      const bare = { ...entity, _id: ACCOUNT, username: "Gary Oak", displayName: undefined };
       userModel.findOne.mockReturnValue(execResult(bare));
       userModel.findOneAndUpdate.mockReturnValue(
         execResult({ ...bare, displayName: "Gary Oak" }),
       );
 
-      const user = await repo.getOrCreateUserBySub("auth0|user-1", new Date());
+      const user = await repo.getUserBySub(ACCOUNT);
 
       expect(user.displayName).toBe("Gary Oak");
       expect(userModel.findOneAndUpdate.mock.calls[0][1]).toEqual({
@@ -170,36 +168,28 @@ describe("UserRepository", () => {
     });
 
     it("falls back to Coach and four digits when the username cleans to nothing", async () => {
-      const bare = { ...entity, _id: "row-1", username: "😀😀", displayName: undefined };
+      const bare = { ...entity, _id: ACCOUNT, username: "😀😀", displayName: undefined };
       userModel.findOne.mockReturnValue(execResult(bare));
       userModel.findOneAndUpdate.mockImplementation((_filter, update) =>
         execResult({ ...bare, displayName: update.$set.displayName }),
       );
 
-      const user = await repo.getOrCreateUserBySub("auth0|user-1", new Date());
+      const user = await repo.getUserBySub(ACCOUNT);
 
       expect(user.displayName).toMatch(COACH_NAME);
     });
 
-    it("creates the row with joined, lastLogin, empty settings, no roles", async () => {
-      const now = new Date("2026-05-05");
+    it("never creates a row, and never looks up a sign-in as an account id", async () => {
       userModel.findOne.mockReturnValue(execResult(null));
-      userModel.findOneAndUpdate.mockReturnValue(execResult(entity));
 
-      await repo.getOrCreateUserBySub("auth0|user-1", now);
-
-      const [, update, options] = userModel.findOneAndUpdate.mock.calls[0];
-      expect(update).toEqual({
-        $setOnInsert: {
-          displayName: expect.stringMatching(COACH_NAME),
-          joined: now,
-          lastLogin: now,
-          lastCheckedAdsAt: new Date(0),
-          settings: {},
-          roles: [],
-        },
+      await expect(repo.getUserBySub(ACCOUNT)).rejects.toMatchObject({
+        code: ErrorCodes.USER.NOT_FOUND.code,
       });
-      expect(options).toMatchObject({ upsert: true });
+      await expect(repo.getUserBySub("auth0|user-1")).rejects.toMatchObject({
+        code: ErrorCodes.USER.NOT_FOUND.code,
+      });
+      expect(userModel.findOne).toHaveBeenCalledTimes(1);
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
   });
 
@@ -207,7 +197,7 @@ describe("UserRepository", () => {
     it("sends $set and $unset", async () => {
       userModel.findOneAndUpdate.mockReturnValue(execResult(entity));
 
-      await repo.applyChanges("auth0|user-1", {
+      await repo.applyChanges(ACCOUNT, {
         set: { privateProfile: true },
         unset: ["profile.gameName"],
       });
@@ -222,7 +212,7 @@ describe("UserRepository", () => {
       userModel.findOneAndUpdate.mockReturnValue(execFailure(new Error("boom")));
 
       await expect(
-        repo.applyChanges("auth0|user-1", { set: { privateProfile: true } }),
+        repo.applyChanges(ACCOUNT, { set: { privateProfile: true } }),
       ).rejects.toThrow("boom");
     });
 
@@ -230,7 +220,7 @@ describe("UserRepository", () => {
       userModel.findOneAndUpdate.mockReturnValue(execResult(null));
 
       await expect(
-        repo.applyChanges("auth0|user-1", { set: { privateProfile: true } }),
+        repo.applyChanges(ACCOUNT, { set: { privateProfile: true } }),
       ).rejects.toMatchObject({ code: ErrorCodes.USER.NOT_FOUND.code });
     });
   });

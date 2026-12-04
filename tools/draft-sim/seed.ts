@@ -99,14 +99,25 @@ export async function seedWorld(
   const draftId = new ObjectId();
   const ownerSub = "sim|owner";
   const organizerSub = "sim|organizer";
+  const accounts = new Map<string, { _id: ObjectId; displayName: string }>();
+  const accountFor = (signIn: string, displayName: string): string => {
+    let account = accounts.get(signIn);
+    if (!account) {
+      account = { _id: new ObjectId(), displayName };
+      accounts.set(signIn, account);
+    }
+    return account._id.toHexString();
+  };
 
   await target.collection("leagues").insertOne({
     _id: leagueId,
     name: "Draft Sim League",
     slug: LEAGUE_SLUG,
-    owner: ownerSub,
+    owner: accountFor(ownerSub, "Sim Owner"),
     ownerName: "Sim Owner",
-    organizers: [{ sub: organizerSub, name: "Sim Organizer" }],
+    organizers: [
+      { sub: accountFor(organizerSub, "Sim Organizer"), name: "Sim Organizer" },
+    ],
     listed: false,
     createdAt: now,
     updatedAt: now,
@@ -183,7 +194,10 @@ export async function seedWorld(
     await target.collection("leaguecoaches").insertMany(
       coachSubs.map((sub, seat) => ({
         _id: coachIds[seat],
-        auth0Id: sub,
+        auth0Id: accountFor(
+          sub,
+          seat === 0 ? `Coach ${number}` : `Co-Coach ${number}`,
+        ),
         name: seat === 0 ? `Coach ${number}` : `Co-Coach ${number}`,
         gameName: `sim${number}${seat ? "b" : ""}`,
         timezone: "UTC",
@@ -219,6 +233,19 @@ export async function seedWorld(
       subs: coachSubs,
     });
   }
+
+  await target.collection("users").insertMany(
+    [...accounts].map(([signIn, { _id, displayName }]) => ({
+      _id,
+      auth0Sub: signIn,
+      displayName,
+      joined: now,
+      lastLogin: now,
+      lastCheckedAdsAt: new Date(0),
+      settings: {},
+      roles: [],
+    })),
+  );
 
   await target.collection("leaguedrafts").insertOne({
     _id: draftId,

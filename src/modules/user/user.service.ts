@@ -4,7 +4,6 @@ import { PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
 import { Injectable } from "@nestjs/common";
 import { EventEmitter2 } from "@nestjs/event-emitter";
-import { AccountIdentityService } from "./account-identity.service";
 import { DiscordConnectService } from "./discord-connect.service";
 import { UserSignInRepository } from "./user-sign-in.repository";
 import { User, UserSettings } from "./user.domain";
@@ -29,7 +28,6 @@ export class UserService {
   constructor(
     private readonly userRepository: UserRepository,
     private readonly appCache: AppCacheService,
-    private readonly identity: AccountIdentityService,
     private readonly signIns: UserSignInRepository,
     private readonly discordConnect: DiscordConnectService,
     private readonly events: EventEmitter2,
@@ -109,7 +107,7 @@ export class UserService {
   }
 
   async getMeConnected(sub: string): Promise<User> {
-    const user = await this.getOrCreateMe(sub);
+    const user = await this.getMe(sub);
     return this.discordConnect.reconcile(sub, user);
   }
 
@@ -138,7 +136,6 @@ export class UserService {
   }
 
   async resolveAccount(signIn: string): Promise<string> {
-    if (!this.identity.internal) return signIn;
     return await this.appCache.getOrSet(
       CacheKeys.signIn(signIn),
       SIGN_IN_CACHE_TTL_MS,
@@ -173,7 +170,7 @@ export class UserService {
   }
 
   async getSettings(sub: string): Promise<UserSettings> {
-    const user = await this.getOrCreateMe(sub);
+    const user = await this.getMe(sub);
     return user.settings ?? {};
   }
 
@@ -196,31 +193,26 @@ export class UserService {
   }
 
   async syncUser(user: User) {
-    if (this.identity.internal) {
-      const signIn = user.signIn ?? user.sub;
-      const row = await this.signIns.find(signIn);
-      if (row?.blocked) return null;
-      if (row) {
-        const target = await this.userRepository.touchAccount(
-          row.accountId,
-          user.lastLogin,
+    const signIn = user.signIn ?? user.sub;
+    const row = await this.signIns.find(signIn);
+    if (row?.blocked) return null;
+    if (row) {
+      const target = await this.userRepository.touchAccount(
+        row.accountId,
+        user.lastLogin,
+      );
+      if (target) {
+        await this.appCache.invalidate(
+          CacheKeys.user(row.accountId),
+          CacheKeys.signIn(signIn),
         );
-        if (target) {
-          await this.appCache.invalidate(
-            CacheKeys.user(row.accountId),
-            CacheKeys.signIn(signIn),
-          );
-          return target;
-        }
+        return target;
       }
     }
     const updatedUserDoc = await this.userRepository.updateUser(user);
-    const accountId = this.identity.internal
-      ? String(updatedUserDoc._id)
-      : user.sub;
     await this.appCache.invalidate(
-      CacheKeys.user(accountId),
-      CacheKeys.signIn(user.signIn ?? user.sub),
+      CacheKeys.user(String(updatedUserDoc._id)),
+      CacheKeys.signIn(signIn),
     );
     return updatedUserDoc;
   }
@@ -233,19 +225,8 @@ export class UserService {
     );
   }
 
-  async getOrCreateMe(sub: string): Promise<User> {
-    return await this.appCache.getOrSet(
-      CacheKeys.user(sub),
-      USER_CACHE_TTL_MS,
-      () => this.userRepository.getOrCreateUserBySub(sub, new Date()),
-    );
-  }
-
   async updateProfile(sub: string, dto: UpdateProfileDto): Promise<User> {
-    const user = await this.userRepository.getOrCreateUserBySub(
-      sub,
-      new Date(),
-    );
+    const user = await this.userRepository.getUserBySub(sub);
     const set: Record<string, unknown> = {};
     const unset: string[] = [];
 

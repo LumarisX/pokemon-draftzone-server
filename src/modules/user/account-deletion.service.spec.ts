@@ -2,7 +2,6 @@ import { ErrorCodes } from "@core/pdz-error-codes";
 import { PDZError } from "@core/pdz-error";
 import { AdminAuditRepository } from "@modules/admin/admin-audit.repository";
 import { AppCacheService } from "@core/cache/app-cache.service";
-import { AccountIdentityService } from "./account-identity.service";
 import { Doc } from "./account-id-rewriter";
 import {
   AccountDeletionRepository,
@@ -301,7 +300,6 @@ function setup(options: Options = {}) {
   };
 
   const service = new AccountDeletionService(
-    { internal: true } as unknown as AccountIdentityService,
     users as unknown as UserRepository,
     signIns as unknown as UserSignInRepository,
     userService as unknown as UserService,

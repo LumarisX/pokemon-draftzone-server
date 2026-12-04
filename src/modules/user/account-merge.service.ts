@@ -2,7 +2,6 @@ import { PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
 import { AdminAuditRepository } from "@modules/admin/admin-audit.repository";
 import { Injectable, Logger } from "@nestjs/common";
-import { AccountIdentityService } from "./account-identity.service";
 import {
   applyAccountIdChanges,
   Doc,
@@ -112,7 +111,6 @@ export class AccountMergeService {
   private readonly logger = new Logger(AccountMergeService.name);
 
   constructor(
-    private readonly identity: AccountIdentityService,
     private readonly users: UserRepository,
     private readonly signIns: UserSignInRepository,
     private readonly userService: UserService,
@@ -126,9 +124,6 @@ export class AccountMergeService {
     token: string,
     keep: MergeKeep,
   ): Promise<{ user: User }> {
-    if (!this.identity.internal) {
-      throw new PDZError(ErrorCodes.USER.MERGE_UNAVAILABLE);
-    }
     const offer = await this.offers.take(token);
     if (
       !offer ||

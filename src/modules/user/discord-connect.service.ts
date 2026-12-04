@@ -55,7 +55,7 @@ export class DiscordConnectService {
 
   async startConnect(sub: string, returnTo?: string): Promise<{ url: string }> {
     const settings = this.settings();
-    const user = await this.userRepository.getOrCreateUserBySub(sub, new Date());
+    const user = await this.userRepository.getUserBySub(sub);
     this.assertNotSignInDiscord(user);
 
     const state = randomBytes(24).toString("base64url");
@@ -88,7 +88,7 @@ export class DiscordConnectService {
     if (!pending || pending.accountId !== sub)
       throw new PDZError(ErrorCodes.USER.DISCORD_STATE_INVALID);
 
-    const user = await this.userRepository.getOrCreateUserBySub(sub, new Date());
+    const user = await this.userRepository.getUserBySub(sub);
     this.assertNotSignInDiscord(user);
 
     const identity = await this.exchange(settings, code);
@@ -127,7 +127,7 @@ export class DiscordConnectService {
   }
 
   async disconnect(sub: string): Promise<User> {
-    const user = await this.userRepository.getOrCreateUserBySub(sub, new Date());
+    const user = await this.userRepository.getUserBySub(sub);
     if (discordIdFromSignIn(user.signIn ?? user.sub) !== null)
       throw new PDZError(ErrorCodes.USER.DISCORD_SIGN_IN_CANNOT_DISCONNECT);
     if (!user.discord) return user;

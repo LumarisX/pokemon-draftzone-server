@@ -5,7 +5,6 @@ import { ErrorCodes } from "@core/pdz-error-codes";
 import { AdminAuditRepository } from "@modules/admin/admin-audit.repository";
 import { Injectable, Logger } from "@nestjs/common";
 import { randomBytes } from "crypto";
-import { AccountIdentityService } from "./account-identity.service";
 import {
   applyAccountIdChanges,
   scanAccountIds,
@@ -51,7 +50,6 @@ export class AccountDeletionService {
   private readonly logger = new Logger(AccountDeletionService.name);
 
   constructor(
-    private readonly identity: AccountIdentityService,
     private readonly users: UserRepository,
     private readonly signIns: UserSignInRepository,
     private readonly userService: UserService,
@@ -187,10 +185,8 @@ export class AccountDeletionService {
 
   private async signInsReaching(due: DueDeletion): Promise<string[]> {
     const reaching = new Set<string>([due.signIn]);
-    if (this.identity.internal) {
-      for (const row of await this.signIns.listByAccount(due.accountId)) {
-        reaching.add(row.signIn);
-      }
+    for (const row of await this.signIns.listByAccount(due.accountId)) {
+      reaching.add(row.signIn);
     }
     return [...reaching];
   }

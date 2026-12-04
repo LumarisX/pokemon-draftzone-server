@@ -1,6 +1,5 @@
 import { ErrorCodes } from "@core/pdz-error-codes";
 import { Types } from "mongoose";
-import { AccountIdentityService } from "./account-identity.service";
 import { User } from "./user.domain";
 import { UserMapper } from "./user.mapper";
 import { UserRepository } from "./user.repository";
@@ -30,54 +29,70 @@ function row(overrides: Record<string, unknown> = {}) {
   };
 }
 
-describe.each([["auth0"], ["internal"]])("UserRepository in %s mode", (mode) => {
-  const internal = mode === "internal";
+describe("UserRepository account ids", () => {
   let userModel: { findOne: jest.Mock; findOneAndUpdate: jest.Mock; find: jest.Mock };
   let repo: UserRepository;
 
-  const expectedFilter = internal
-    ? { _id: new Types.ObjectId(ACCOUNT) }
-    : { auth0Sub: { $eq: ACCOUNT } };
-  const callerId = ACCOUNT;
+  const byId = { _id: new Types.ObjectId(ACCOUNT) };
 
   beforeEach(() => {
     userModel = { findOne: jest.fn(), findOneAndUpdate: jest.fn(), find: jest.fn() };
-    repo = new UserRepository(
-      userModel as any,
-      new AccountIdentityService({ get: () => (internal ? "internal" : undefined) } as any),
-    );
+    repo = new UserRepository(userModel as any);
   });
 
-  it("looks the caller up by the mode's key", async () => {
+  it("looks the caller up by account id", async () => {
     userModel.findOne.mockReturnValue(execResult(row()));
 
-    const user = await repo.getUserBySub(callerId);
+    const user = await repo.getUserBySub(ACCOUNT);
 
-    expect(userModel.findOne).toHaveBeenCalledWith(expectedFilter);
-    expect(user.sub).toBe(internal ? ACCOUNT : "oauth2|discord|42");
+    expect(userModel.findOne).toHaveBeenCalledWith(byId);
+    expect(user.sub).toBe(ACCOUNT);
     expect(user.signIn).toBe("oauth2|discord|42");
   });
 
-  it("filters settings and profile writes by the mode's key", async () => {
+  it("filters settings and profile writes by account id", async () => {
     userModel.findOneAndUpdate.mockReturnValue(execResult(row()));
 
-    await repo.updateSettings(callerId, { theme: "dark" });
-    await repo.applyChanges(callerId, { set: { privateProfile: true } });
+    await repo.updateSettings(ACCOUNT, { theme: "dark" });
+    await repo.applyChanges(ACCOUNT, { set: { privateProfile: true } });
 
-    expect(userModel.findOneAndUpdate.mock.calls[0][0]).toEqual(expectedFilter);
-    expect(userModel.findOneAndUpdate.mock.calls[1][0]).toEqual(expectedFilter);
+    expect(userModel.findOneAndUpdate.mock.calls[0][0]).toEqual(byId);
+    expect(userModel.findOneAndUpdate.mock.calls[1][0]).toEqual(byId);
+  });
+
+  it.each(["google-oauth2|1", "not-an-id", "", "65f0c0ffee0000000000abc"])(
+    "treats %p as not found without touching the database",
+    async (bad) => {
+      await expect(repo.getUserBySub(bad)).rejects.toMatchObject({
+        code: ErrorCodes.USER.NOT_FOUND.code,
+      });
+      await expect(repo.updateSettings(bad, {})).rejects.toMatchObject({
+        code: ErrorCodes.USER.NOT_FOUND.code,
+      });
+      await expect(repo.applyChanges(bad, { set: { a: 1 } })).rejects.toMatchObject({
+        code: ErrorCodes.USER.NOT_FOUND.code,
+      });
+      expect(await repo.findManyBySubs([bad])).toEqual([]);
+      expect(userModel.findOne).not.toHaveBeenCalled();
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(userModel.find).not.toHaveBeenCalled();
+    },
+  );
+
+  it("never creates a row from an account id", async () => {
+    userModel.findOne.mockReturnValue(execResult(null));
+
+    await expect(repo.getUserBySub(ACCOUNT)).rejects.toMatchObject({
+      code: ErrorCodes.USER.NOT_FOUND.code,
+    });
+    expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it("returns the owner's account id for a profile id", async () => {
     userModel.findOne.mockReturnValue(execResult(row()));
 
-    expect(await repo.profileOwnerSub(ACCOUNT)).toBe(
-      internal ? ACCOUNT : "oauth2|discord|42",
-    );
-    expect(userModel.findOne).toHaveBeenCalledWith(
-      { _id: new Types.ObjectId(ACCOUNT) },
-      { auth0Sub: 1 },
-    );
+    expect(await repo.profileOwnerSub(ACCOUNT)).toBe(ACCOUNT);
+    expect(userModel.findOne).toHaveBeenCalledWith(byId, { _id: 1 });
   });
 
   it("returns null when no row has the profile id or it is not an ObjectId", async () => {
@@ -88,11 +103,11 @@ describe.each([["auth0"], ["internal"]])("UserRepository in %s mode", (mode) => 
     expect(userModel.findOne).toHaveBeenCalledTimes(1);
   });
 
-  it("builds a public card by profile id with the mode's account id", async () => {
+  it("builds a public card by profile id", async () => {
     userModel.findOne.mockReturnValue(execResult(row({ privateProfile: true })));
 
     expect(await repo.findPublicCardById(ACCOUNT)).toEqual({
-      accountId: internal ? ACCOUNT : "oauth2|discord|42",
+      accountId: ACCOUNT,
       profileId: ACCOUNT,
       displayName: "Ash",
       username: "Ash",
@@ -107,7 +122,7 @@ describe.each([["auth0"], ["internal"]])("UserRepository in %s mode", (mode) => 
     expect(await repo.findPublicCardById(ACCOUNT)).toBeNull();
 
     expect(userModel.findOne.mock.calls[0][0]).toEqual({
-      _id: new Types.ObjectId(ACCOUNT),
+      ...byId,
       deletion: { $exists: false },
     });
   });
@@ -148,20 +163,18 @@ describe.each([["auth0"], ["internal"]])("UserRepository in %s mode", (mode) => 
     expect(await repo.findAccountByProfileId("nope")).toBeNull();
   });
 
-  it("looks several accounts up by the mode's key", async () => {
+  it("looks several accounts up by account id", async () => {
     userModel.find.mockReturnValue(execResult([]));
 
     await repo.findManyBySubs([ACCOUNT]);
 
     expect(userModel.find).toHaveBeenCalledWith(
-      internal
-        ? { _id: { $in: [new Types.ObjectId(ACCOUNT)] } }
-        : { auth0Sub: { $in: [ACCOUNT] } },
+      { _id: { $in: [new Types.ObjectId(ACCOUNT)] } },
       { auth0Sub: 1, username: 1, displayName: 1, deletion: 1 },
     );
   });
 
-  it("maps names by the mode's account id", async () => {
+  it("maps names by account id", async () => {
     userModel.find.mockReturnValue(
       execResult([
         row(),
@@ -176,15 +189,13 @@ describe.each([["auth0"], ["internal"]])("UserRepository in %s mode", (mode) => 
 
     const names = await repo.findNamesByAccounts([ACCOUNT]);
 
-    const first = internal ? ACCOUNT : "oauth2|discord|42";
-    const second = internal ? "65f0c0ffee0000000000abce" : "google-oauth2|7";
-    expect(names.get(first)).toEqual({
+    expect(names.get(ACCOUNT)).toEqual({
       profileId: ACCOUNT,
       displayName: "Ash",
       username: "Ash",
       deletionScheduled: false,
     });
-    expect(names.get(second)).toEqual({
+    expect(names.get("65f0c0ffee0000000000abce")).toEqual({
       profileId: "65f0c0ffee0000000000abce",
       displayName: null,
       username: null,
@@ -207,50 +218,6 @@ describe.each([["auth0"], ["internal"]])("UserRepository in %s mode", (mode) => 
     expect(userModel.findOneAndUpdate.mock.calls[0][0]).toEqual({
       auth0Sub: { $eq: "oauth2|discord|42" },
     });
-  });
-});
-
-describe("UserRepository in internal mode", () => {
-  let userModel: { findOne: jest.Mock; findOneAndUpdate: jest.Mock; find: jest.Mock };
-  let repo: UserRepository;
-
-  beforeEach(() => {
-    userModel = { findOne: jest.fn(), findOneAndUpdate: jest.fn(), find: jest.fn() };
-    repo = new UserRepository(
-      userModel as any,
-      new AccountIdentityService({ get: () => "internal" } as any),
-    );
-  });
-
-  it.each(["google-oauth2|1", "not-an-id", "", "65f0c0ffee0000000000abc"])(
-    "treats %p as not found without touching the database",
-    async (bad) => {
-      await expect(repo.getUserBySub(bad)).rejects.toMatchObject({
-        code: ErrorCodes.USER.NOT_FOUND.code,
-      });
-      await expect(repo.getOrCreateUserBySub(bad, new Date())).rejects.toMatchObject({
-        code: ErrorCodes.USER.NOT_FOUND.code,
-      });
-      await expect(repo.updateSettings(bad, {})).rejects.toMatchObject({
-        code: ErrorCodes.USER.NOT_FOUND.code,
-      });
-      await expect(repo.applyChanges(bad, { set: { a: 1 } })).rejects.toMatchObject({
-        code: ErrorCodes.USER.NOT_FOUND.code,
-      });
-      expect(await repo.findManyBySubs([bad])).toEqual([]);
-      expect(userModel.findOne).not.toHaveBeenCalled();
-      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
-      expect(userModel.find).not.toHaveBeenCalled();
-    },
-  );
-
-  it("never creates a row from an account id", async () => {
-    userModel.findOne.mockReturnValue(execResult(null));
-
-    await expect(repo.getOrCreateUserBySub(ACCOUNT, new Date())).rejects.toMatchObject({
-      code: ErrorCodes.USER.NOT_FOUND.code,
-    });
-    expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   describe("resolveAccountId", () => {
@@ -320,7 +287,7 @@ describe("UserRepository in internal mode", () => {
 
 describe("client payload", () => {
   it("carries the account id as sub and the row id as profileId, never the sign-in", () => {
-    const user = UserMapper.fromDatabase(row() as any, true);
+    const user = UserMapper.fromDatabase(row() as any);
 
     expect(user.sub).toBe(ACCOUNT);
     const payload = UserMapper.toClientPayload(user);
@@ -328,15 +295,6 @@ describe("client payload", () => {
     expect(payload.sub).toBe(ACCOUNT);
     expect(payload.profileId).toBe(ACCOUNT);
     expect(payload).not.toHaveProperty("signIn");
-  });
-
-  it("has a profile id in auth0 mode too", () => {
-    const payload = UserMapper.toClientPayload(
-      UserMapper.fromDatabase(row() as any, false),
-    );
-
-    expect(payload.sub).toBe("oauth2|discord|42");
-    expect(payload.profileId).toBe(ACCOUNT);
   });
 });
 
@@ -348,10 +306,7 @@ describe("UserRepository.searchAccounts", () => {
       exec: jest.fn().mockResolvedValue(docs),
     };
     const userModel = { find: jest.fn(() => chain) };
-    const repo = new UserRepository(
-      userModel as any,
-      new AccountIdentityService({ get: () => "internal" } as any),
-    );
+    const repo = new UserRepository(userModel as any);
     return { repo, userModel, chain };
   }
 
