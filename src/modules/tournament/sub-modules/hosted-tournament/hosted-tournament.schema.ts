@@ -225,21 +225,6 @@ export const TournamentDiscordSettingsSchema = SchemaFactory.createForClass(
 );
 
 @Schema({ _id: false })
-export class TournamentDiscordLinkCodeEntity {
-  @Prop({ required: true })
-  hash!: string;
-
-  @Prop({ required: true })
-  expiresAt!: Date;
-
-  @Prop({ required: true })
-  createdBy!: string;
-}
-export const TournamentDiscordLinkCodeSchema = SchemaFactory.createForClass(
-  TournamentDiscordLinkCodeEntity,
-);
-
-@Schema({ _id: false })
 export class TournamentAdSkillLevelRangeEntity {
   @Prop({ required: true })
   from!: string;
@@ -377,9 +362,6 @@ export class HostedTournamentEntity {
   @Prop({ type: TournamentDiscordSettingsSchema })
   discordSettings?: TournamentDiscordSettingsEntity;
 
-  @Prop({ type: TournamentDiscordLinkCodeSchema })
-  discordLinkCode?: TournamentDiscordLinkCodeEntity;
-
   @Prop({ type: [SchemaTypes.ObjectId], ref: "StageEntity", default: [] })
   stages!: Types.ObjectId[];
 
@@ -473,7 +455,6 @@ export const HostedTournamentSchema = SchemaFactory.createForClass(
   HostedTournamentEntity,
 );
 
-HostedTournamentSchema.index({ "discordLinkCode.hash": 1 }, { sparse: true });
 HostedTournamentSchema.index({ "adSettings.advertise": 1, signUpDeadline: 1 });
 
 const clearTournamentReads = () => tournamentReadCache.clear();

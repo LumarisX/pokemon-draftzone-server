@@ -1,6 +1,8 @@
 import { User } from "@core/decorators/user.decorator";
 import { JwtAuthGuard } from "@modules/auth/jwt-auth.guard";
+import { DiscordCallbackDto } from "@modules/user/user.dto";
 import {
+  Body,
   Controller,
   Delete,
   HttpCode,
@@ -16,14 +18,14 @@ import { TournamentDiscordService } from "./tournament-discord.service";
 export class TournamentDiscordController {
   constructor(private readonly discordLink: TournamentDiscordService) {}
 
-  @Post("link-code")
-  @HttpCode(HttpStatus.CREATED)
-  async createLinkCode(
+  @Post("server-link")
+  @HttpCode(HttpStatus.OK)
+  async startServerLink(
     @Param("leagueSlug") leagueSlug: string,
     @Param("tournamentSlug") tournamentSlug: string,
     @User() sub: string,
   ) {
-    return this.discordLink.createLinkCode(leagueSlug, tournamentSlug, sub);
+    return this.discordLink.startServerLink(leagueSlug, tournamentSlug, sub);
   }
 
   @Delete("link")
@@ -33,5 +35,17 @@ export class TournamentDiscordController {
     @User() sub: string,
   ) {
     return this.discordLink.unlink(leagueSlug, tournamentSlug, sub);
+  }
+}
+
+@Controller("discord/server-link")
+@UseGuards(JwtAuthGuard)
+export class DiscordServerLinkController {
+  constructor(private readonly discordLink: TournamentDiscordService) {}
+
+  @Post("callback")
+  @HttpCode(HttpStatus.OK)
+  async complete(@User() sub: string, @Body() body: DiscordCallbackDto) {
+    return this.discordLink.completeServerLink(sub, body.code, body.state);
   }
 }

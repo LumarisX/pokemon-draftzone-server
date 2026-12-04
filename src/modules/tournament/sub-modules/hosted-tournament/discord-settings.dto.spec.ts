@@ -19,7 +19,7 @@ describe("TournamentDiscordSettingsDto", () => {
     });
   });
 
-  it("strips guildId, which only the /draftzone link command may set", () => {
+  it("strips guildId, which only linking a server through Discord may set", () => {
     const { settings } = check({ guildId: "111111111111111111" });
     expect(settings).not.toHaveProperty("guildId");
   });

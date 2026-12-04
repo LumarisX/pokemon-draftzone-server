@@ -21,7 +21,10 @@ import { HostedTournamentService } from "./hosted-tournament.service";
 import { TeamIdentityLibraryController } from "./team-identity-library.controller";
 import { TournamentCreationController } from "./tournament-creation.controller";
 import { TournamentCreationService } from "./tournament-creation.service";
-import { TournamentDiscordController } from "./tournament-discord.controller";
+import {
+  DiscordServerLinkController,
+  TournamentDiscordController,
+} from "./tournament-discord.controller";
 import { TournamentDiscordService } from "./tournament-discord.service";
 import { TournamentNotificationsService } from "./tournament-notifications.service";
 import { TournamentOpenGuard } from "./tournament-open.guard";
@@ -48,6 +51,7 @@ import { TournamentOpenGuard } from "./tournament-open.guard";
   controllers: [
     HostedTournamentController,
     TournamentDiscordController,
+    DiscordServerLinkController,
     TournamentCreationController,
     TeamIdentityLibraryController,
   ],

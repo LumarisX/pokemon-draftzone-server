@@ -467,49 +467,30 @@ export class HostedTournamentRepository {
           });
   }
 
-  async setDiscordLinkCode(
+  async linkDiscordServer(
     tournamentId: Types.ObjectId | string,
-    code: { hash: string; expiresAt: Date; createdBy: string },
-  ): Promise<void> {
-    await this.hostedTournamentModel
-      .updateOne({ _id: tournamentId }, { $set: { discordLinkCode: code } })
-      .exec();
-  }
-
-  async consumeDiscordLinkCode(
-    hash: string,
     link: { guildId: string; guildName: string; linkedBy: string },
-  ): Promise<{
-    tournamentId: string;
-    tournamentName: string;
-    previousGuildId?: string;
-  } | null> {
-    const now = new Date();
+  ): Promise<string | undefined> {
     const previous = await this.hostedTournamentModel
       .findOneAndUpdate(
-        {
-          "discordLinkCode.hash": { $eq: hash },
-          "discordLinkCode.expiresAt": { $gt: now },
-        },
+        { _id: tournamentId },
         {
           $set: {
             "discordSettings.guildId": link.guildId,
             "discordSettings.guildName": link.guildName,
             "discordSettings.linkedBy": link.linkedBy,
-            "discordSettings.linkedAt": now,
+            "discordSettings.linkedAt": new Date(),
           },
-          $unset: { discordLinkCode: "" },
         },
       )
-      .select("name discordSettings.guildId")
+      .select("discordSettings.guildId")
       .lean()
       .exec();
-    if (!previous) return null;
-    return {
-      tournamentId: previous._id.toString(),
-      tournamentName: previous.name,
-      previousGuildId: previous.discordSettings?.guildId,
-    };
+    if (!previous)
+      throw new PDZError(ErrorCodes.TOURNAMENT.NOT_FOUND, {
+        tournamentId: tournamentId.toString(),
+      });
+    return previous.discordSettings?.guildId;
   }
 
   async clearDiscordTargets(tournamentId: Types.ObjectId | string) {
@@ -538,7 +519,6 @@ export class HostedTournamentRepository {
             "discordSettings.linkedBy": "",
             "discordSettings.coachRoleId": "",
             "discordSettings.signUpChannelId": "",
-            discordLinkCode: "",
           },
         },
       )

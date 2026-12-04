@@ -9,7 +9,7 @@ import { DiscordService } from "./discord.service";
       provide: DISCORD_CLIENT,
       useFactory: () =>
         new Client({
-          intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
+          intents: [GatewayIntentBits.Guilds],
         }),
     },
     DiscordService,

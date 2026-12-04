@@ -10,10 +10,8 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonInteraction,
-  ChatInputCommandInteraction,
   Client,
   EmbedBuilder,
-  RESTPostAPIChatInputApplicationCommandsJSONBody,
   Guild,
   GuildMember,
   Interaction,
@@ -38,10 +36,6 @@ export type DiscordButtonHandler = (
   action: string,
   targetId: string,
   interaction: ButtonInteraction,
-) => Promise<void>;
-
-export type DiscordCommandHandler = (
-  interaction: ChatInputCommandInteraction,
 ) => Promise<void>;
 
 export type DiscordTargets = {
@@ -72,7 +66,6 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
   private ready = false;
 
   private readonly buttonHandlers = new Map<string, DiscordButtonHandler>();
-  private readonly commandHandlers = new Map<string, DiscordCommandHandler>();
   private interactionListenerAttached = false;
 
   constructor(
@@ -233,60 +226,12 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     this.attachInteractionListener();
   }
 
-  registerCommand(
-    definition: RESTPostAPIChatInputApplicationCommandsJSONBody,
-    handler: DiscordCommandHandler,
-  ): void {
-    this.commandHandlers.set(definition.name, handler);
-    this.attachInteractionListener();
-    if (!this.ready) return;
-    if (this.client.isReady()) void this.publishCommand(definition);
-    else this.client.once("ready", () => void this.publishCommand(definition));
-  }
-
-  private async publishCommand(
-    definition: RESTPostAPIChatInputApplicationCommandsJSONBody,
-  ): Promise<void> {
-    try {
-      await this.client.application?.commands.create(definition);
-      this.logger.log(`Registered the /${definition.name} command.`);
-    } catch (error) {
-      this.logger.warn(`Failed to register /${definition.name}`, error);
-    }
-  }
-
   private attachInteractionListener(): void {
     if (this.interactionListenerAttached) return;
     this.interactionListenerAttached = true;
     this.client.on("interactionCreate", (interaction) => {
-      void this.dispatchInteraction(interaction);
+      void this.dispatchButtonInteraction(interaction);
     });
-  }
-
-  private async dispatchInteraction(interaction: Interaction): Promise<void> {
-    if (interaction.isChatInputCommand())
-      return this.dispatchCommand(interaction);
-    return this.dispatchButtonInteraction(interaction);
-  }
-
-  private async dispatchCommand(
-    interaction: ChatInputCommandInteraction,
-  ): Promise<void> {
-    const handler = this.commandHandlers.get(interaction.commandName);
-    if (!handler) return;
-    try {
-      await handler(interaction);
-    } catch (error) {
-      this.logger.warn(`Failed to handle /${interaction.commandName}`, error);
-      if (!interaction.replied && !interaction.deferred) {
-        await interaction
-          .reply({
-            content: "Something went wrong. Try again in a moment.",
-            flags: MessageFlags.Ephemeral,
-          })
-          .catch(() => {});
-      }
-    }
   }
 
   private async dispatchButtonInteraction(

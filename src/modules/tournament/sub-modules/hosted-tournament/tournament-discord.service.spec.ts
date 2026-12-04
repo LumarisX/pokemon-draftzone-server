@@ -1,115 +1,229 @@
+import { AppCacheService } from "@core/cache/app-cache.service";
 import { ErrorCodes } from "@core/pdz-error-codes";
-import { DiscordService } from "@modules/discord/discord.service";
 import { DraftRepository } from "@modules/draft/draft.repository";
+import { ConfigService } from "@nestjs/config";
+import { createCache } from "cache-manager";
 import { PermissionFlagsBits } from "discord.js";
 import { HostedTournamentRepository } from "./hosted-tournament.repository";
 import {
-  DISCORD_LINK_CODE_TTL_MS,
-  DRAFTZONE_COMMAND,
+  BOT_PERMISSIONS,
+  BOT_SCOPES,
   TournamentDiscordService,
 } from "./tournament-discord.service";
-import { hashInviteToken } from "@core/invite-token";
 
+const OWNER = "auth0|owner";
 const GUILD_ID = "111111111111111111";
+const INSTALLER_ID = "333333333333333333";
+const CONFIG: Record<string, string> = {
+  DISCORD_CLIENT_ID: "client-1",
+  DISCORD_CLIENT_SECRET: "secret-1",
+  DISCORD_OAUTH_REDIRECT_URI: "http://localhost:4200/settings/discord",
+};
 
-function buildInteraction(
-  overrides: {
-    code?: string;
-    inGuild?: boolean;
-    canManageServer?: boolean;
-  } = {},
-) {
+function jsonResponse(body: unknown, ok = true, status = 200) {
+  return { ok, status, json: async () => body } as unknown as Response;
+}
+
+function tournament(overrides: Record<string, unknown> = {}) {
   return {
-    inGuild: () => overrides.inGuild ?? true,
-    guildId: overrides.inGuild === false ? null : GUILD_ID,
-    guild: { name: "Kanto League" },
-    user: { id: "discord-user-1" },
-    memberPermissions: {
-      has: (flag: bigint) =>
-        flag === PermissionFlagsBits.ManageGuild &&
-        (overrides.canManageServer ?? true),
-    },
-    options: {
-      getSubcommand: () => "link",
-      getString: () => overrides.code ?? "  code-123  ",
-    },
-    reply: jest.fn().mockResolvedValue(undefined),
-  } as any;
+    id: "tournament-1",
+    slug: "spring-cup",
+    owner: OWNER,
+    staff: [],
+    completed: false,
+    ...overrides,
+  };
 }
 
 describe("TournamentDiscordService", () => {
   let tournamentRepo: jest.Mocked<HostedTournamentRepository>;
   let draftRepo: jest.Mocked<DraftRepository>;
-  let discordService: jest.Mocked<DiscordService>;
+  let config: Record<string, string>;
   let service: TournamentDiscordService;
+  let fetchMock: jest.Mock;
+  const realFetch = global.fetch;
+
+  function stateFrom(url: string): string {
+    return new URL(url).searchParams.get("state") as string;
+  }
+
+  function discordReplies(guild: unknown = { id: GUILD_ID, name: "Kanto League" }) {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ access_token: "token-1", guild }))
+      .mockResolvedValueOnce(jsonResponse({ id: INSTALLER_ID }));
+  }
 
   beforeEach(() => {
+    config = { ...CONFIG };
     tournamentRepo = {
-      findBySlug: jest.fn().mockResolvedValue({
-        id: "tournament-1",
-        owner: "auth0|owner",
-        staff: [],
-      }),
-      setDiscordLinkCode: jest.fn().mockResolvedValue(undefined),
-      consumeDiscordLinkCode: jest.fn(),
+      findBySlug: jest.fn().mockResolvedValue(tournament()),
+      findById: jest.fn().mockResolvedValue(tournament()),
+      linkDiscordServer: jest.fn().mockResolvedValue(undefined),
       clearDiscordTargets: jest.fn().mockResolvedValue(undefined),
       unlinkDiscord: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<HostedTournamentRepository>;
     draftRepo = {
       clearChannelsByTournament: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<DraftRepository>;
-    discordService = {
-      registerCommand: jest.fn(),
-    } as unknown as jest.Mocked<DiscordService>;
     service = new TournamentDiscordService(
       tournamentRepo,
       draftRepo,
-      discordService,
+      new AppCacheService(createCache()),
+      { get: (key: string) => config[key] } as unknown as ConfigService,
     );
+    fetchMock = jest.fn();
+    global.fetch = fetchMock as unknown as typeof fetch;
   });
 
-  it("registers /draftzone, limited to Manage Server holders inside a server", () => {
-    service.onModuleInit();
-
-    expect(discordService.registerCommand).toHaveBeenCalledWith(
-      DRAFTZONE_COMMAND,
-      expect.any(Function),
-    );
-    expect(DRAFTZONE_COMMAND.default_member_permissions).toBe(
-      PermissionFlagsBits.ManageGuild.toString(),
-    );
-    expect(DRAFTZONE_COMMAND.contexts).toEqual([0]);
+  afterEach(() => {
+    global.fetch = realFetch;
   });
 
-  describe("createLinkCode", () => {
-    it("refuses a non-organizer", async () => {
-      await expect(
-        service.createLinkCode("league", "tournament", "auth0|stranger"),
-      ).rejects.toMatchObject({ code: ErrorCodes.AUTH.FORBIDDEN.code });
-      expect(tournamentRepo.setDiscordLinkCode).not.toHaveBeenCalled();
+  describe("startServerLink", () => {
+    it("builds a guild install that returns to the app with a fresh state", async () => {
+      const { url } = await service.startServerLink("league", "spring-cup", OWNER);
+      const params = new URL(url).searchParams;
+
+      expect(url.startsWith("https://discord.com/oauth2/authorize?")).toBe(true);
+      expect(params.get("client_id")).toBe("client-1");
+      expect(params.get("scope")).toBe(BOT_SCOPES);
+      expect(params.get("permissions")).toBe(BOT_PERMISSIONS.toString());
+      expect(params.get("integration_type")).toBe("0");
+      expect(params.get("response_type")).toBe("code");
+      expect(params.get("redirect_uri")).toBe(CONFIG.DISCORD_OAUTH_REDIRECT_URI);
+      expect(params.get("state")).toMatch(/^[\w-]{32}$/);
     });
 
-    it("stores only the code's hash, with a short expiry", async () => {
-      const before = Date.now();
-      const result = await service.createLinkCode(
-        "league",
-        "tournament",
-        "auth0|owner",
+    it("asks for the bot's permissions and nothing moderator-level besides Manage Roles", () => {
+      expect(BOT_PERMISSIONS & PermissionFlagsBits.ManageRoles).toBe(
+        PermissionFlagsBits.ManageRoles,
+      );
+      expect(BOT_PERMISSIONS & PermissionFlagsBits.Administrator).toBe(0n);
+      expect(BOT_PERMISSIONS & PermissionFlagsBits.ManageChannels).toBe(0n);
+      expect(BOT_PERMISSIONS & PermissionFlagsBits.MentionEveryone).toBe(0n);
+    });
+
+    it("refuses a non-organizer", async () => {
+      await expect(
+        service.startServerLink("league", "spring-cup", "auth0|stranger"),
+      ).rejects.toMatchObject({ code: ErrorCodes.AUTH.FORBIDDEN.code });
+    });
+
+    it("reports Discord as unavailable when it isn't configured", async () => {
+      delete config.DISCORD_CLIENT_SECRET;
+
+      await expect(
+        service.startServerLink("league", "spring-cup", OWNER),
+      ).rejects.toMatchObject({ code: ErrorCodes.USER.DISCORD_NOT_CONFIGURED.code });
+    });
+  });
+
+  describe("completeServerLink", () => {
+    it("links the server Discord reports, not one the browser names", async () => {
+      const { url } = await service.startServerLink("league", "spring-cup", OWNER);
+      discordReplies();
+
+      const result = await service.completeServerLink(OWNER, "code-1", stateFrom(url));
+
+      expect(result).toEqual({ guildId: GUILD_ID, guildName: "Kanto League" });
+      expect(tournamentRepo.linkDiscordServer).toHaveBeenCalledWith("tournament-1", {
+        guildId: GUILD_ID,
+        guildName: "Kanto League",
+        linkedBy: INSTALLER_ID,
+      });
+      const body = new URLSearchParams(fetchMock.mock.calls[0][1].body);
+      expect(body.get("code")).toBe("code-1");
+      expect(body.get("redirect_uri")).toBe(CONFIG.DISCORD_OAUTH_REDIRECT_URI);
+    });
+
+    it("uses a state once", async () => {
+      const { url } = await service.startServerLink("league", "spring-cup", OWNER);
+      discordReplies();
+      await service.completeServerLink(OWNER, "code-1", stateFrom(url));
+
+      await expect(
+        service.completeServerLink(OWNER, "code-1", stateFrom(url)),
+      ).rejects.toMatchObject({ code: ErrorCodes.USER.DISCORD_STATE_INVALID.code });
+    });
+
+    it("refuses a state started by someone else", async () => {
+      const { url } = await service.startServerLink("league", "spring-cup", OWNER);
+
+      await expect(
+        service.completeServerLink("auth0|other-organizer", "code-1", stateFrom(url)),
+      ).rejects.toMatchObject({ code: ErrorCodes.USER.DISCORD_STATE_INVALID.code });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses someone who stopped being an organizer before returning", async () => {
+      const { url } = await service.startServerLink("league", "spring-cup", OWNER);
+      tournamentRepo.findById.mockResolvedValue(
+        tournament({ owner: "auth0|new-owner" }) as never,
       );
 
-      expect(result.command).toBe(`/draftzone link code:${result.code}`);
-      const [, stored] = tournamentRepo.setDiscordLinkCode.mock.calls[0];
-      expect(stored.hash).toBe(hashInviteToken(result.code));
-      expect(stored.hash).not.toContain(result.code);
-      expect(stored.expiresAt.getTime()).toBeGreaterThanOrEqual(
-        before + DISCORD_LINK_CODE_TTL_MS,
+      await expect(
+        service.completeServerLink(OWNER, "code-1", stateFrom(url)),
+      ).rejects.toMatchObject({ code: ErrorCodes.AUTH.FORBIDDEN.code });
+      expect(tournamentRepo.linkDiscordServer).not.toHaveBeenCalled();
+    });
+
+    it("refuses a tournament completed in the meantime", async () => {
+      const { url } = await service.startServerLink("league", "spring-cup", OWNER);
+      tournamentRepo.findById.mockResolvedValue(
+        tournament({ completed: true }) as never,
       );
+
+      await expect(
+        service.completeServerLink(OWNER, "code-1", stateFrom(url)),
+      ).rejects.toMatchObject({ code: ErrorCodes.TOURNAMENT.COMPLETED.code });
+    });
+
+    it("fails when Discord rejects the code", async () => {
+      const { url } = await service.startServerLink("league", "spring-cup", OWNER);
+      fetchMock.mockResolvedValueOnce(jsonResponse({}, false, 400));
+
+      await expect(
+        service.completeServerLink(OWNER, "bad", stateFrom(url)),
+      ).rejects.toMatchObject({ code: ErrorCodes.USER.DISCORD_EXCHANGE_FAILED.code });
+      expect(tournamentRepo.linkDiscordServer).not.toHaveBeenCalled();
+    });
+
+    it("fails when Discord's reply names no server", async () => {
+      const { url } = await service.startServerLink("league", "spring-cup", OWNER);
+      discordReplies(null);
+
+      await expect(
+        service.completeServerLink(OWNER, "code-1", stateFrom(url)),
+      ).rejects.toMatchObject({ code: ErrorCodes.USER.DISCORD_EXCHANGE_FAILED.code });
+      expect(tournamentRepo.linkDiscordServer).not.toHaveBeenCalled();
+    });
+
+    it("clears the old server's role and channels when a different server is linked", async () => {
+      tournamentRepo.linkDiscordServer.mockResolvedValue("222222222222222222");
+      const { url } = await service.startServerLink("league", "spring-cup", OWNER);
+      discordReplies();
+
+      await service.completeServerLink(OWNER, "code-1", stateFrom(url));
+
+      expect(tournamentRepo.clearDiscordTargets).toHaveBeenCalledWith("tournament-1");
+      expect(draftRepo.clearChannelsByTournament).toHaveBeenCalledWith("tournament-1");
+    });
+
+    it("keeps the role and channels when the same server is linked again", async () => {
+      tournamentRepo.linkDiscordServer.mockResolvedValue(GUILD_ID);
+      const { url } = await service.startServerLink("league", "spring-cup", OWNER);
+      discordReplies();
+
+      await service.completeServerLink(OWNER, "code-1", stateFrom(url));
+
+      expect(tournamentRepo.clearDiscordTargets).not.toHaveBeenCalled();
+      expect(draftRepo.clearChannelsByTournament).not.toHaveBeenCalled();
     });
   });
 
   describe("unlink", () => {
     it("clears the server link and every pool's channel", async () => {
-      await service.unlink("league", "tournament", "auth0|owner");
+      await service.unlink("league", "spring-cup", OWNER);
 
       expect(tournamentRepo.unlinkDiscord).toHaveBeenCalledWith("tournament-1");
       expect(draftRepo.clearChannelsByTournament).toHaveBeenCalledWith(
@@ -119,95 +233,9 @@ describe("TournamentDiscordService", () => {
 
     it("refuses a non-organizer", async () => {
       await expect(
-        service.unlink("league", "tournament", "auth0|stranger"),
+        service.unlink("league", "spring-cup", "auth0|stranger"),
       ).rejects.toMatchObject({ code: ErrorCodes.AUTH.FORBIDDEN.code });
       expect(tournamentRepo.unlinkDiscord).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("/draftzone link", () => {
-    it("refuses someone without Manage Server, even if the server's command permissions let them run it", async () => {
-      const interaction = buildInteraction({ canManageServer: false });
-
-      await service.handleCommand(interaction);
-
-      expect(tournamentRepo.consumeDiscordLinkCode).not.toHaveBeenCalled();
-      expect(interaction.reply).toHaveBeenCalledWith(
-        expect.objectContaining({
-          content: expect.stringContaining("Manage Server"),
-        }),
-      );
-    });
-
-    it("refuses outside a server", async () => {
-      const interaction = buildInteraction({ inGuild: false });
-
-      await service.handleCommand(interaction);
-
-      expect(tournamentRepo.consumeDiscordLinkCode).not.toHaveBeenCalled();
-    });
-
-    it("reports an invalid or expired code", async () => {
-      tournamentRepo.consumeDiscordLinkCode.mockResolvedValue(null);
-      const interaction = buildInteraction();
-
-      await service.handleCommand(interaction);
-
-      expect(interaction.reply).toHaveBeenCalledWith(
-        expect.objectContaining({
-          content: expect.stringContaining("invalid or has expired"),
-        }),
-      );
-    });
-
-    it("links the server the command was run in, by the trimmed code's hash", async () => {
-      tournamentRepo.consumeDiscordLinkCode.mockResolvedValue({
-        tournamentId: "tournament-1",
-        tournamentName: "Spring Cup",
-      });
-      const interaction = buildInteraction();
-
-      await service.handleCommand(interaction);
-
-      expect(tournamentRepo.consumeDiscordLinkCode).toHaveBeenCalledWith(
-        hashInviteToken("code-123"),
-        { guildId: GUILD_ID, guildName: "Kanto League", linkedBy: "discord-user-1" },
-      );
-      expect(tournamentRepo.clearDiscordTargets).not.toHaveBeenCalled();
-      expect(interaction.reply).toHaveBeenCalledWith(
-        expect.objectContaining({
-          content: expect.stringContaining("Spring Cup"),
-        }),
-      );
-    });
-
-    it("clears the old server's role and channels when a different server is linked", async () => {
-      tournamentRepo.consumeDiscordLinkCode.mockResolvedValue({
-        tournamentId: "tournament-1",
-        tournamentName: "Spring Cup",
-        previousGuildId: "222222222222222222",
-      });
-
-      await service.handleCommand(buildInteraction());
-
-      expect(tournamentRepo.clearDiscordTargets).toHaveBeenCalledWith(
-        "tournament-1",
-      );
-      expect(draftRepo.clearChannelsByTournament).toHaveBeenCalledWith(
-        "tournament-1",
-      );
-    });
-
-    it("keeps the role and channels when the same server is re-linked", async () => {
-      tournamentRepo.consumeDiscordLinkCode.mockResolvedValue({
-        tournamentId: "tournament-1",
-        tournamentName: "Spring Cup",
-        previousGuildId: GUILD_ID,
-      });
-
-      await service.handleCommand(buildInteraction());
-
-      expect(tournamentRepo.clearDiscordTargets).not.toHaveBeenCalled();
     });
   });
 });

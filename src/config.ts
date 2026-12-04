@@ -17,7 +17,6 @@ const requiredEnvVars = [
 const optionalEnvVars = [
   "DISCORD_TOKEN",
   "GEMINI_API_KEY",
-  "APPLICATION_ID",
   "DISCORD_DISABLED",
   "AWS_ACCESS_KEY_ID",
   "AWS_SECRET_ACCESS_KEY",

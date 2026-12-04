@@ -106,7 +106,6 @@ async function buildEnabledService(
     channels: { fetch: jest.fn() },
     on: jest.fn(),
     once: jest.fn(),
-    application: { commands: { create: jest.fn().mockResolvedValue({}) } },
   } as unknown as jest.Mocked<Client>;
 
   const service = new DiscordService(
@@ -289,79 +288,6 @@ describe("DiscordService", () => {
 
       expect(result).toBe(false);
       expect(member.roles.add).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("registerCommand", () => {
-    const definition = { name: "draftzone", description: "tools" } as any;
-
-    function chatInput(commandName: string) {
-      return {
-        isChatInputCommand: () => true,
-        isButton: () => false,
-        commandName,
-        replied: false,
-        deferred: false,
-        reply: jest.fn().mockResolvedValue(undefined),
-      };
-    }
-
-    it("publishes the command once the bot is ready", async () => {
-      const { service, client } = await buildEnabledService([]);
-
-      service.registerCommand(definition, jest.fn());
-
-      expect(client.application!.commands.create).toHaveBeenCalledWith(
-        definition,
-      );
-    });
-
-    it("routes a slash command to its handler", async () => {
-      const { service, client } = await buildEnabledService([]);
-      const handler = jest.fn().mockResolvedValue(undefined);
-      service.registerCommand(definition, handler);
-      const listener = (client.on as jest.Mock).mock.calls.find(
-        ([event]) => event === "interactionCreate",
-      )[1];
-
-      const interaction = chatInput("draftzone");
-      await listener(interaction);
-      await new Promise((resolve) => setImmediate(resolve));
-
-      expect(handler).toHaveBeenCalledWith(interaction);
-    });
-
-    it("replies privately when a handler throws", async () => {
-      const { service, client } = await buildEnabledService([]);
-      service.registerCommand(
-        definition,
-        jest.fn().mockRejectedValue(new Error("boom")),
-      );
-      const listener = (client.on as jest.Mock).mock.calls.find(
-        ([event]) => event === "interactionCreate",
-      )[1];
-
-      const interaction = chatInput("draftzone");
-      await listener(interaction);
-      await new Promise((resolve) => setImmediate(resolve));
-
-      expect(interaction.reply).toHaveBeenCalledWith(
-        expect.objectContaining({ flags: expect.anything() }),
-      );
-    });
-
-    it("does not publish when the integration is disabled", async () => {
-      const client = {
-        on: jest.fn(),
-        once: jest.fn(),
-        application: { commands: { create: jest.fn() } },
-      } as unknown as jest.Mocked<Client>;
-      const service = new DiscordService(client, buildConfigService({}));
-      await service.onModuleInit();
-
-      service.registerCommand(definition, jest.fn());
-
-      expect(client.application!.commands.create).not.toHaveBeenCalled();
     });
   });
 
