@@ -18,7 +18,7 @@ import { NameMatch, NameMatcher } from "./name-matcher";
 import { parseSheet } from "./sheet-parser";
 
 const SHEET_URL =
-  /^https:\/\/docs\.google\.com\/spreadsheets\/d\/(e\/)?([A-Za-z0-9_-]{10,})/;
+  /^(?:https?:\/\/)?(?:www\.)?docs\.google\.com\/spreadsheets\/(?:u\/\d+\/)?d\/(e\/)?([A-Za-z0-9_-]{10,})/;
 const FETCH_TIMEOUT_MS = 10_000;
 const ALLOWED_HOSTS = /(^|\.)(docs\.google\.com|googleusercontent\.com)$/;
 

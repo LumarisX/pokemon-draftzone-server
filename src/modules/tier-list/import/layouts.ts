@@ -100,16 +100,33 @@ function tierColumns(rows: string[][], { strict, loose }: Recognizer): LayoutRes
       costRow = header + 1;
   }
 
+  const from = (costRow >= 0 ? costRow : header) + 1;
+  const headingCols: number[] = [];
+  for (let col = 0; col < width; col++) if (rows[header][col]) headingCols.push(col);
+
   const tiers: ImportedTier[] = [];
   let score = 0;
-  for (let col = 0; col < width; col++) {
+  headingCols.forEach((col, index) => {
     const heading = rows[header][col];
-    if (!heading) continue;
+    const end = headingCols[index + 1] ?? width;
+    let nameCol = col;
+    let cells: SheetCell[] = [];
+    let pokemon: SheetCell[] = [];
+    for (let candidate = col; candidate < end; candidate++) {
+      const values = columnValues(rows, candidate, from);
+      const recognized = values.filter((cell) => strict(cell.text));
+      if (recognized.length > pokemon.length) {
+        nameCol = candidate;
+        cells = values;
+        pokemon = recognized;
+      }
+    }
+    if (!pokemon.length) return;
     const parsed = parseHeading(heading);
-    const cost = costRow >= 0 ? numeric(rows[costRow][col]) : parsed.cost;
-    const cells = columnValues(rows, col, (costRow >= 0 ? costRow : header) + 1);
-    const pokemon = cells.filter((cell) => strict(cell.text));
-    if (!pokemon.length) continue;
+    const cost =
+      costRow >= 0
+        ? (numeric(rows[costRow][col]) ?? numeric(rows[costRow][nameCol]))
+        : parsed.cost;
     const strays = cells.filter((cell) => !loose(cell.text)).length;
     score += pokemon.length - strays * 0.5;
     tiers.push({
@@ -118,7 +135,7 @@ function tierColumns(rows: string[][], { strict, loose }: Recognizer): LayoutRes
       banned: BANNED.test(heading),
       entries: cells,
     });
-  }
+  });
   return tiers.length >= 2
     ? { layout: "tier-columns", tiers, score: score + 0.5 }
     : null;
@@ -242,16 +259,31 @@ function tierBlocks(rows: string[][], { strict, loose }: Recognizer): LayoutResu
   return { layout: "tier-blocks", tiers: used, score };
 }
 
+function withoutRepeatLists(result: LayoutResult): LayoutResult {
+  const key = (entry: ImportedEntry) => entry.text.trim().toLowerCase();
+  const tiers = [...result.tiers];
+  for (let index = tiers.length - 1; index >= 0; index--) {
+    const tier = tiers[index];
+    if (tier.banned || !tier.entries.length) continue;
+    const elsewhere = new Set(
+      tiers.filter((other) => other !== tier).flatMap((other) => other.entries.map(key)),
+    );
+    if (tier.entries.every((entry) => elsewhere.has(key(entry)))) tiers.splice(index, 1);
+  }
+  return tiers.length >= 2 ? { ...result, tiers } : result;
+}
+
 export function detectLayouts(
   rows: string[][],
   recognizer: Recognizer,
 ): LayoutResult[] {
-  const results: LayoutResult[] = [];
+  const found: LayoutResult[] = [];
   const columns = tierColumns(rows, recognizer);
-  if (columns) results.push(columns);
-  results.push(...nameValueRows(rows, recognizer));
+  if (columns) found.push(columns);
+  found.push(...nameValueRows(rows, recognizer));
   const blocks = tierBlocks(rows, recognizer);
-  if (blocks) results.push(blocks);
+  if (blocks) found.push(blocks);
+  const results = found.map(withoutRepeatLists);
 
   const best = new Map<LayoutId, LayoutResult>();
   for (const result of results) {

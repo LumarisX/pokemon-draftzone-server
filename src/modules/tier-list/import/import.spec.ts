@@ -83,7 +83,12 @@ describe("NameMatcher", () => {
     ["Mega Lucario Z", "lucariomegaz"],
     ["Mega-Absol-Z", "absolmegaz"],
     ["Garchomp Z Mega", "garchompmegaz"],
-  ])("matches the lettered Mega %s", (text, id) => {
+    ["Indeedee-Female", "indeedeef"],
+    ["Indeedee-Male", "indeedee"],
+    ["Basculegion (F)", "basculegionf"],
+    ["Nidoran Male", "nidoranm"],
+    ["Paldean Tauros Aqua", "taurospaldeaaqua"],
+  ])("matches the spelled-out forme %s", (text, id) => {
     expect(new NameMatcher(getRuleset("ZA NatDex")).match(text)).toMatchObject({
       status: "matched",
       pokemon: [expect.objectContaining({ id })],
@@ -286,6 +291,37 @@ describe("detectLayouts", () => {
     ]);
   });
 
+  it("finds each tier's Pokémon beside a merged heading", () => {
+    const rows = parseSheet(
+      [
+        ",,20 Points,,,,19 Points,,,,Drafted",
+        ",,,0445,Garchomp,,,0983,Kingambit,,Garchomp",
+        ",,,0479.002,Rotom-Wash,,,0645.001,Lando-T,,Kingambit",
+        ",,,,,,,0748,Toxapex,,",
+      ].join("\n"),
+    );
+
+    const [best] = detectLayouts(rows, recognizer(matcher));
+
+    expect(best.layout).toBe("tier-columns");
+    expect(
+      best.tiers.map((tier) => [tier.name, tier.cost, tier.entries.map((entry) => entry.text)]),
+    ).toEqual([
+      ["20 pts", 20, ["Garchomp", "Rotom-Wash"]],
+      ["19 pts", 19, ["Kingambit", "Lando-T", "Toxapex"]],
+    ]);
+  });
+
+  it("keeps a banned list that repeats tiered Pokémon", () => {
+    const rows = parseSheet(
+      ["S (20),A (15),Banned", "Garchomp,Rotom-Wash,Garchomp", "Kingambit,Lando-T,"].join("\n"),
+    );
+
+    const [best] = detectLayouts(rows, recognizer(matcher));
+
+    expect(best.tiers.map((tier) => tier.name)).toEqual(["S", "A", "Banned"]);
+  });
+
   it("marks a Tera Captain column as an addon", () => {
     const rows = parseSheet(
       ["Pokemon,Tier,Tera Captain", "Garchomp,S,", "Kingambit,S,Y", "Toxapex,A,x"].join("\n"),
@@ -352,6 +388,17 @@ describe("sheetExportUrl", () => {
         "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOp/edit#gid=12345",
       ),
     ).toBe(
+      "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOp/export?format=csv&gid=12345",
+    );
+  });
+
+  it.each([
+    "docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOp/edit#gid=12345",
+    "http://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOp/edit#gid=12345",
+    "www.docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOp/edit#gid=12345",
+    "https://docs.google.com/spreadsheets/u/0/d/1AbCdEfGhIjKlMnOp/htmlview#gid=12345",
+  ])("reads the link %s", (link) => {
+    expect(sheetExportUrl(link)).toBe(
       "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOp/export?format=csv&gid=12345",
     );
   });

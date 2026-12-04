@@ -23,6 +23,7 @@ const REGIONS: [RegExp, string][] = [
   [/^galarian\s+(.+)$/i, "$1-Galar"],
   [/^hisuian\s+(.+)$/i, "$1-Hisui"],
   [/^paldean\s+(.+)$/i, "$1-Paldea"],
+  [/^paldean\s+(\S+)[\s-]+(\S+)$/i, "$1-Paldea-$2"],
 ];
 
 const FORME_SPELLINGS: [RegExp, string][] = [
@@ -34,6 +35,9 @@ const FORME_SPELLINGS: [RegExp, string][] = [
   [/^therian\s+(.+)$/i, "$1-Therian"],
   [/^incarnate\s+(.+)$/i, "$1"],
   [/^(.+?)[\s-]+i(ncarnate)?$/i, "$1"],
+  [/^(.+?)(?:[\s-]+|\s*\(\s*)(female|f|♀)\s*\)?$/i, "$1-F"],
+  [/^(.+?)(?:[\s-]+|\s*\(\s*)(male|m|♂)\s*\)?$/i, "$1-M"],
+  [/^(.+?)(?:[\s-]+|\s*\(\s*)(male|m|♂)\s*\)?$/i, "$1"],
   [/^mega[\s-]+(.+?)[\s-]+([xyz])$/i, "$1-Mega-$2"],
   [/^(.+?)[\s-]+([xyz])[\s-]+mega$/i, "$1-Mega-$2"],
   [/^shadow\s+rider\s+(.+)$/i, "$1-Shadow"],
