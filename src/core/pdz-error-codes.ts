@@ -727,24 +727,3 @@ export const ErrorCodes = {
     },
   },
 } as const;
-
-export type ErrorCodePath =
-  | keyof typeof ErrorCodes.LEAGUE
-  | keyof typeof ErrorCodes.TEAM
-  | keyof typeof ErrorCodes.DRAFT
-  | keyof typeof ErrorCodes.STAGE
-  | keyof typeof ErrorCodes.SYSTEM
-  | keyof typeof ErrorCodes.VALIDATION
-  | keyof typeof ErrorCodes.AUTH
-  | keyof typeof ErrorCodes.LEAGUE_AD
-  | keyof typeof ErrorCodes.TIER_LIST
-  | keyof typeof ErrorCodes.ARCHIVE
-  | keyof typeof ErrorCodes.SPECIES
-  | keyof typeof ErrorCodes.MATCHUP
-  | keyof typeof ErrorCodes.CHAT
-  | keyof typeof ErrorCodes.REPLAY
-  | keyof typeof ErrorCodes.PARAMS
-  | keyof typeof ErrorCodes.FORMAT
-  | keyof typeof ErrorCodes.FILE
-  | keyof typeof ErrorCodes.TOURNAMENT
-  | keyof typeof ErrorCodes.TEAMBUILDER;

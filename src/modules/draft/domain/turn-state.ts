@@ -9,21 +9,8 @@ import {
   generatePickOrder,
   getDocumentId,
   getDraftOrder,
-  turnsRemain,
 } from "./pick-order";
 import { canStillPick, stuckTeams } from "./tier-cost";
-
-export function isWaitingOnOwedPicks(
-  tournament: PopulatedTournament,
-  draft: PopulatedDraft,
-): boolean {
-  return (
-    draft.status === "IN_PROGRESS" &&
-    draft.sequentialTurns &&
-    draft.teams.length > 0 &&
-    !turnsRemain(draft, tournament.draftCount.max)
-  );
-}
 
 export function turnState(
   tournament: PopulatedTournament,

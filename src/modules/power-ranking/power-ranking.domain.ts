@@ -1,7 +1,5 @@
 export const GRADES = ["F", "D", "C", "B", "A", "S"] as const;
 
-export type GradeLabel = (typeof GRADES)[number];
-
 export const MAX_GRADE = GRADES.length - 1;
 
 export const FACTORS = [

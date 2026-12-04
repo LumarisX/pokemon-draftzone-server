@@ -1,5 +1,4 @@
 import {
-  DEFAULT_RULESET_ID,
   getRuleset,
   getRulesets,
   getRulesetsGrouped,
@@ -116,13 +115,6 @@ describe('legacy ruleset id aliases', () => {
     expect(getRuleset('Champions MA').name).toBe('Champions MA');
     expect(getRuleset('Champions MB').name).toBe('Champions MB');
     expect(getRuleset('Champions MC').name).toBe('Champions MC');
-  });
-});
-
-describe('champions regulations', () => {
-  it('defaults to the newest regulation', () => {
-    expect(DEFAULT_RULESET_ID).toBe('Champions MC');
-    expect(getRuleset(DEFAULT_RULESET_ID).name).toBe('Champions MC');
   });
 });
 

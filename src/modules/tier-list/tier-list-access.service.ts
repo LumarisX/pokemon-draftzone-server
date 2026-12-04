@@ -163,7 +163,3 @@ function toOwningLeague(doc: LeagueDocument): OwningLeague {
     organizers: doc.organizers ?? [],
   };
 }
-
-export function atLeast(access: TierListAccess, needed: TierListAccess): boolean {
-  return RANK[access] >= RANK[needed];
-}

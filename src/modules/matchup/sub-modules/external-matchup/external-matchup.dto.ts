@@ -70,32 +70,6 @@ export function IsMatchStatTuple(validationOptions?: ValidationOptions) {
   };
 }
 
-export class MatchStatPropertiesDto {
-  @IsNumber()
-  @IsOptional()
-  indirect?: number;
-
-  @IsNumber()
-  @IsOptional()
-  kills?: number;
-
-  @IsNumber()
-  @IsOptional()
-  teammate?: number;
-
-  @IsNumber()
-  @IsOptional()
-  deaths?: number;
-
-  @IsNumber()
-  @IsOptional()
-  brought?: number;
-
-  @IsIn(POKEMON_STATUSES)
-  @IsOptional()
-  status?: PokemonResultStatus;
-}
-
 export class ExternalMatchupDto {
   @IsString()
   @MinLength(1)

@@ -239,8 +239,6 @@ const RULESET_ALIASES: Partial<Record<RulesetId, RulesetId>> = {
   [RULESET_IDS.CHAMPIONS]: RULESET_IDS.CHAMP_MB,
 };
 
-export const DEFAULT_RULESET_ID: RulesetId = RULESET_IDS.CHAMP_MC;
-
 type Restriction = "Pentagon" | "Plus" | "Galar" | "Paldea";
 
 type LearnsetSpecies = Pick<

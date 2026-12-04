@@ -1,6 +1,5 @@
 import { Types } from "mongoose";
 import {
-  buildDraftBoards,
   calculateCanDraft,
   calculateCanDraftCounts,
   calculateCurrentPick,
@@ -193,54 +192,6 @@ describe("generatePickOrder", () => {
 
   it("returns an empty array for zero rounds", () => {
     expect(generatePickOrder(teams, 0, "snake")).toEqual([]);
-  });
-});
-
-describe("buildDraftBoards", () => {
-  it("builds a flat board with each team's picks filled in by pick order", async () => {
-    const teamA = buildTeam({ teamName: "A", pickLog: [pick("pikachu")] });
-    const teamB = buildTeam({ teamName: "B", pickLog: [] });
-    const draft = buildDraft({ teams: [teamA, teamB] });
-    const pickOrder = generatePickOrder([teamA, teamB], 2, "snake");
-
-    const { flatDraftBoard } = await buildDraftBoards(draft, pickOrder);
-
-    expect(flatDraftBoard).toEqual([
-      { teamName: "A", pokemon: { id: "pikachu", name: "Pikachu" } },
-      { teamName: "B" },
-      { teamName: "B" },
-      { teamName: "A" },
-    ]);
-  });
-
-  it("splits the flat board into rounds of `teams.length` picks each", async () => {
-    const teamA = buildTeam({ teamName: "A" });
-    const teamB = buildTeam({ teamName: "B" });
-    const draft = buildDraft({ teams: [teamA, teamB] });
-    const pickOrder = generatePickOrder([teamA, teamB], 2, "snake");
-
-    const { draftRounds } = await buildDraftBoards(draft, pickOrder);
-
-    expect(draftRounds).toHaveLength(2);
-    expect(draftRounds[0]).toHaveLength(2);
-    expect(draftRounds[1]).toHaveLength(2);
-  });
-
-  it("advances each team's own cursor independently as its picks are consumed", async () => {
-    const teamA = buildTeam({
-      teamName: "A",
-      pickLog: [pick("pikachu"), pick("charizard")],
-    });
-    const teamB = buildTeam({ teamName: "B", pickLog: [pick("bulbasaur")] });
-    const draft = buildDraft({ teams: [teamA, teamB] });
-    const pickOrder = generatePickOrder([teamA, teamB], 2, "snake");
-
-    const { flatDraftBoard } = await buildDraftBoards(draft, pickOrder);
-
-    expect(flatDraftBoard[0].pokemon?.id).toBe("pikachu");
-    expect(flatDraftBoard[1].pokemon?.id).toBe("bulbasaur");
-    expect(flatDraftBoard[2].pokemon).toBeUndefined();
-    expect(flatDraftBoard[3].pokemon?.id).toBe("charizard");
   });
 });
 

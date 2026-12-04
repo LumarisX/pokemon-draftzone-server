@@ -114,7 +114,6 @@ export type WEATHER = string;
 export type MARJORACTION = OFPOKEMON | FROMEFFECT | EFFECT;
 export type MoveData = ["move", POKEMON, MOVE, TARGET, ...MARJORACTION[]];
 export type DamageData = ["-damage", POKEMON, HPSTATUS, ...MARJORACTION[]];
-export type SetHPData = ["-sethp", POKEMON, HP, ...MARJORACTION[]];
 
 export function getSpeciesName(details: DETAILS): string {
   return details.split(",")[0];
@@ -423,64 +422,6 @@ export type KOEvent = {
   cause?: string;
   indirect: boolean;
   self: boolean;
-};
-
-export type Stats = {
-  username: string | undefined;
-  win: boolean;
-  total: {
-    kills: number;
-    deaths: number;
-    damageDealt: number;
-    damageTaken: number;
-  };
-  stats: {
-    switches: number;
-  };
-  turnChart: {
-    turn: number;
-    damage: number;
-    remaining: number;
-  }[];
-  luck: {
-    moves: {
-      total: number;
-      hits: number;
-      expected: number;
-      actual: number;
-    };
-    crits: {
-      total: number;
-      hits: number;
-      expected: number;
-      actual: number;
-    };
-    status: {
-      total: number;
-      full: number;
-      expected: number;
-      actual: number;
-    };
-  };
-  team: {
-    kills: [number, number, number];
-    status: "brought" | "survived" | "fainted";
-    moveset: string[];
-    damageDealt: [number, number, number];
-    damageTaken: [number, number, number];
-    calcLog: {
-      damageTaken: { attacker: string; move: string; hpDiff: number }[];
-      damageDealt: { target: string; move: string; hpDiff: number }[];
-    };
-    hpRestored: number;
-    formes: { detail: string; id: ID }[];
-    baseSpecies: {
-      name: string;
-      id: string;
-      formes?: string[];
-      shiny?: boolean;
-    };
-  }[];
 };
 
 function getSpecie(gen: Generation, pokemonName: string): Specie {

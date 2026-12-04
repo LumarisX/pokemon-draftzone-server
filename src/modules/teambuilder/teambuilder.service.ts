@@ -8,14 +8,6 @@ import { Injectable, Logger } from "@nestjs/common";
 import { getStatSystem, StatSystemId } from "@pdz/sets";
 import { ID, Move, TypeName } from "@pkmn/data";
 
-export interface TeambuilderItem {
-  readonly id: string;
-  readonly pngId: string;
-  readonly name: string;
-  readonly desc: string;
-  readonly tags: string[];
-}
-
 function getStatSystemPayload(id: StatSystemId) {
   const system = getStatSystem(id);
   return {

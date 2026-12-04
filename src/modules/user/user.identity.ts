@@ -1,4 +1,3 @@
-export const DISCORD_NAME_MAX = 37;
 export const GAME_NAME_MAX = 32;
 export const DISPLAY_NAME_MIN = 2;
 export const DISPLAY_NAME_MAX = 24;

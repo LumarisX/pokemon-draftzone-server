@@ -1,4 +1,3 @@
-import { getName } from "@modules/data/domain/pokedex";
 import { PopulatedDraft, PopulatedTeam } from "@modules/draft/draft.repository";
 import { PickLogEntity } from "@modules/team/team.schema";
 import mongoose from "mongoose";
@@ -14,13 +13,6 @@ export function getDocumentId(
     ? value.toString()
     : value._id.toString();
 }
-
-export type DraftPick = {
-  teamName: string;
-  pokemon?: { id: string; name: string };
-};
-
-export type DraftRound = DraftPick[];
 
 export function isPreDraftStatus(status: string): boolean {
   return !["IN_PROGRESS", "PAUSED", "COMPLETED"].includes(status);
@@ -80,47 +72,6 @@ export function generatePickOrder(
     pickOrder.push(...currentRoundOrder);
   }
   return pickOrder;
-}
-
-export async function buildDraftBoards(
-  draft: PopulatedDraft,
-  pickOrder: PopulatedTeam[],
-): Promise<{ flatDraftBoard: DraftPick[]; draftRounds: DraftRound[] }> {
-  const initialTeamOrder = getDraftOrder(draft);
-  const teamDraftCursors = new Map<string, number>();
-  initialTeamOrder.forEach((t) => teamDraftCursors.set(t._id.toString(), 0));
-
-  const flatDraftBoard: DraftPick[] = [];
-  for (let i = 0; i < pickOrder.length; i++) {
-    const team = pickOrder[i];
-    const draftPick: DraftPick = {
-      teamName: team.teamName,
-    };
-
-    const teamId = team._id.toString();
-    const cursor = teamDraftCursors.get(teamId)!;
-    if (team.pickLog[cursor]) {
-      const pokemonId = getPokemonIdFromDraft(team.pickLog[cursor]);
-      draftPick.pokemon = {
-        id: pokemonId,
-        name: getName(pokemonId),
-      };
-      teamDraftCursors.set(teamId, cursor + 1);
-    }
-
-    flatDraftBoard.push(draftPick);
-  }
-
-  const draftRounds: DraftRound[] = [];
-  const teamsCount = initialTeamOrder.length;
-  const numberOfRounds = pickOrder.length / teamsCount;
-  for (let i = 0; i < numberOfRounds; i++) {
-    draftRounds.push(
-      flatDraftBoard.slice(i * teamsCount, (i + 1) * teamsCount),
-    );
-  }
-
-  return { flatDraftBoard, draftRounds };
 }
 
 export function calculateCanDraft(

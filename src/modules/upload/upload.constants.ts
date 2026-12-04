@@ -5,9 +5,6 @@ export const ALLOWED_IMAGE_CONTENT_TYPES = [
   "image/gif",
 ] as const;
 
-export type AllowedImageContentType =
-  (typeof ALLOWED_IMAGE_CONTENT_TYPES)[number];
-
 export const PRESIGNED_UPLOAD_EXPIRY_SECONDS = 120;
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;

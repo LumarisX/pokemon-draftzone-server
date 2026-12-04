@@ -64,25 +64,6 @@ function pickLogRoster(team: PopulatedTeam) {
   })) as { id: string; addons?: string[] }[];
 }
 
-export function getRostersBeforeRound(
-  team: PopulatedTeam,
-  context: RosterContext | undefined,
-  roundIndex?: number,
-) {
-  let roster = pickLogRoster(team);
-  const rosters = [[...roster]];
-
-  if (!context) return rosters;
-
-  const roundTrades = approvedTradesByRound(team, context);
-  for (let r = 0; r < (roundIndex ?? context.rounds.length); r++) {
-    const trades = roundTrades.get(r);
-    if (trades) roster = updateRosterWithTrades(team._id, roster, trades);
-    rosters.push([...roster]);
-  }
-  return rosters;
-}
-
 export function getRosterByRound(
   team: PopulatedTeam,
   context: RosterContext | undefined,

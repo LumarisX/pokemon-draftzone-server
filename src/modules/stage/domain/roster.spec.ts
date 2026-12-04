@@ -3,7 +3,6 @@ import { Types } from "mongoose";
 import {
   getLatestRoster,
   getRosterByRound,
-  getRostersBeforeRound,
   updateRosterWithTrades,
 } from "./roster";
 import {
@@ -240,43 +239,6 @@ describe("getLatestRoster", () => {
     const tournament = buildTournament({ trades: [rejected], currentRoundIndex: 0 });
 
     expect(getLatestRoster(team, rosterContext(tournament))).toEqual([{ id: "pikachu" }]);
-  });
-});
-
-describe("getRostersBeforeRound", () => {
-  it("returns just the raw pick log wrapped in a single-element array when there's no stage", () => {
-    const team = buildTeam([{ pokemon: { id: "pikachu" } }]);
-
-    const result = getRostersBeforeRound(team, undefined);
-
-    expect(result).toEqual([[{ id: "pikachu" }]]);
-  });
-
-  it("returns a snapshot for every round from 0 through roundIndex inclusive", () => {
-    const team = buildTeam([{ pokemon: { id: "pikachu" } }]);
-    const trade = buildTrade({
-      activeRound: 1,
-      side1: { team: team._id, pokemon: [{ id: "pikachu" }] },
-      side2: { team: new Types.ObjectId(), pokemon: [{ id: "mewtwo" }] },
-    });
-    const tournament = buildTournament({ trades: [trade] });
-
-    const result = getRostersBeforeRound(team, rosterContext(tournament), 2);
-
-    expect(result).toEqual([
-      [{ id: "pikachu" }],
-      [{ id: "pikachu" }],
-      [{ id: "mewtwo" }],
-    ]);
-  });
-
-  it("defaults to walking every round in the stage when roundIndex is omitted", () => {
-    const team = buildTeam([{ pokemon: { id: "pikachu" } }]);
-    const tournament = buildTournament({ rounds: buildRounds(2), trades: [] });
-
-    const result = getRostersBeforeRound(team, rosterContext(tournament));
-
-    expect(result).toHaveLength(3);
   });
 });
 

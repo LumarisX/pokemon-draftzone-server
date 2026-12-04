@@ -13,9 +13,6 @@ export const TOURNAMENT_LOG_TYPES = [
 
 export type TournamentLogType = (typeof TOURNAMENT_LOG_TYPES)[number];
 
-export const LOG_VISIBILITIES = ["participants", "public"] as const;
-export type LogVisibility = (typeof LOG_VISIBILITIES)[number];
-
 @Schema({ _id: false })
 export class TournamentLogTargetEntity {
   @Prop({ required: true })
