@@ -13,10 +13,13 @@ import {
   TournamentLogType,
 } from "./tournament-log.schema";
 import {
+  audienceOf,
   isLogTag,
+  LogAudience,
   tagViews,
   TournamentLogTag,
   typesForTags,
+  typesVisibleTo,
   TYPE_TAGS,
 } from "./tournament-log.tags";
 
@@ -28,6 +31,7 @@ export type LogEntryView = {
   actorName: string | null;
   type: TournamentLogType;
   tags: TournamentLogTag[];
+  audience: LogAudience;
   summary: string;
   target?: { kind: string; id?: string; name?: string };
   before?: unknown;
@@ -54,14 +58,19 @@ export class TournamentLogService {
       leagueSlug,
       tournamentSlug,
     );
-    await this.assertCanRead(tournament, sub);
+    const reader = await this.readerAudience(tournament, sub);
+    const visible = typesVisibleTo(reader);
 
     const tags = (query.tags ?? []).filter(isLogTag);
+    const tagged = tags.length ? typesForTags(tags) : null;
+    const types = tagged
+      ? visible.filter((type) => tagged.includes(type))
+      : visible;
     const limit = Math.min(query.limit ?? LOG_PAGE_SIZE, 100);
     const [docs, present] = await Promise.all([
       this.logRepo.list({
         tournamentId: tournament.id,
-        types: typesForTags(tags),
+        types,
         search: query.search,
         before: query.before,
         limit: limit + 1,
@@ -74,27 +83,30 @@ export class TournamentLogService {
       entries: page.map(toView),
       next: docs.length > limit ? page[page.length - 1].seq : null,
       tags: tagViews(
-        present.filter((type): type is TournamentLogType =>
-          (TOURNAMENT_LOG_TYPES as readonly string[]).includes(type),
+        present.filter(
+          (type): type is TournamentLogType =>
+            (TOURNAMENT_LOG_TYPES as readonly string[]).includes(type) &&
+            visible.includes(type as TournamentLogType),
         ),
       ),
       visibility: tournament.logVisibility ?? "participants",
+      reader,
     };
   }
 
-  async assertCanRead(
+  async readerAudience(
     tournament: HostedTournament,
     sub: string | undefined,
-  ): Promise<void> {
-    if (tournament.logVisibility === "public") return;
-    if (can(tournament, sub, "viewStaff")) return;
+  ): Promise<LogAudience> {
+    if (can(tournament, sub, "viewStaff")) return "organizer";
     if (sub) {
       const teams = await this.teamRepo.findAllByTournament(tournament.id);
       const coaches = teams.some(
         (team) => team.status === "approved" && canOnTeam(team, sub, "chat"),
       );
-      if (coaches) return;
+      if (coaches) return "coach";
     }
+    if (tournament.logVisibility === "public") return "public";
     throw new PDZError(ErrorCodes.TOURNAMENT.LOG_HIDDEN, { tournamentSlug: tournament.slug });
   }
 }
@@ -106,6 +118,7 @@ export function toView(doc: TournamentLogDocument): LogEntryView {
     actorName: doc.actorName ?? null,
     type: doc.type,
     tags: [...(TYPE_TAGS[doc.type] ?? [])],
+    audience: audienceOf(doc.type),
     summary: doc.summary,
     ...(doc.target && {
       target: { kind: doc.target.kind, id: doc.target.id, name: doc.target.name },

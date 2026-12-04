@@ -892,6 +892,79 @@ describe("HostedTournamentService signup", () => {
       );
     });
 
+    it("logs the approval with the seated team", async () => {
+      applicationRepo.findInTournament.mockResolvedValue(buildApplication());
+      teamRepo.create.mockImplementation(async (input) =>
+        buildCreatedTeam(input._id),
+      );
+      coachRepo.create.mockImplementation(async (input) => input as any);
+
+      await service.decideApplication(
+        LEAGUE_KEY,
+        TOURNAMENT_KEY,
+        APPLICATION_ID.toString(),
+        SUB,
+        { status: "approved" },
+      );
+
+      expect(logWriter.record).toHaveBeenCalledWith(
+        tournament,
+        SUB,
+        expect.objectContaining({
+          type: "signup.approved",
+          summary: expect.stringContaining("Approved Ash Ketchum's sign-up as"),
+        }),
+      );
+    });
+
+    it("logs a waitlist once and a sub approval", async () => {
+      applicationRepo.findInTournament.mockResolvedValue(
+        buildApplication({ intent: "sub" }),
+      );
+
+      await service.decideApplication(
+        LEAGUE_KEY,
+        TOURNAMENT_KEY,
+        APPLICATION_ID.toString(),
+        SUB,
+        { status: "waitlisted" },
+      );
+      expect(logWriter.record).toHaveBeenCalledWith(
+        tournament,
+        SUB,
+        { type: "signup.waitlisted", summary: "Waitlisted Ash Ketchum's sign-up" },
+      );
+
+      (logWriter.record as jest.Mock).mockClear();
+      applicationRepo.findInTournament.mockResolvedValue(
+        buildApplication({ intent: "sub", status: "waitlisted" }),
+      );
+      await service.decideApplication(
+        LEAGUE_KEY,
+        TOURNAMENT_KEY,
+        APPLICATION_ID.toString(),
+        SUB,
+        { status: "waitlisted" },
+      );
+      expect(logWriter.record).not.toHaveBeenCalled();
+
+      await service.decideApplication(
+        LEAGUE_KEY,
+        TOURNAMENT_KEY,
+        APPLICATION_ID.toString(),
+        SUB,
+        { status: "approved" },
+      );
+      expect(logWriter.record).toHaveBeenCalledWith(
+        tournament,
+        SUB,
+        expect.objectContaining({
+          type: "signup.approved",
+          summary: "Approved Ash Ketchum's sign-up as a sub",
+        }),
+      );
+    });
+
     it("does not seat again when the re-read inside the transaction shows a team", async () => {
       applicationRepo.findInTournament
         .mockResolvedValueOnce(buildApplication())
@@ -1869,7 +1942,7 @@ describe("HostedTournamentService settings", () => {
   });
 
   describe("the action log", () => {
-    it("records what changed once sign-ups are open", async () => {
+    it("records what changed", async () => {
       await service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
         pointTotal: 120,
         reason: "League vote",
@@ -1930,9 +2003,26 @@ describe("HostedTournamentService settings", () => {
       expect(unlocks[0][2]).toMatchObject({ target: { id: "draft" } });
     });
 
-    it("stays quiet for a setting nobody plays by", async () => {
+    it("logs that a long text setting changed without copying it", async () => {
       await service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
         description: "New blurb",
+      });
+
+      expect(logWriter.record).toHaveBeenCalledWith(
+        tournament,
+        "auth0|owner",
+        expect.objectContaining({
+          type: "settings.changed",
+          details: {
+            changes: [{ field: "description", label: "Description" }],
+          },
+        }),
+      );
+    });
+
+    it("stays quiet when a saved setting did not change", async () => {
+      await service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+        name: tournament.name,
       });
 
       expect(logWriter.record).not.toHaveBeenCalled();

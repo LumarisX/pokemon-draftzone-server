@@ -5,6 +5,7 @@ import { HostedTournamentCoreModule } from "@modules/tournament/sub-modules/host
 import { LeagueMatchupModule } from "@modules/matchup/sub-modules/league-matchup/league-matchup.module";
 import { StageCoreModule } from "@modules/stage/stage-core.module";
 import { TeamModule } from "@modules/team/team.module";
+import { TournamentLogCoreModule } from "@modules/tournament-log/tournament-log-core.module";
 import { forwardRef, Module } from "@nestjs/common";
 import { DraftCoreModule } from "./draft-core.module";
 import { DraftEngineService } from "./draft-engine.service";
@@ -25,6 +26,7 @@ import { DraftService } from "./draft.service";
     StageCoreModule,
     LeagueMatchupModule,
     DiscordModule,
+    TournamentLogCoreModule,
     forwardRef(() => AgendaModule),
   ],
   controllers: [

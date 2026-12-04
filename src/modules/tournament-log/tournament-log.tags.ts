@@ -10,6 +10,9 @@ export const TOURNAMENT_LOG_TAGS = {
   "tier-list": { label: "Tier List" },
   settings: { label: "Settings" },
   unlock: { label: "Unlocks", attention: true },
+  "sign-ups": { label: "Sign-Ups" },
+  teams: { label: "Teams" },
+  pools: { label: "Pools" },
 } as const satisfies Record<string, { label: string; attention?: true }>;
 
 export type TournamentLogTag = keyof typeof TOURNAMENT_LOG_TAGS;
@@ -22,7 +25,52 @@ export const TYPE_TAGS: Record<TournamentLogType, readonly TournamentLogTag[]> =
   "tier-list.reverted": ["tier-list"],
   "settings.unlocked": ["settings", "unlock"],
   "settings.changed": ["settings"],
+  "signup.approved": ["sign-ups"],
+  "signup.waitlisted": ["sign-ups"],
+  "signup.denied": ["sign-ups"],
+  "signup.reopened": ["sign-ups"],
+  "team.coach-replaced": ["teams"],
+  "team.removed": ["teams"],
+  "teams.assigned": ["teams"],
+  "pool.created": ["pools"],
+  "pool.deleted": ["pools"],
+  "pool.changed": ["pools"],
 };
+
+export const LOG_AUDIENCES = ["public", "coach", "organizer"] as const;
+
+export type LogAudience = (typeof LOG_AUDIENCES)[number];
+
+export const TYPE_AUDIENCE: Record<TournamentLogType, LogAudience> = {
+  "tier-list.attached": "public",
+  "tier-list.swapped": "public",
+  "tier-list.edited": "public",
+  "tier-list.pulled": "public",
+  "tier-list.reverted": "public",
+  "settings.unlocked": "public",
+  "settings.changed": "public",
+  "pool.created": "public",
+  "pool.deleted": "public",
+  "pool.changed": "public",
+  "signup.approved": "coach",
+  "team.coach-replaced": "coach",
+  "team.removed": "coach",
+  "teams.assigned": "coach",
+  "signup.waitlisted": "organizer",
+  "signup.denied": "organizer",
+  "signup.reopened": "organizer",
+};
+
+export function audienceOf(type: TournamentLogType): LogAudience {
+  return TYPE_AUDIENCE[type] ?? "organizer";
+}
+
+export function typesVisibleTo(reader: LogAudience): TournamentLogType[] {
+  const rank = LOG_AUDIENCES.indexOf(reader);
+  return (Object.keys(TYPE_AUDIENCE) as TournamentLogType[]).filter(
+    (type) => LOG_AUDIENCES.indexOf(TYPE_AUDIENCE[type]) <= rank,
+  );
+}
 
 export function isLogTag(tag: string): tag is TournamentLogTag {
   return Object.prototype.hasOwnProperty.call(TOURNAMENT_LOG_TAGS, tag);

@@ -18,6 +18,7 @@ import { DiscordService } from "../discord/discord.service";
 import { LeagueMatchupRepository } from "../matchup/sub-modules/league-matchup/league-matchup.repository";
 import { StageRepository } from "../stage/stage.repository";
 import { TeamRepository } from "../team/team.repository";
+import { TournamentLogWriter } from "../tournament-log/tournament-log.writer";
 import { getDraftOrder } from "./domain/pick-order";
 import { getDraftDetails, isCoach } from "./domain/team-summary";
 import { DraftEngineService } from "./draft-engine.service";
@@ -128,6 +129,7 @@ describe("DraftService", () => {
   let draftEngine: jest.Mocked<DraftEngineService>;
   let discordService: jest.Mocked<DiscordService>;
   let transactions: { run: jest.Mock };
+  let logWriter: { record: jest.Mock };
   let service: DraftService;
 
   beforeEach(() => {
@@ -169,6 +171,7 @@ describe("DraftService", () => {
     transactions = {
       run: jest.fn((work: () => Promise<unknown>) => work()),
     };
+    logWriter = { record: jest.fn().mockResolvedValue(undefined) };
     service = new DraftService(
       draftRepo,
       matchupRepo,
@@ -177,6 +180,7 @@ describe("DraftService", () => {
       draftEngine,
       discordService,
       transactions as unknown as TransactionRunner,
+      logWriter as unknown as TournamentLogWriter,
     );
   });
 

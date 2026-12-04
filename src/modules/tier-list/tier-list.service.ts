@@ -312,7 +312,7 @@ export class TierListService {
 
       if (tournament && unlockedLock)
         await this.lock.recordUnlock(tournament, sub, dto.reason);
-      if (rulesChanged && tournament && (await this.isLive(tournament)))
+      if (rulesChanged && tournament)
         await this.logWriter.record(tournament, sub, {
           type: "tier-list.edited",
           summary: `Changed the tier list's format or ruleset to ${result.format.name} · ${result.ruleset.name}`,
@@ -602,7 +602,6 @@ export class TierListService {
     const current = !!tournament && tournament.tierListId === tierList.id;
     const unlockedLock =
       tournament && current ? await this.lock.check(tournament, input) : false;
-    const live = tournament && current ? await this.isLive(tournament) : false;
 
     return this.transactions.run(async () => {
       const saved = await this.history.saveState({
@@ -617,7 +616,7 @@ export class TierListService {
       });
       if (tournament && unlockedLock && saved.changes.length)
         await this.lock.recordUnlock(tournament, sub, input.reason);
-      if (tournament && live && saved.changes.length)
+      if (tournament && current && saved.changes.length)
         await this.logWriter.record(tournament, sub, {
           type:
             input.logType ??
@@ -629,11 +628,6 @@ export class TierListService {
         });
       return saved;
     });
-  }
-
-  async isLive(tournament: HostedTournament): Promise<boolean> {
-    if (tournament.signUpAccess !== "closed") return true;
-    return (await this.teamRepo.countApprovedByTournament(tournament.id)) > 0;
   }
 
   private orphanedRequirements(resolved: ResolvedTierList) {

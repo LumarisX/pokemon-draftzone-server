@@ -695,7 +695,7 @@ describe("TierListService", () => {
       });
     });
 
-    it("doesn't log edits before sign-ups open", async () => {
+    it("logs edits before sign-ups open", async () => {
       tierListRepo.findById.mockResolvedValue(
         buildTierList({
           tournamentId: "tournament-1",
@@ -710,7 +710,11 @@ describe("TierListService", () => {
         tiers: [{ id: tierId("S"), name: "S", cost: 25, pokemon: [] }],
       } as UpdateTierListDto);
 
-      expect(logWriter.record).not.toHaveBeenCalled();
+      expect(logWriter.record).toHaveBeenCalledWith(
+        expect.anything(),
+        "auth0|organizer",
+        expect.objectContaining({ type: "tier-list.edited" }),
+      );
     });
 
     it("reports requirements left pointing at a deleted tier", async () => {

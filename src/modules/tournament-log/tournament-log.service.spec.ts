@@ -109,8 +109,49 @@ describe("TournamentLogService", () => {
     await service.list("l", "t", "auth0|coach", { search: "Garchomp" });
 
     expect(logRepo.list).toHaveBeenCalledWith(
-      expect.objectContaining({ search: "Garchomp", types: [] }),
+      expect.objectContaining({ search: "Garchomp" }),
     );
+  });
+
+  it("shows each reader only the entries their level allows", async () => {
+    tournamentRepo.findBySlug.mockResolvedValue(tournament({ logVisibility: "public" }));
+
+    const typesFor = async (sub: string | undefined) => {
+      logRepo.list.mockClear();
+      const result = await service.list("l", "t", sub, {});
+      return { types: logRepo.list.mock.calls[0][0].types!, reader: result.reader };
+    };
+
+    const stranger = await typesFor(undefined);
+    expect(stranger.reader).toBe("public");
+    expect(stranger.types).toContain("settings.changed");
+    expect(stranger.types).not.toContain("signup.approved");
+    expect(stranger.types).not.toContain("signup.denied");
+
+    const coach = await typesFor("auth0|coach");
+    expect(coach.reader).toBe("coach");
+    expect(coach.types).toContain("signup.approved");
+    expect(coach.types).not.toContain("signup.denied");
+
+    const organizer = await typesFor("auth0|organizer");
+    expect(organizer.reader).toBe("organizer");
+    expect(organizer.types).toContain("signup.denied");
+  });
+
+  it("finds nothing when a tag holds only entries above the reader", async () => {
+    tournamentRepo.findBySlug.mockResolvedValue(tournament({ logVisibility: "public" }));
+
+    await service.list("l", "t", undefined, { tags: ["sign-ups"] });
+
+    expect(logRepo.list).toHaveBeenCalledWith(expect.objectContaining({ types: [] }));
+  });
+
+  it("hides tags whose entries the reader cannot see", async () => {
+    logRepo.typesIn.mockResolvedValue(["settings.changed", "signup.denied"]);
+
+    const result = await service.list("l", "t", "auth0|coach", {});
+
+    expect(result.tags.map((tag) => tag.id)).toEqual(["settings"]);
   });
 
   it("tags each entry and lists only the tags this log has", async () => {

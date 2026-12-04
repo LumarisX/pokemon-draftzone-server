@@ -1,3 +1,4 @@
+import { TournamentLogType } from "@modules/tournament-log/tournament-log.schema";
 import { HostedTournament } from "./hosted-tournament.domain";
 import {
   LockableSection,
@@ -12,8 +13,8 @@ export const SECTION_LABELS: Record<LockableSection, string> = {
 export type SettingChange = {
   field: string;
   label: string;
-  before: unknown;
-  after: unknown;
+  before?: unknown;
+  after?: unknown;
 };
 
 type Watched = {
@@ -23,13 +24,46 @@ type Watched = {
   after?: (
     dto: UpdateHostedTournamentSettingsDto,
     tierName: TierName,
+    tournament: HostedTournament,
   ) => unknown;
+  opaque?: true;
 };
 
 type TierName = (tierId: string) => string;
 
 const day = (value: Date | undefined | null) =>
   value ? new Date(value).toISOString() : null;
+
+const prizes = (list: { place: number; percent: number }[] | undefined) =>
+  (list ?? []).map((share) => `Place ${share.place}: ${share.percent}%`);
+
+const questions = (
+  list: { options?: string[]; archived?: boolean }[] | undefined,
+) =>
+  (list ?? []).map((question) => ({
+    ...question,
+    options: question.options ?? [],
+    archived: question.archived ?? false,
+  }));
+
+const ads = (
+  value:
+    | {
+        advertise: boolean;
+        skillLevelRange?: { from: string; to: string };
+        prizeValue?: string;
+        platforms?: string[];
+      }
+    | undefined,
+) =>
+  value
+    ? {
+        advertise: value.advertise,
+        skillLevelRange: value.skillLevelRange ?? null,
+        prizeValue: value.prizeValue ?? null,
+        platforms: value.platforms ?? [],
+      }
+    : null;
 
 const requirements = (
   list: { tierId: string; required: number; max?: number | null }[] | undefined,
@@ -44,6 +78,63 @@ const requirements = (
     .sort((a, b) => a.tier.localeCompare(b.tier));
 
 const WATCHED: Watched[] = [
+  { field: "name", label: "Tournament name", before: (t) => t.name },
+  {
+    field: "description",
+    label: "Description",
+    before: (t) => t.description ?? "",
+    opaque: true,
+  },
+  { field: "logo", label: "Logo", before: (t) => t.logo ?? null, opaque: true },
+  {
+    field: "discord",
+    label: "Discord invite",
+    before: (t) => t.discord ?? "",
+    opaque: true,
+  },
+  {
+    field: "discordSettings",
+    label: "Discord notifications",
+    before: (t) => ({
+      coachRoleId: t.discordSettings?.coachRoleId ?? null,
+      signUpChannelId: t.discordSettings?.signUpChannelId ?? null,
+      autoGrantCoachRole: t.discordSettings?.autoGrantCoachRole ?? null,
+    }),
+    after: (dto, _tierName, t) => ({
+      coachRoleId: dto.discordSettings!.coachRoleId ?? null,
+      signUpChannelId: dto.discordSettings!.signUpChannelId ?? null,
+      autoGrantCoachRole:
+        dto.discordSettings!.autoGrantCoachRole ??
+        t.discordSettings?.autoGrantCoachRole ??
+        null,
+    }),
+    opaque: true,
+  },
+  {
+    field: "signUpQuestions",
+    label: "Sign-up questions",
+    before: (t) => questions(t.signUpQuestions),
+    after: (dto) => questions(dto.signUpQuestions),
+    opaque: true,
+  },
+  {
+    field: "adSettings",
+    label: "Find a League listing",
+    before: (t) => ads(t.adSettings),
+    after: (dto) => ads(dto.adSettings),
+    opaque: true,
+  },
+  {
+    field: "prizeSplit",
+    label: "Prize split",
+    before: (t) => prizes(t.prizeSplit),
+    after: (dto) => prizes(dto.prizeSplit),
+  },
+  {
+    field: "completed",
+    label: "Season complete",
+    before: (t) => t.completed,
+  },
   {
     field: "draftCount",
     label: "Roster size",
@@ -126,8 +217,22 @@ const WATCHED: Watched[] = [
   },
 ];
 
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .filter(([key, entry]) => key !== "_id" && entry !== null)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, entry]) => [key, canonical(entry)]),
+    );
+  return value;
+}
+
 function same(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const plain = (value: unknown) =>
+    JSON.stringify(canonical(JSON.parse(JSON.stringify(value ?? null))));
+  return plain(a) === plain(b);
 }
 
 export function settingsChanges(
@@ -140,18 +245,57 @@ export function settingsChanges(
     if (dto[watched.field] === undefined) continue;
     const before = watched.before(tournament, tierName);
     const after = watched.after
-      ? watched.after(dto, tierName)
+      ? watched.after(dto, tierName, tournament)
       : (dto[watched.field] ?? null);
-    if (!same(before, after))
-      changes.push({ field: watched.field, label: watched.label, before, after });
+    if (same(before, after)) continue;
+    changes.push(
+      watched.opaque
+        ? { field: watched.field, label: watched.label }
+        : { field: watched.field, label: watched.label, before, after },
+    );
   }
   return changes;
 }
 
 export function describeChanges(changes: SettingChange[]): string {
+  if (changes.length === 1 && changes[0].field === "completed")
+    return changes[0].after ? "Marked the season complete" : "Reopened the season";
+  if (changes.length === 1 && changes[0].field === "rules")
+    return "Edited the rules";
   const labels = changes.map(
     (change) => change.label.charAt(0).toLowerCase() + change.label.slice(1),
   );
   if (labels.length <= 3) return `Changed ${labels.join(", ")}`;
   return `Changed ${labels.slice(0, 3).join(", ")} and ${labels.length - 3} more`;
+}
+
+export const SIGN_UP_DECISIONS: Record<
+  "pending" | "waitlisted" | "denied",
+  (name: string) => { type: TournamentLogType; summary: string }
+> = {
+  waitlisted: (name) => ({
+    type: "signup.waitlisted",
+    summary: `Waitlisted ${name}'s sign-up`,
+  }),
+  denied: (name) => ({
+    type: "signup.denied",
+    summary: `Denied ${name}'s sign-up`,
+  }),
+  pending: (name) => ({
+    type: "signup.reopened",
+    summary: `Moved ${name}'s sign-up back to pending`,
+  }),
+};
+
+export function describeAssignment(change: {
+  label: string;
+  before: string;
+  after: string;
+}): string {
+  const dropped = (value: string) => value.endsWith("· Dropped");
+  if (dropped(change.after) && !dropped(change.before))
+    return `Dropped ${change.label}`;
+  if (dropped(change.before) && !dropped(change.after))
+    return `Reinstated ${change.label} in ${change.after}`;
+  return `Moved ${change.label} from ${change.before} to ${change.after}`;
 }

@@ -73,7 +73,13 @@ import {
 import { HostedTournamentMapper } from "./hosted-tournament.mapper";
 import { HostedTournamentRepository } from "./hosted-tournament.repository";
 import { draftRulesLocked } from "./draft-rules-lock";
-import { describeChanges, SECTION_LABELS, settingsChanges } from "./settings-log";
+import {
+  describeAssignment,
+  describeChanges,
+  SECTION_LABELS,
+  settingsChanges,
+  SIGN_UP_DECISIONS,
+} from "./settings-log";
 import {
   blockedSections,
   changedSections,
@@ -170,6 +176,11 @@ export class HostedTournamentService {
       await this.teamRepo.delete(team._id);
       await this.coachRepo.deleteAllByTeam(team._id);
       await this.applicationRepo.denyAllForTeam(team._id, sub);
+      await this.logWriter.record(tournament, sub, {
+        type: "team.removed",
+        summary: `Removed ${team.teamName} (${coach.name})`,
+        target: { kind: "team", name: team.teamName },
+      });
     });
 
     return { message: "Participant removed." };
@@ -997,25 +1008,43 @@ export class HostedTournamentService {
       });
 
     if (dto.status !== "approved") {
-      return this.applicationRepo.decide(applicationId, {
-        status: dto.status,
-        decidedBy: sub,
+      const status = dto.status;
+      return this.transactions.run(async () => {
+        const decided = await this.applicationRepo.decide(applicationId, {
+          status,
+          decidedBy: sub,
+        });
+        if (application.status !== status)
+          await this.logWriter.record(
+            tournament,
+            sub,
+            SIGN_UP_DECISIONS[status](application.name),
+          );
+        return decided;
       });
     }
 
     if (application.resultingTeamId) {
-      return this.applicationRepo.decide(applicationId, {
-        status: "approved",
-        decidedBy: sub,
-      });
+      return this.transactions.run(() =>
+        this.approveWithoutSeat(
+          tournament,
+          application,
+          sub,
+          `Approved ${application.name}'s sign-up`,
+        ),
+      );
     }
 
     const seat = dto.seat ?? application.intent;
     if (seat === "sub") {
-      const decided = await this.applicationRepo.decide(applicationId, {
-        status: "approved",
-        decidedBy: sub,
-      });
+      const decided = await this.transactions.run(() =>
+        this.approveWithoutSeat(
+          tournament,
+          application,
+          sub,
+          `Approved ${application.name}'s sign-up as a sub`,
+        ),
+      );
       this.announceCoachSeated(tournament, application);
       return decided;
     }
@@ -1030,10 +1059,12 @@ export class HostedTournamentService {
       if (fresh.resultingTeamId)
         return {
           seated: false as const,
-          decided: await this.applicationRepo.decide(applicationId, {
-            status: "approved",
-            decidedBy: sub,
-          }),
+          decided: await this.approveWithoutSeat(
+            tournament,
+            fresh,
+            sub,
+            `Approved ${fresh.name}'s sign-up`,
+          ),
         };
       await this.reserveRosterRoom(tournament);
       return {
@@ -1118,7 +1149,7 @@ export class HostedTournamentService {
         });
       await this.reserveRosterRoom(tournament, placements.length);
       for (const [index, { pool }] of placements.entries())
-        await this.seatTeam(tournament, fresh[index], sub, pool);
+        await this.seatTeam(tournament, fresh[index], sub, pool, undefined, true);
     });
 
     for (const { item } of placements)
@@ -1132,12 +1163,31 @@ export class HostedTournamentService {
     };
   }
 
+  private async approveWithoutSeat(
+    tournament: HostedTournament,
+    application: TournamentApplicationDocument,
+    sub: string,
+    summary: string,
+  ) {
+    const decided = await this.applicationRepo.decide(
+      application._id.toString(),
+      { status: "approved", decidedBy: sub },
+    );
+    if (application.status !== "approved")
+      await this.logWriter.record(tournament, sub, {
+        type: "signup.approved",
+        summary,
+      });
+    return decided;
+  }
+
   private async seatTeam(
     tournament: HostedTournament,
     application: TournamentApplicationDocument,
     sub: string,
     pool: DraftDocument | null,
     teamName?: string,
+    random = false,
   ) {
     const coachId = new Types.ObjectId();
     const teamId = new Types.ObjectId();
@@ -1157,7 +1207,16 @@ export class HostedTournamentService {
         : {}),
       status: "approved",
     });
-    await this.letterTeamNames(tournament.id, team._id);
+    const shownName =
+      (await this.letterTeamNames(tournament.id, team._id)) ?? team.teamName;
+    const placement = pool
+      ? ` in ${pool.name}${random ? " at random" : ""}`
+      : "";
+    await this.logWriter.record(tournament, sub, {
+      type: "signup.approved",
+      summary: `Approved ${application.name}'s sign-up as ${shownName}${placement}`,
+      target: { kind: "team", id: team.slug, name: shownName },
+    });
 
     const coach = await this.coachRepo.create({
       _id: coachId,
@@ -1270,6 +1329,19 @@ export class HostedTournamentService {
         decidedBy: sub,
         resultingTeamId: team._id,
         resultingCoachId: incoming._id,
+      });
+
+      await this.logWriter.record(tournament, sub, {
+        type: "team.coach-replaced",
+        summary: outgoing
+          ? `Replaced ${outgoing.name} with ${application.name} on ${teamName}`
+          : `Added ${application.name} as the coach of ${teamName}`,
+        target: { kind: "team", id: updated.slug, name: teamName },
+        ...(renamed && {
+          before: { teamName: previousName },
+          after: { teamName },
+        }),
+        reason: dto.reason?.trim() || undefined,
       });
 
       return { incoming, updated, teamName };
@@ -1563,12 +1635,37 @@ export class HostedTournamentService {
     const reinstated = planned.filter(
       ({ team, status }) => status === "approved" && team.status !== "approved",
     ).length;
+    const placement = (
+      draftId: Types.ObjectId | null | undefined,
+      status: string | undefined,
+    ) => {
+      const pool = draftId ? poolsById.get(draftId.toString())?.name : undefined;
+      return status === "dropped"
+        ? `${pool ?? "No pool"} · Dropped`
+        : (pool ?? "No pool");
+    };
+    const changes = planned.flatMap(({ team, draftId, status }) => {
+      const before = placement(team.draftId, team.status);
+      const after = placement(draftId, status ?? team.status);
+      return before === after
+        ? []
+        : [{ field: team.slug, label: team.teamName, before, after }];
+    });
     await this.transactions.run(async () => {
       if (reinstated) await this.reserveRosterRoom(tournament, reinstated);
 
       for (const { team, draftId, status } of planned) {
         await this.teamRepo.update(team._id, { draftId, status });
       }
+      if (changes.length)
+        await this.logWriter.record(tournament, sub, {
+          type: "teams.assigned",
+          summary:
+            changes.length === 1
+              ? describeAssignment(changes[0])
+              : `Changed the pool or status of ${changes.length} teams`,
+          details: { changes },
+        });
     });
 
     return { message: "Update successful." };
@@ -1878,7 +1975,19 @@ export class HostedTournamentService {
     const rules = ruleSections.map(
       (rule) => new TournamentRule({ title: rule.title, body: rule.body }),
     );
-    await this.tournamentRepo.updateRules(tournament.id, rules);
+    const sections = (list: { title: string; body: string }[]) =>
+      JSON.stringify(list.map(({ title, body }) => ({ title, body })));
+    const changed = sections(tournament.rules ?? []) !== sections(rules);
+    await this.transactions.run(async () => {
+      await this.tournamentRepo.updateRules(tournament.id, rules);
+      if (changed)
+        await this.logWriter.record(tournament, sub, {
+          type: "settings.changed",
+          summary: describeChanges([{ field: "rules", label: "Rules" }]),
+          target: { kind: "settings", id: "rules", name: "Rules" },
+          details: { changes: [{ field: "rules", label: "Rules" }] },
+        });
+    });
     return { message: "Rules updated successfully" };
   }
 
@@ -2054,10 +2163,6 @@ export class HostedTournamentService {
     if (dto.logVisibility !== undefined)
       update["logVisibility"] = dto.logVisibility;
 
-    const live =
-      tournament.signUpAccess !== "closed" ||
-      (await this.teamRepo.countApprovedByTournament(tournament.id)) > 0;
-
     await this.transactions.run(async () => {
       if (outcomeWrite === "record")
         await this.teamRepo.setOutcomes(
@@ -2074,7 +2179,7 @@ export class HostedTournamentService {
           target: { kind: "settings", id: section, name: SECTION_LABELS[section] },
           reason: dto.reason,
         });
-      if (changes.length && (live || unlockedUsed.length))
+      if (changes.length)
         await this.logWriter.record(tournament, sub, {
           type: "settings.changed",
           summary: describeChanges(changes),

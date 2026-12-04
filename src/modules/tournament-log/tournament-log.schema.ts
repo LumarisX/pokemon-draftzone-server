@@ -9,6 +9,16 @@ export const TOURNAMENT_LOG_TYPES = [
   "tier-list.reverted",
   "settings.unlocked",
   "settings.changed",
+  "signup.approved",
+  "signup.waitlisted",
+  "signup.denied",
+  "signup.reopened",
+  "team.coach-replaced",
+  "team.removed",
+  "teams.assigned",
+  "pool.created",
+  "pool.deleted",
+  "pool.changed",
 ] as const;
 
 export type TournamentLogType = (typeof TOURNAMENT_LOG_TYPES)[number];

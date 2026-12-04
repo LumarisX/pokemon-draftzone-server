@@ -13,6 +13,7 @@ import { PDZPokemon } from "@modules/pokemon/pokemon.domain";
 import { StageRepository } from "@modules/stage/stage.repository";
 import { StageDocument } from "@modules/stage/stage.schema";
 import { TeamRepository } from "@modules/team/team.repository";
+import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
 import { canOnTeam } from "@modules/tournament/membership";
 import { assertCan, can } from "@modules/tournament/tournament-policy";
 import { Injectable } from "@nestjs/common";
@@ -28,6 +29,11 @@ import {
 import { getDraftOrder, isPreDraftStatus } from "./domain/pick-order";
 import { canSeeTeamPicks } from "./domain/pick-visibility";
 import { summarizePool } from "./domain/pool-overview";
+import {
+  describePoolChanges,
+  poolChanges,
+  snapshotPool,
+} from "./domain/pool-log";
 import { getDraftDetails, isCoach } from "./domain/team-summary";
 import { DraftEngineService } from "./draft-engine.service";
 import {
@@ -58,6 +64,7 @@ export class DraftService {
     private readonly draftEngine: DraftEngineService,
     private readonly discordService: DiscordService,
     private readonly transactions: TransactionRunner,
+    private readonly logWriter: TournamentLogWriter,
   ) {}
 
   private async loadContext(
@@ -414,7 +421,19 @@ export class DraftService {
     );
     assertCan(tournament, sub, "manageDrafts");
 
+    const wasOn = !draft.noTimer;
     await this.draftEngine.setNoTimer(tournament, draft, dto.noTimer);
+    if (wasOn === dto.noTimer)
+      await this.logWriter.record(tournament, sub, {
+        type: "pool.changed",
+        summary: `Turned the pick timer ${dto.noTimer ? "off" : "on"} in ${draft.name}`,
+        target: { kind: "pool", id: draft.slug, name: draft.name },
+        details: {
+          changes: [
+            { field: "noTimer", label: "Pick timer", before: wasOn, after: !dto.noTimer },
+          ],
+        },
+      });
     return { message: "Timer mode updated successfully." };
   }
 
@@ -443,7 +462,16 @@ export class DraftService {
         });
     }
 
+    const before = snapshotPool(draft);
+    const changes = poolChanges(before, dto);
     await this.draftEngine.updateSettings(tournament, draft, dto);
+    if (changes.length)
+      await this.logWriter.record(tournament, sub, {
+        type: "pool.changed",
+        summary: describePoolChanges(before.name, changes),
+        target: { kind: "pool", id: draft.slug, name: dto.name ?? before.name },
+        details: { changes },
+      });
 
     const { tournament: freshTournament, draft: freshDraft } =
       await this.loadContext(leagueSlug, tournamentSlug, poolSlug);
@@ -515,11 +543,19 @@ export class DraftService {
         reason: `This tournament already has a pool called "${name}".`,
       });
 
-    const draft = await this.draftRepo.create({
-      tournamentId: tournament.id,
-      name,
-      draftStart: start,
-      draftEnd: end,
+    const draft = await this.transactions.run(async () => {
+      const created = await this.draftRepo.create({
+        tournamentId: tournament.id,
+        name,
+        draftStart: start,
+        draftEnd: end,
+      });
+      await this.logWriter.record(tournament, sub, {
+        type: "pool.created",
+        summary: `Created the pool ${created.name}`,
+        target: { kind: "pool", id: created.slug, name: created.name },
+      });
+      return created;
     });
 
     return { poolSlug: draft.slug, name: draft.name };
@@ -556,6 +592,11 @@ export class DraftService {
         await this.teamRepo.update(team._id, { draftId: null });
       }
       await this.draftRepo.delete(draft._id);
+      await this.logWriter.record(tournament, sub, {
+        type: "pool.deleted",
+        summary: `Deleted the pool ${draft.name}`,
+        target: { kind: "pool", name: draft.name },
+      });
     });
 
     return { message: "Draft pool deleted.", unassigned: draft.teams.length };
@@ -598,6 +639,13 @@ export class DraftService {
     assertCan(tournament, sub, "manageDrafts");
 
     await this.draftEngine.setDraftOrder(tournament, draft, dto);
+    await this.logWriter.record(tournament, sub, {
+      type: "pool.changed",
+      summary: dto.useRandomSeeding
+        ? `Set the draft order in ${draft.name} to random`
+        : `Set the draft order in ${draft.name}`,
+      target: { kind: "pool", id: draft.slug, name: draft.name },
+    });
 
     const { tournament: freshTournament, draft: freshDraft } =
       await this.loadContext(leagueSlug, tournamentSlug, poolSlug);

@@ -1,8 +1,15 @@
 # Tournament Log
 
 `TournamentLogWriter.record` appends to `tournamentlogs` (per-tournament `seq` from the
-tournament's `logSeq`). Call it inside the same transaction as the change. Entries are never
+tournament's `logSeq`). Call it inside the same transaction as the change, for every
+organizer change from the tournament's creation on; there is no "once live" gate. Long text
+settings (description, questions) log the label only, not the text. Entries are never
 edited or deleted, and reads go through `TournamentLogService`, which honors `logVisibility`.
+
+Each type has a minimum reader in `TYPE_AUDIENCE` (`public` < `coach` < `organizer`); a new
+type must get one. The reader is organizer (`viewStaff`), else an approved coach, else
+`public` only when `logVisibility` is `public`; reads return only types at or below that
+level, tag chips included. Anything naming who was turned away is `organizer`.
 
 Tags are derived from the type, never stored: a new type gets an entry in `TYPE_TAGS`
 (`tournament-log.tags.ts`), and a new tag gets a label in `TOURNAMENT_LOG_TAGS`. The client

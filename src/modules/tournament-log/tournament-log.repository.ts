@@ -88,7 +88,7 @@ export class TournamentLogRepository {
     const filter: Record<string, unknown> = {
       tournament: new Types.ObjectId(query.tournamentId),
     };
-    if (query.types?.length) filter.type = { $in: query.types };
+    if (query.types) filter.type = { $in: query.types };
     if (query.before !== undefined) filter.seq = { $lt: query.before };
     const search = query.search?.trim();
     if (search) {
