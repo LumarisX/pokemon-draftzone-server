@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import {
+  calculatePokemonStandings,
   calculateTeamStandings,
   calculateTeamScore,
   standingsCuts,
@@ -446,5 +447,66 @@ describe("calculateTeamScore", () => {
     expect(teamScore.pokemonDiff).toBe(-6);
     expect(teamScore.gameDiff).toBe(-1);
     expect(teamScore.results[0]).toEqual({ outcome: "ff", score: -6 });
+  });
+});
+
+describe("calculatePokemonStandings", () => {
+  const rounds = [{ _id: new Types.ObjectId() }, { _id: new Types.ObjectId() }];
+  const team = (name: string) => ({
+    _id: new Types.ObjectId(),
+    teamName: name,
+    slug: name.toLowerCase(),
+  });
+  const home = team("Home");
+  const away = team("Away");
+  const game = (
+    homeMons: [string, object][],
+    awayMons: [string, object][] = [],
+  ) => ({
+    side1: { pokemon: new Map(homeMons) },
+    side2: { pokemon: new Map(awayMons) },
+  });
+  const matchups = [
+    {
+      slug: "m1",
+      round: rounds[1]._id,
+      side1: { team: home },
+      side2: { team: away },
+      results: [
+        game([
+          ["pikachu", { status: "fainted", kills: { direct: 2 } }],
+          ["eevee", {}],
+        ]),
+        game([["pikachu", { status: "brought", kills: { indirect: 1 } }]]),
+      ],
+    },
+  ];
+
+  it("splits each Pokémon's games, KOs and faints by round when given rounds", async () => {
+    const standings = await calculatePokemonStandings(
+      matchups as any,
+      undefined,
+      rounds as any,
+    );
+    const pikachu = standings.find((row) => row.id === "pikachu");
+    expect(pikachu?.record).toEqual({
+      brought: 2,
+      kills: 3,
+      deaths: 1,
+      diff: 2,
+    });
+    expect(pikachu?.rounds).toEqual([
+      null,
+      { games: 2, kills: 3, deaths: 1, matchupSlug: "m1", opponent: "Away" },
+    ]);
+    expect(standings.find((row) => row.id === "eevee")?.rounds).toEqual([
+      null,
+      null,
+    ]);
+  });
+
+  it("leaves rounds off when none are given", async () => {
+    const standings = await calculatePokemonStandings(matchups as any);
+    expect(standings.every((row) => row.rounds === undefined)).toBe(true);
   });
 });

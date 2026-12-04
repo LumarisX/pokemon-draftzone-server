@@ -24,6 +24,7 @@ import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-mat
 import { getLatestRoster } from "@modules/stage/domain/roster";
 import {
   captainRosterRow,
+  pokemonTierLookup,
   rosterRow,
 } from "@modules/stage/domain/roster-row";
 import { rosterContext } from "@modules/stage/domain/stage-axis";
@@ -330,6 +331,11 @@ export class HostedTournamentService {
     const roundIds = new Set(
       tournament.rounds.map((round) => round._id.toString()),
     );
+    const tierOf = pokemonTierLookup(tournament.tierList);
+    const pokemonStandings = async (matchups: PopulatedStageMatchup[]) =>
+      (
+        await calculatePokemonStandings(matchups, undefined, tournament.rounds)
+      ).map((pokemon) => ({ ...pokemon, ...tierOf(pokemon.id) }));
 
     for (const stage of composedStages) {
       const stageId = stage._id.toString();
@@ -346,7 +352,7 @@ export class HostedTournamentService {
         });
       views[stage.slug] = {
         teamStandings: { diffMode, rules, teams: teamStandings },
-        pokemonStandings: await calculatePokemonStandings(matchups),
+        pokemonStandings: await pokemonStandings(matchups),
       };
     }
 
@@ -369,7 +375,7 @@ export class HostedTournamentService {
         rules: combined.rules,
         teams: combined.teamStandings,
       },
-      pokemonStandings: await calculatePokemonStandings(allMatchups),
+      pokemonStandings: await pokemonStandings(allMatchups),
     };
 
     return {

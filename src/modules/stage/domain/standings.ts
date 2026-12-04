@@ -38,6 +38,14 @@ export type PokemonRecord = {
   diff: number;
 };
 
+export type PokemonRoundStat = {
+  games: number;
+  kills: number;
+  deaths: number;
+  matchupSlug?: string;
+  opponent?: string;
+};
+
 export type PokemonStanding = {
   id: string;
   name: string;
@@ -47,125 +55,88 @@ export type PokemonStanding = {
   teamSlug?: string;
   logo?: string;
   record: PokemonRecord;
+  rounds?: (PokemonRoundStat | null)[];
+  tier?: string;
+  tierRank?: number;
+};
+
+type PokemonTally = Omit<PokemonStanding, "record"> & {
+  brought: number;
+  kills: number;
+  deaths: number;
 };
 
 export async function calculatePokemonStandings(
   matchups: PopulatedStageMatchup[],
   filterTeamId?: string,
+  rounds?: RoundLike[],
 ): Promise<PokemonStanding[]> {
-  const pokemonStandingsMap = new Map<
-    string,
-    {
-      id: string;
-      name: string;
-      coach: string;
-      teamName: string;
-      teamId: string;
-      teamSlug?: string;
-      logo?: string;
-      brought: number;
-      kills: number;
-      deaths: number;
-    }
-  >();
+  const tallies = new Map<string, PokemonTally>();
 
   for (const matchup of matchups) {
-    if (!hasResolvedSides(matchup)) continue;
-    const team1Doc = matchup.side1.team;
-    const team2Doc = matchup.side2.team;
-    const team1Coach = team1Doc.teamName || "Unknown Coach";
-    const team2Coach = team2Doc.teamName || "Unknown Coach";
-    const team1Key = team1Doc._id.toString();
-    const team2Key = team2Doc._id.toString();
-    if (!matchup.results) continue;
+    if (!hasResolvedSides(matchup) || !matchup.results) continue;
+    const roundIndex = rounds ? roundIndexOf(matchup, rounds) : -1;
     for (const result of matchup.results) {
-      if (result.side1?.pokemon) {
-        for (const [pokemonId, stats] of result.side1.pokemon.entries()) {
-          if (filterTeamId && team1Key !== filterTeamId) continue;
-          const pokemonKey = `${pokemonId}-${team1Key}`;
-
-          if (!pokemonStandingsMap.has(pokemonKey)) {
-            pokemonStandingsMap.set(pokemonKey, {
+      for (const side of SIDES) {
+        const team = matchup[side].team;
+        const opponent = matchup[side === "side1" ? "side2" : "side1"].team;
+        const teamKey = team._id.toString();
+        const pokemon = result[side]?.pokemon;
+        if (!pokemon || (filterTeamId && teamKey !== filterTeamId)) continue;
+        for (const [pokemonId, stats] of pokemon.entries()) {
+          const key = `${pokemonId}-${teamKey}`;
+          let tally = tallies.get(key);
+          if (!tally) {
+            tally = {
               id: pokemonId,
               name: getName(pokemonId),
-              coach: team1Coach,
-              teamName: team1Doc.teamName,
-              teamId: team1Key,
-              teamSlug: team1Doc.slug,
-              logo: team1Doc.logo,
+              coach: team.teamName || "Unknown Coach",
+              teamName: team.teamName,
+              teamId: teamKey,
+              teamSlug: team.slug,
+              logo: team.logo,
               brought: 0,
               kills: 0,
               deaths: 0,
-            });
+              ...(rounds ? { rounds: Array(rounds.length).fill(null) } : {}),
+            };
+            tallies.set(key, tally);
           }
-
-          const pokemonStandings = pokemonStandingsMap.get(pokemonKey)!;
-          if (stats.status) {
-            pokemonStandings.brought += 1;
-          }
-          pokemonStandings.kills +=
+          const games = stats.status ? 1 : 0;
+          const kills =
             (stats.kills?.direct ?? 0) + (stats.kills?.indirect ?? 0);
-          if (stats.status === "fainted") {
-            pokemonStandings.deaths += 1;
-          }
-        }
-      }
-
-      if (result.side2?.pokemon) {
-        for (const [pokemonId, stats] of result.side2.pokemon.entries()) {
-          if (filterTeamId && team2Key !== filterTeamId) {
-            continue;
-          }
-
-          const pokemonKey = `${pokemonId}-${team2Key}`;
-
-          if (!pokemonStandingsMap.has(pokemonKey)) {
-            pokemonStandingsMap.set(pokemonKey, {
-              id: pokemonId,
-              name: getName(pokemonId),
-              coach: team2Coach,
-              teamName: team2Doc.teamName,
-              teamId: team2Key,
-              teamSlug: team2Doc.slug,
-              logo: team2Doc.logo,
-              brought: 0,
+          const deaths = stats.status === "fainted" ? 1 : 0;
+          tally.brought += games;
+          tally.kills += kills;
+          tally.deaths += deaths;
+          if (
+            tally.rounds &&
+            roundIndex >= 0 &&
+            roundIndex < tally.rounds.length &&
+            (games || kills)
+          ) {
+            const round = (tally.rounds[roundIndex] ??= {
+              games: 0,
               kills: 0,
               deaths: 0,
+              ...(matchup.slug ? { matchupSlug: matchup.slug } : {}),
+              opponent: opponent.teamName,
             });
-          }
-
-          const pokemonStandings = pokemonStandingsMap.get(pokemonKey)!;
-          if (stats.status) {
-            pokemonStandings.brought += 1;
-          }
-          pokemonStandings.kills +=
-            (stats.kills?.direct ?? 0) + (stats.kills?.indirect ?? 0);
-          if (stats.status === "fainted") {
-            pokemonStandings.deaths += 1;
+            round.games += games;
+            round.kills += kills;
+            round.deaths += deaths;
           }
         }
       }
     }
   }
 
-  return Array.from(pokemonStandingsMap.values())
-    .map((pokemon) => {
-      return {
-        id: pokemon.id,
-        name: pokemon.name,
-        coach: pokemon.coach,
-        teamName: pokemon.teamName,
-        teamId: pokemon.teamId,
-        teamSlug: pokemon.teamSlug,
-        logo: pokemon.logo,
-        record: {
-          brought: pokemon.brought,
-          kills: pokemon.kills,
-          deaths: pokemon.deaths,
-          diff: pokemon.kills - pokemon.deaths,
-        },
-      };
-    })
+  return Array.from(tallies.values())
+    .map(({ brought, kills, deaths, rounds: perRound, ...pokemon }) => ({
+      ...pokemon,
+      record: { brought, kills, deaths, diff: kills - deaths },
+      ...(perRound ? { rounds: perRound } : {}),
+    }))
     .sort((a, b) => {
       if (b.record.kills !== a.record.kills)
         return b.record.kills - a.record.kills;
