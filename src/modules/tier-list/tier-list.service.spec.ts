@@ -15,7 +15,7 @@ import { UpdateTierListDto, UpdateTierListSettingsDto } from "./tier-list.dto";
 import { TierListMapper } from "./tier-list.mapper";
 import { TierListRepository } from "./tier-list.repository";
 import { TierListService } from "./tier-list.service";
-import { emptyState } from "./tier-list.state";
+import { emptyState, toState } from "./tier-list.state";
 import { tierId } from "./tier-list.test-ids";
 
 function buildTierList(overrides: Partial<ConstructorParameters<typeof TierList>[0]> = {}) {
@@ -531,6 +531,97 @@ describe("TierListService", () => {
         } as UpdateTierListDto),
       ).rejects.toMatchObject({ code: "LR-TIER-005" });
       expect(tierListRepo.saveContent).not.toHaveBeenCalled();
+    });
+
+    describe("a save that started from an older version", () => {
+      const tiers = () => [
+        new Tier({ id: tierId("S"), name: "S", cost: 30 }),
+        new Tier({ id: tierId("A"), name: "A", cost: 20 }),
+      ];
+      const listWith = (version: number, placement: Record<string, string>) =>
+        buildTierList({
+          version,
+          tiers: tiers(),
+          pokemon: new Map(
+            Object.entries(placement).map(([id, tier]) => [
+              id,
+              new TierListPokemon({ name: id, tierId: tierId(tier) }),
+            ]),
+          ),
+        });
+      const mine = (
+        a: { id: string; name: string; notes?: string }[],
+        s: { id: string; name: string }[] = [],
+        aCost = 20,
+      ) =>
+        ({
+          version: 5,
+          tiers: [
+            { id: tierId("S"), name: "S", cost: 30, pokemon: s },
+            { id: tierId("A"), name: "A", cost: aCost, pokemon: a },
+          ],
+        }) as UpdateTierListDto;
+
+      beforeEach(() => {
+        revisionRepo.find.mockResolvedValue({
+          state: toState(listWith(5, { garchomp: "S", kingambit: "A" })),
+        } as never);
+      });
+
+      it("merges it when nobody changed the same thing", async () => {
+        tierListRepo.findById.mockResolvedValue(
+          listWith(6, { garchomp: "S", kingambit: "S" }),
+        );
+
+        const result = await service.updateTierList(
+          "tierlist-1",
+          "auth0|owner",
+          mine([
+            { id: "garchomp", name: "garchomp" },
+            { id: "kingambit", name: "kingambit" },
+          ]),
+        );
+
+        expect(result.merged).toBe(true);
+        expect(tierListRepo.saveContent).toHaveBeenCalledWith(expect.any(TierList), 6);
+        const saved = tierListRepo.saveContent.mock.calls[0][0] as TierList;
+        expect(saved.pokemon.get("garchomp")?.tierId).toBe(tierId("A"));
+        expect(saved.pokemon.get("kingambit")?.tierId).toBe(tierId("S"));
+      });
+
+      it("refuses it and names the Pokémon both people changed", async () => {
+        tierListRepo.findById.mockResolvedValue(
+          listWith(6, { garchomp: "S", kingambit: "S" }),
+        );
+
+        await expect(
+          service.updateTierList(
+            "tierlist-1",
+            "auth0|owner",
+            mine([{ id: "kingambit", name: "kingambit", notes: "no Supreme Overlord" }], [
+              { id: "garchomp", name: "garchomp" },
+            ]),
+          ),
+        ).rejects.toMatchObject({
+          code: "LR-TIER-005",
+          details: { conflicts: ["kingambit"] },
+        });
+        expect(tierListRepo.saveContent).not.toHaveBeenCalled();
+      });
+
+      it("refuses it when both people repriced the same tier", async () => {
+        const theirs = listWith(6, { garchomp: "S", kingambit: "A" });
+        theirs.tiers[1] = new Tier({ id: tierId("A"), name: "A", cost: 18 });
+        tierListRepo.findById.mockResolvedValue(theirs);
+
+        await expect(
+          service.updateTierList(
+            "tierlist-1",
+            "auth0|owner",
+            mine([{ id: "kingambit", name: "kingambit" }], [{ id: "garchomp", name: "garchomp" }], 22),
+          ),
+        ).rejects.toMatchObject({ code: "LR-TIER-005", details: { conflicts: ["A"] } });
+      });
     });
 
     it("keeps the state before history started as version 0", async () => {

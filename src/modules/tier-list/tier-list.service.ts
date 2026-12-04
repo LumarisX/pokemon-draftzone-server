@@ -583,6 +583,7 @@ export class TierListService {
       message: "Tier list updated successfully",
       version: saved.version,
       summary: saved.summary,
+      ...(saved.merged && { merged: true }),
       orphanedRequirements: this.orphanedRequirements(resolved),
     };
   }

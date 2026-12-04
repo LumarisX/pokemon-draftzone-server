@@ -17,8 +17,11 @@ without `unlocked`; Standings lock once any matchup has a winner).
 Tournaments always get their own copy (`copiedFrom`/`copiedFromVersion` record the upstream
 preset), never a live reference: attach or swap through `tier-list/attach`, never by writing
 `tierList` on the tournament. Every content save goes through
-`TierListHistoryService.saveState`, which refuses a stale `version` and writes a
-full-snapshot revision. Diffing and the three-way pull live in `tier-list.state.ts`. The
+`TierListHistoryService.saveState`, which writes a full-snapshot revision. A stale `edit`
+save is three-way merged against the revision it started from (`mergeStates` plus
+`tierConflicts`) and saved with `merged: true` when nobody changed the same Pokémon or tier;
+otherwise it is refused (`LR-TIER-005`, `details.conflicts` names the clashes). Other kinds
+(revert, pull, import) are still refused when stale. Diffing and the three-way pull live in `tier-list.state.ts`. The
 importer (`import/`) parses pasted sheets, detects the layout and matches names; nothing is
 written until the client saves the reviewed result.
 

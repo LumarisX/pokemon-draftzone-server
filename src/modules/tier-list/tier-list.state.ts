@@ -489,3 +489,41 @@ export function mergeStates(
   const state: TierListState = { tiers, pokemon, banned };
   return { state, changes: diffStates(current, state), conflicts };
 }
+
+export function tierConflicts(
+  base: TierListState,
+  mine: TierListState,
+  theirs: TierListState,
+): string[] {
+  const toMine = matchTiers(base.tiers, mine.tiers);
+  const toTheirs = matchTiers(base.tiers, theirs.tiers);
+  const changed = (from: TierState, to: TierState) =>
+    from.name !== to.name || from.cost !== to.cost;
+  const touched = (baseTier: TierState, side: TierListState, tier: TierState) =>
+    changed(baseTier, tier) ||
+    Object.entries(side.pokemon).some(
+      ([id, entry]) =>
+        entry.tierId === tier.id && base.pokemon[id]?.tierId !== baseTier.id,
+    );
+
+  const conflicts: string[] = [];
+  for (const baseTier of base.tiers) {
+    const mineTier = mine.tiers.find((tier) => tier.id === toMine.get(baseTier.id));
+    const theirsTier = theirs.tiers.find(
+      (tier) => tier.id === toTheirs.get(baseTier.id),
+    );
+    if (mineTier && theirsTier) {
+      if (
+        changed(baseTier, mineTier) &&
+        changed(baseTier, theirsTier) &&
+        changed(mineTier, theirsTier)
+      )
+        conflicts.push(baseTier.name);
+    } else if (mineTier) {
+      if (touched(baseTier, mine, mineTier)) conflicts.push(baseTier.name);
+    } else if (theirsTier) {
+      if (touched(baseTier, theirs, theirsTier)) conflicts.push(baseTier.name);
+    }
+  }
+  return conflicts;
+}

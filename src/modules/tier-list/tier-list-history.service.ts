@@ -8,9 +8,11 @@ import { TierListRepository } from "./tier-list.repository";
 import {
   applyState,
   diffStates,
+  mergeStates,
   summarizeChanges,
   TierListChange,
   TierListState,
+  tierConflicts,
   toState,
 } from "./tier-list.state";
 
@@ -18,6 +20,7 @@ export type SavedContent = {
   version: number;
   changes: TierListChange[];
   summary: string;
+  merged?: boolean;
 };
 
 @Injectable()
@@ -39,7 +42,11 @@ export class TierListHistoryService {
   }): Promise<SavedContent> {
     const { tierList } = input;
     const before = toState(tierList);
-    const changes = diffStates(before, input.next);
+    const merged = input.expectedVersion !== tierList.version;
+    const next = merged
+      ? await this.mergeStale(tierList, before, input)
+      : input.next;
+    const changes = diffStates(before, next);
     const described = summarizeChanges(changes);
     const summary =
       input.kind === "revert" && input.restoredFrom !== undefined
@@ -48,10 +55,13 @@ export class TierListHistoryService {
           ? `${input.summaryPrefix}: ${described.charAt(0).toLowerCase()}${described.slice(1)}`
           : described;
 
-    if (input.expectedVersion !== tierList.version)
-      throw new PDZError(ErrorCodes.TIER_LIST.STALE);
     if (!changes.length && input.kind !== "revert")
-      return { version: tierList.version, changes, summary };
+      return {
+        version: tierList.version,
+        changes,
+        summary,
+        ...(merged && { merged }),
+      };
 
     if (tierList.version === 0)
       await this.revisionRepo.create({
@@ -64,10 +74,10 @@ export class TierListHistoryService {
         state: before,
       });
 
-    applyState(tierList, input.next);
+    applyState(tierList, next);
     const version = await this.tierListRepo.saveContent(
       tierList,
-      input.expectedVersion,
+      tierList.version,
     );
     tierList.version = version;
 
@@ -79,11 +89,30 @@ export class TierListHistoryService {
       kind: input.kind,
       summary,
       changes,
-      state: input.next,
+      state: next,
       restoredFrom: input.restoredFrom,
     });
 
-    return { version, changes, summary };
+    return { version, changes, summary, ...(merged && { merged }) };
+  }
+
+  private async mergeStale(
+    tierList: TierList,
+    current: TierListState,
+    input: { next: TierListState; expectedVersion: number; kind: RevisionKind },
+  ): Promise<TierListState> {
+    if (input.kind !== "edit" || input.expectedVersion > tierList.version)
+      throw new PDZError(ErrorCodes.TIER_LIST.STALE);
+    const base = await this.stateAt(tierList, input.expectedVersion);
+    if (!base) throw new PDZError(ErrorCodes.TIER_LIST.STALE);
+    const result = mergeStates(base, input.next, current);
+    const conflicts = [
+      ...tierConflicts(base, input.next, current),
+      ...result.conflicts.map((conflict) => conflict.name),
+    ];
+    if (conflicts.length)
+      throw new PDZError(ErrorCodes.TIER_LIST.STALE, { conflicts });
+    return result.state;
   }
 
   async recordCreated(input: {
