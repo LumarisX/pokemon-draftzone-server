@@ -10,6 +10,7 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonInteraction,
+  ChannelType,
   Client,
   EmbedBuilder,
   Guild,
@@ -43,6 +44,31 @@ export type DiscordTargets = {
   roleId?: string;
   channelIds?: (string | undefined)[];
 };
+
+export type DiscordChannelOption = {
+  id: string;
+  name: string;
+  category: string | null;
+  canPost: boolean;
+};
+
+export type DiscordRoleBlock = "position" | "permissions";
+
+export type DiscordRoleOption = {
+  id: string;
+  name: string;
+  blocked: DiscordRoleBlock | null;
+};
+
+export type DiscordGuildTargets = {
+  channels: DiscordChannelOption[];
+  roles: DiscordRoleOption[];
+};
+
+const POSTABLE_CHANNEL_TYPES = new Set<ChannelType>([
+  ChannelType.GuildText,
+  ChannelType.GuildAnnouncement,
+]);
 
 const PRIVILEGED_PERMISSIONS = [
   PermissionFlagsBits.Administrator,
@@ -208,17 +234,78 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
     return problems;
   }
 
+  async listTargets(guildId: string): Promise<DiscordGuildTargets | null> {
+    if (!this.isEnabled()) return null;
+
+    try {
+      const guild = await this.client.guilds.fetch(guildId);
+      const bot = await guild.members.fetchMe();
+      const [channels, roles] = await Promise.all([
+        guild.channels.fetch(),
+        guild.roles.fetch(),
+      ]);
+
+      const channelOptions = [...channels.values()]
+        .filter(
+          (channel): channel is NonNullable<typeof channel> =>
+            !!channel && POSTABLE_CHANNEL_TYPES.has(channel.type),
+        )
+        .map((channel) => ({
+          channel,
+          permissions: channel.permissionsFor(bot),
+        }))
+        .filter(({ permissions }) =>
+          permissions.has(PermissionFlagsBits.ViewChannel),
+        )
+        .sort(
+          (a, b) =>
+            (a.channel.parent?.rawPosition ?? -1) -
+              (b.channel.parent?.rawPosition ?? -1) ||
+            a.channel.rawPosition - b.channel.rawPosition,
+        )
+        .map(({ channel, permissions }) => ({
+          id: channel.id,
+          name: channel.name,
+          category: channel.parent?.name ?? null,
+          canPost: permissions.has(PermissionFlagsBits.SendMessages),
+        }));
+
+      const roleOptions = [...roles.values()]
+        .filter((role) => role.id !== guild.id && !role.managed)
+        .sort((a, b) => b.position - a.position)
+        .map((role) => ({
+          id: role.id,
+          name: role.name,
+          blocked: this.roleBlock(role, bot),
+        }));
+
+      return { channels: channelOptions, roles: roleOptions };
+    } catch (error) {
+      this.logger.warn(`Failed to list targets in guild ${guildId}`, error);
+      return null;
+    }
+  }
+
+  private roleBlock(role: Role, bot: GuildMember | null): DiscordRoleBlock | null {
+    if (PRIVILEGED_PERMISSIONS.some((flag) => role.permissions.has(flag)))
+      return "permissions";
+    if (!bot || role.position >= bot.roles.highest.position) return "position";
+    return null;
+  }
+
   private async roleRefusal(guild: Guild, role: Role): Promise<string | null> {
     if (role.id === guild.id) return "it is the @everyone role";
     if (role.managed) return "it is managed by an integration";
-    if (PRIVILEGED_PERMISSIONS.some((flag) => role.permissions.has(flag)))
-      return "it carries moderator or admin permissions";
 
     const bot = await guild.members.fetchMe().catch(() => null);
-    if (!bot || role.position >= bot.roles.highest.position)
-      return "the DraftZone bot's role must sit above it";
-
-    return null;
+    switch (this.roleBlock(role, bot)) {
+      case "permissions":
+        return "it carries moderator or admin permissions";
+      case "position":
+        return "the DraftZone bot's role must sit above it";
+      default:
+        return null;
+    }
   }
 
   registerButtonHandler(scope: string, handler: DiscordButtonHandler): void {

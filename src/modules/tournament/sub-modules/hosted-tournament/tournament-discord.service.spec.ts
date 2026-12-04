@@ -1,5 +1,6 @@
 import { AppCacheService } from "@core/cache/app-cache.service";
 import { ErrorCodes } from "@core/pdz-error-codes";
+import { DiscordService } from "@modules/discord/discord.service";
 import { DraftRepository } from "@modules/draft/draft.repository";
 import { ConfigService } from "@nestjs/config";
 import { createCache } from "cache-manager";
@@ -20,6 +21,13 @@ const CONFIG: Record<string, string> = {
   DISCORD_OAUTH_REDIRECT_URI: "http://localhost:4200/settings/discord",
 };
 
+const TARGETS = {
+  channels: [
+    { id: "444444444444444444", name: "sign-ups", category: "League", canPost: true },
+  ],
+  roles: [{ id: "555555555555555555", name: "Coach", blocked: null }],
+};
+
 function jsonResponse(body: unknown, ok = true, status = 200) {
   return { ok, status, json: async () => body } as unknown as Response;
 }
@@ -38,6 +46,7 @@ function tournament(overrides: Record<string, unknown> = {}) {
 describe("TournamentDiscordService", () => {
   let tournamentRepo: jest.Mocked<HostedTournamentRepository>;
   let draftRepo: jest.Mocked<DraftRepository>;
+  let discord: jest.Mocked<DiscordService>;
   let config: Record<string, string>;
   let service: TournamentDiscordService;
   let fetchMock: jest.Mock;
@@ -65,11 +74,16 @@ describe("TournamentDiscordService", () => {
     draftRepo = {
       clearChannelsByTournament: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<DraftRepository>;
+    discord = {
+      listTargets: jest.fn().mockResolvedValue(TARGETS),
+      sendMessage: jest.fn().mockResolvedValue(true),
+    } as unknown as jest.Mocked<DiscordService>;
     service = new TournamentDiscordService(
       tournamentRepo,
       draftRepo,
       new AppCacheService(createCache()),
       { get: (key: string) => config[key] } as unknown as ConfigService,
+      discord,
     );
     fetchMock = jest.fn();
     global.fetch = fetchMock as unknown as typeof fetch;
@@ -218,6 +232,95 @@ describe("TournamentDiscordService", () => {
 
       expect(tournamentRepo.clearDiscordTargets).not.toHaveBeenCalled();
       expect(draftRepo.clearChannelsByTournament).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("targets", () => {
+    it("lists the linked server's channels and roles", async () => {
+      tournamentRepo.findBySlug.mockResolvedValue(
+        tournament({ discordSettings: { guildId: GUILD_ID } }) as never,
+      );
+
+      await expect(
+        service.targets("league", "spring-cup", OWNER),
+      ).resolves.toEqual(TARGETS);
+      expect(discord.listTargets).toHaveBeenCalledWith(GUILD_ID);
+    });
+
+    it("refuses when no server is linked", async () => {
+      await expect(
+        service.targets("league", "spring-cup", OWNER),
+      ).rejects.toMatchObject({ code: ErrorCodes.VALIDATION.INVALID_PARAMS.code });
+      expect(discord.listTargets).not.toHaveBeenCalled();
+    });
+
+    it("reports the server as unreachable when the bot can't read it", async () => {
+      tournamentRepo.findBySlug.mockResolvedValue(
+        tournament({ discordSettings: { guildId: GUILD_ID } }) as never,
+      );
+      discord.listTargets.mockResolvedValue(null);
+
+      await expect(
+        service.targets("league", "spring-cup", OWNER),
+      ).rejects.toMatchObject({
+        code: ErrorCodes.TOURNAMENT.DISCORD_UNREACHABLE.code,
+      });
+    });
+
+    it("refuses a non-organizer", async () => {
+      tournamentRepo.findBySlug.mockResolvedValue(
+        tournament({ discordSettings: { guildId: GUILD_ID } }) as never,
+      );
+
+      await expect(
+        service.targets("league", "spring-cup", "auth0|stranger"),
+      ).rejects.toMatchObject({ code: ErrorCodes.AUTH.FORBIDDEN.code });
+      expect(discord.listTargets).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("sendSignUpTestMessage", () => {
+    it("posts to the saved sign-up channel", async () => {
+      tournamentRepo.findBySlug.mockResolvedValue(
+        tournament({
+          name: "Spring Cup",
+          discordSettings: { guildId: GUILD_ID, signUpChannelId: "444444444444444444" },
+        }) as never,
+      );
+
+      await expect(
+        service.sendSignUpTestMessage("league", "spring-cup", OWNER),
+      ).resolves.toEqual({ delivered: true });
+      expect(discord.sendMessage).toHaveBeenCalledWith(
+        "444444444444444444",
+        expect.objectContaining({
+          content: expect.stringContaining("Spring Cup"),
+        }),
+      );
+    });
+
+    it("refuses when no sign-up channel is saved", async () => {
+      tournamentRepo.findBySlug.mockResolvedValue(
+        tournament({ discordSettings: { guildId: GUILD_ID } }) as never,
+      );
+
+      await expect(
+        service.sendSignUpTestMessage("league", "spring-cup", OWNER),
+      ).rejects.toMatchObject({ code: ErrorCodes.VALIDATION.INVALID_PARAMS.code });
+      expect(discord.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it("refuses a non-organizer", async () => {
+      tournamentRepo.findBySlug.mockResolvedValue(
+        tournament({
+          discordSettings: { guildId: GUILD_ID, signUpChannelId: "444444444444444444" },
+        }) as never,
+      );
+
+      await expect(
+        service.sendSignUpTestMessage("league", "spring-cup", "auth0|stranger"),
+      ).rejects.toMatchObject({ code: ErrorCodes.AUTH.FORBIDDEN.code });
+      expect(discord.sendMessage).not.toHaveBeenCalled();
     });
   });
 

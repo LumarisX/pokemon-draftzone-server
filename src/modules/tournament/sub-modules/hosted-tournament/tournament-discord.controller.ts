@@ -5,6 +5,7 @@ import {
   Body,
   Controller,
   Delete,
+  Get,
   HttpCode,
   HttpStatus,
   Param,
@@ -26,6 +27,29 @@ export class TournamentDiscordController {
     @User() sub: string,
   ) {
     return this.discordLink.startServerLink(leagueSlug, tournamentSlug, sub);
+  }
+
+  @Get("targets")
+  async targets(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @User() sub: string,
+  ) {
+    return this.discordLink.targets(leagueSlug, tournamentSlug, sub);
+  }
+
+  @Post("test-message")
+  @HttpCode(HttpStatus.OK)
+  async sendTestMessage(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @User() sub: string,
+  ) {
+    return this.discordLink.sendSignUpTestMessage(
+      leagueSlug,
+      tournamentSlug,
+      sub,
+    );
   }
 
   @Delete("link")

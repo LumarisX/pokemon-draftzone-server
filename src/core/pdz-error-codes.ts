@@ -707,6 +707,11 @@ export const ErrorCodes = {
       status: 409,
       message: "Power rankings locked when the season's first result came in",
     },
+    DISCORD_UNREACHABLE: {
+      code: "TRN-028",
+      status: 502,
+      message: "Could not reach your Discord server. Try again.",
+    },
   },
   TEAMBUILDER: {
     TEAM_NOT_FOUND: {

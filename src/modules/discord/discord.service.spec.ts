@@ -1,5 +1,5 @@
 import { ConfigService } from "@nestjs/config";
-import { PermissionFlagsBits, type Client } from "discord.js";
+import { ChannelType, PermissionFlagsBits, type Client } from "discord.js";
 import { DiscordService } from "./discord.service";
 
 const GUILD_ID = "guild-1";
@@ -351,6 +351,114 @@ describe("DiscordService", () => {
       ).resolves.toEqual([
         "Set the Discord server before choosing a role or channel.",
       ]);
+    });
+  });
+
+  describe("listTargets", () => {
+    function buildChannel(overrides: {
+      id: string;
+      name: string;
+      type?: ChannelType;
+      position?: number;
+      parent?: { name: string; rawPosition: number } | null;
+      permissions?: bigint[];
+    }) {
+      const permissions = overrides.permissions ?? [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.SendMessages,
+      ];
+      return {
+        id: overrides.id,
+        name: overrides.name,
+        type: overrides.type ?? ChannelType.GuildText,
+        rawPosition: overrides.position ?? 0,
+        parent: overrides.parent ?? null,
+        permissionsFor: () => ({
+          has: (flag: bigint) => permissions.includes(flag),
+        }),
+      };
+    }
+
+    async function serviceWith(
+      channels: ReturnType<typeof buildChannel>[],
+      roles: (ReturnType<typeof buildRole> & { name?: string })[],
+    ) {
+      const built = await buildEnabledService([]);
+      Object.assign(built.guild, {
+        channels: {
+          fetch: jest
+            .fn()
+            .mockResolvedValue(new Map(channels.map((c) => [c.id, c]))),
+        },
+      });
+      built.guild.roles.fetch = jest
+        .fn()
+        .mockResolvedValue(new Map(roles.map((r) => [r.id, r])));
+      return built.service;
+    }
+
+    it("lists text channels the bot can see, in category order", async () => {
+      const league = { name: "League", rawPosition: 1 };
+      const service = await serviceWith(
+        [
+          buildChannel({ id: "c-picks", name: "picks", parent: league, position: 2 }),
+          buildChannel({ id: "c-general", name: "general", position: 0 }),
+          buildChannel({ id: "c-signups", name: "sign-ups", parent: league, position: 1 }),
+          buildChannel({ id: "c-voice", name: "Voice", type: ChannelType.GuildVoice }),
+          buildChannel({ id: "c-hidden", name: "staff", permissions: [] }),
+          buildChannel({
+            id: "c-readonly",
+            name: "rules",
+            permissions: [PermissionFlagsBits.ViewChannel],
+            position: 1,
+          }),
+        ],
+        [],
+      );
+
+      const targets = await service.listTargets(GUILD_ID);
+
+      expect(targets?.channels).toEqual([
+        { id: "c-general", name: "general", category: null, canPost: true },
+        { id: "c-readonly", name: "rules", category: null, canPost: false },
+        { id: "c-signups", name: "sign-ups", category: "League", canPost: true },
+        { id: "c-picks", name: "picks", category: "League", canPost: true },
+      ]);
+    });
+
+    it("lists roles top-down and says why a role can't be granted", async () => {
+      const service = await serviceWith(
+        [],
+        [
+          { ...buildRole({ id: GUILD_ID, position: 0 }), name: "@everyone" },
+          { ...buildRole({ id: "r-coach", position: 2 }), name: "Coach" },
+          { ...buildRole({ id: "r-bot", managed: true, position: 9 }), name: "DraftZone" },
+          { ...buildRole({ id: "r-owner", position: 12 }), name: "Owner" },
+          {
+            ...buildRole({
+              id: "r-mod",
+              position: 5,
+              permissions: [PermissionFlagsBits.KickMembers],
+            }),
+            name: "Mod",
+          },
+        ],
+      );
+
+      const targets = await service.listTargets(GUILD_ID);
+
+      expect(targets?.roles).toEqual([
+        { id: "r-owner", name: "Owner", blocked: "position" },
+        { id: "r-mod", name: "Mod", blocked: "permissions" },
+        { id: "r-coach", name: "Coach", blocked: null },
+      ]);
+    });
+
+    it("returns null when the bot can't reach the server", async () => {
+      const { service, client } = await buildEnabledService([]);
+      (client.guilds.fetch as jest.Mock).mockRejectedValue(new Error("Unknown Guild"));
+
+      await expect(service.listTargets(GUILD_ID)).resolves.toBeNull();
     });
   });
 });

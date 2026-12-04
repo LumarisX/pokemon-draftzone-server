@@ -1674,7 +1674,7 @@ export class DraftEngineService {
   ): Promise<boolean> {
     if (!draft.channelId) return false;
     return this.discordService.sendMessage(draft.channelId, {
-      content: `This is a test message for **${draft.name}**. If you can see this, the channel ID is configured correctly.`,
+      content: `This is a test message for **${draft.name}**. If you can see this, picks will post here.`,
     });
   }
 

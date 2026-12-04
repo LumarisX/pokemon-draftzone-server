@@ -2,6 +2,10 @@ import { AppCacheService } from "@core/cache/app-cache.service";
 import { CacheKeys } from "@core/cache/cache-keys";
 import { PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
+import {
+  DiscordGuildTargets,
+  DiscordService,
+} from "@modules/discord/discord.service";
 import { DraftRepository } from "@modules/draft/draft.repository";
 import { assertCan } from "@modules/tournament/tournament-policy";
 import { Injectable, Logger } from "@nestjs/common";
@@ -48,6 +52,7 @@ export class TournamentDiscordService {
     private readonly draftRepo: DraftRepository,
     private readonly appCache: AppCacheService,
     private readonly config: ConfigService,
+    private readonly discord: DiscordService,
   ) {}
 
   async startServerLink(
@@ -114,6 +119,51 @@ export class TournamentDiscordService {
       await this.draftRepo.clearChannelsByTournament(tournament.id);
     }
     return { guildId: server.guildId, guildName: server.guildName };
+  }
+
+  async targets(
+    leagueSlug: string,
+    tournamentSlug: string,
+    sub: string,
+  ): Promise<DiscordGuildTargets> {
+    const tournament = await this.tournamentRepo.findBySlug(
+      leagueSlug,
+      tournamentSlug,
+    );
+    assertCan(tournament, sub, "manageSettings");
+
+    const guildId = tournament.discordSettings?.guildId;
+    if (!guildId)
+      throw new PDZError(ErrorCodes.VALIDATION.INVALID_PARAMS, {
+        reason: "Link a Discord server first.",
+      });
+
+    const targets = await this.discord.listTargets(guildId);
+    if (!targets) throw new PDZError(ErrorCodes.TOURNAMENT.DISCORD_UNREACHABLE);
+    return targets;
+  }
+
+  async sendSignUpTestMessage(
+    leagueSlug: string,
+    tournamentSlug: string,
+    sub: string,
+  ): Promise<{ delivered: boolean }> {
+    const tournament = await this.tournamentRepo.findBySlug(
+      leagueSlug,
+      tournamentSlug,
+    );
+    assertCan(tournament, sub, "manageSettings");
+
+    const channelId = tournament.discordSettings?.signUpChannelId;
+    if (!channelId)
+      throw new PDZError(ErrorCodes.VALIDATION.INVALID_PARAMS, {
+        reason: "No sign-up channel is set for this tournament.",
+      });
+
+    const delivered = await this.discord.sendMessage(channelId, {
+      content: `This is a test message for **${tournament.name}**. If you can see this, new sign-ups will post here.`,
+    });
+    return { delivered };
   }
 
   async unlink(leagueSlug: string, tournamentSlug: string, sub: string) {
