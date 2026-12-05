@@ -4,6 +4,7 @@ import { getName } from "@modules/data/domain/pokedex";
 import {
   calculateCurrentPick,
   getCurrentPickingTeam,
+  picksUntilTurn,
 } from "@modules/draft/domain/pick-order";
 import { DraftRepository } from "@modules/draft/draft.repository";
 import { DraftDocument } from "@modules/draft/draft.schema";
@@ -20,6 +21,8 @@ import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournam
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { Injectable } from "@nestjs/common";
 import {
+  AwaitingScore,
+  awaitingScoresFor,
   EntryMatchup,
   formFrom,
   NextMatch,
@@ -133,7 +136,7 @@ export class MySeasonsService {
       }
     }
 
-    const nextByTeam = await this.nextMatches(liveSeats, scoringByTeam);
+    const openByTeam = await this.openMatches(liveSeats, scoringByTeam);
 
     const tournaments = await Promise.all(
       seats.map(async ({ tournament, team, completedAt }) => {
@@ -166,7 +169,8 @@ export class MySeasonsService {
           completedByOrganizer: !!tournament.completedAt,
           startsAt: tournament.draftStart ?? null,
           form: formFrom(record?.results ?? []),
-          next: nextByTeam.get(teamId) ?? null,
+          next: openByTeam.get(teamId)?.next ?? null,
+          awaiting: openByTeam.get(teamId)?.awaiting ?? [],
           standing: completedAt
             ? null
             : (ranksByTournament.get(tournament.id)?.get(teamId) ?? null),
@@ -190,6 +194,7 @@ export class MySeasonsService {
           tournamentName: tournament.name,
           logo: team.logo ?? tournament.logo,
           discord: tournament.discord,
+          tournamentId: tournament.id,
           tournamentSlug: tournament.slug,
           leagueName: tournament.leagueName,
           leagueSlug: tournament.leagueSlug,
@@ -248,10 +253,12 @@ export class MySeasonsService {
     );
   }
 
-  private async nextMatches(
+  private async openMatches(
     seats: Seat[],
     scoringByTeam: Map<string, ScoringMatchupDocument[]>,
-  ): Promise<Map<string, NextMatch | null>> {
+  ): Promise<
+    Map<string, { next: NextMatch | null; awaiting: AwaitingScore[] }>
+  > {
     const ownTeams = new Map(
       seats.map((seat) => [seat.team._id.toString(), seat.team]),
     );
@@ -291,24 +298,27 @@ export class MySeasonsService {
       teamId ? teams.get(teamId) : undefined;
 
     return new Map(
-      open.map(({ seat, teamId, matchups }) => [
-        teamId,
-        nextMatchFor(
-          matchups.map(
-            (matchup) =>
-              ({
-                slug: matchup.slug,
-                round: matchup.round,
-                winner: matchup.winner,
-                scheduledDate: matchup.scheduledDate,
-                side1: { team: teamFor(sideTeamId(matchup, "side1")) },
-                side2: { team: teamFor(sideTeamId(matchup, "side2")) },
-              }) as unknown as EntryMatchup,
-          ),
+      open.map(({ seat, teamId, matchups }) => {
+        const entries = matchups.map(
+          (matchup) =>
+            ({
+              slug: matchup.slug,
+              round: matchup.round,
+              winner: matchup.winner,
+              scheduledDate: matchup.scheduledDate,
+              report: matchup.report,
+              side1: { team: teamFor(sideTeamId(matchup, "side1")) },
+              side2: { team: teamFor(sideTeamId(matchup, "side2")) },
+            }) as unknown as EntryMatchup,
+        );
+        return [
           teamId,
-          seat.tournament.rounds,
-        ),
-      ]),
+          {
+            next: nextMatchFor(entries, teamId, seat.tournament.rounds),
+            awaiting: awaitingScoresFor(entries, teamId, seat.tournament.rounds),
+          },
+        ];
+      }),
     );
   }
 
@@ -346,19 +356,21 @@ export class MySeasonsService {
     tournament: HostedTournament,
   ) {
     const live = pool.status === "IN_PROGRESS";
+    const rounds = tournament.draftCount?.max ?? 0;
     const populated =
       live && pool.sequentialTurns
         ? await this.draftRepo.findPopulatedById(pool._id)
         : null;
-    const picking = populated
-      ? getCurrentPickingTeam(populated, tournament.draftCount?.max ?? 0)
-      : null;
+    const picking = populated ? getCurrentPickingTeam(populated, rounds) : null;
     const current = populated ? calculateCurrentPick(populated) : null;
     return {
       status: pool.status,
       picksMade: team.pickLog?.length ?? 0,
       rosterSize: tournament.draftCount?.max ?? null,
       onClock: !!picking && picking._id.toString() === team._id.toString(),
+      picksUntil: populated
+        ? picksUntilTurn(populated, team._id.toString(), rounds)
+        : null,
       round: current ? current.round + 1 : null,
       pick: current ? current.position + 1 : null,
       deadline:

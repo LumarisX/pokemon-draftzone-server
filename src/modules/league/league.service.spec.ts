@@ -118,6 +118,41 @@ describe("LeagueService.getDirectory", () => {
   });
 });
 
+describe("LeagueService.getMyDirectory", () => {
+  it("lists leagues you run plus leagues you coach in, listed or not", async () => {
+    const run = buildLeague({ name: "Run League", slug: "run" });
+    const coached = buildLeague({ name: "Coached League", slug: "coached" });
+    const leagueRepo = {
+      findManagedBy: jest.fn().mockResolvedValue([run]),
+      findManyByIds: jest.fn().mockResolvedValue([coached]),
+    } as unknown as LeagueRepository;
+    const hostedTournamentRepo = {
+      findByParticipant: jest.fn().mockResolvedValue([
+        buildTournament({ leagueId: run._id.toString() }),
+        buildTournament({ leagueId: coached._id.toString() }),
+      ]),
+      findActiveInLeagues: jest.fn().mockResolvedValue([]),
+    } as unknown as HostedTournamentRepository;
+    const draftRepo = {
+      findAllByTournaments: jest.fn().mockResolvedValue([]),
+    } as unknown as DraftRepository;
+
+    const result = await buildService({
+      leagueRepo,
+      hostedTournamentRepo,
+      draftRepo,
+    }).getMyDirectory("auth0|coach");
+
+    expect(leagueRepo.findManyByIds).toHaveBeenCalledWith([
+      coached._id.toString(),
+    ]);
+    expect(result.leagues.map((league) => league.leagueSlug)).toEqual([
+      "coached",
+      "run",
+    ]);
+  });
+});
+
 function hostingMock(canHost = true) {
   return {
     canHost: jest.fn().mockResolvedValue(canHost),

@@ -1,129 +1,93 @@
-import { DashboardTeam, orderTeams, upNextFrom } from "./dashboard.domain";
+import { ExternalTournament } from "@modules/tournament/sub-modules/external-tournament/external-tournament.domain";
+import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
+import { externalRow, tournamentFacts } from "./dashboard.domain";
 
-const NOW = new Date("2026-11-12T12:00:00Z").getTime();
-const HOUR = 60 * 60 * 1000;
+const NOW = new Date("2026-12-05T12:00:00Z").getTime();
+const at = (hours: number) => new Date(NOW + hours * 3600 * 1000);
 
-function at(offsetHours: number): string {
-  return new Date(NOW + offsetHours * HOUR).toISOString();
-}
-
-function team(overrides: Partial<DashboardTeam> = {}): DashboardTeam {
+function hosted(overrides: Record<string, unknown> = {}): HostedTournament {
   return {
-    id: "hosted:1",
-    kind: "hosted",
-    teamName: "The Team",
-    logo: null,
-    leagueName: "PDBL",
-    tournamentName: "Season 4",
-    format: "Singles",
-    ruleset: "Gen9 NatDex",
-    pokemon: [],
-    phase: "season",
-    record: null,
-    form: [],
-    standing: null,
-    next: null,
-    draft: null,
-    startsAt: null,
-    hosted: null,
-    external: null,
+    rounds: [],
+    trades: [],
+    matchSettings: undefined,
+    signUpDeadline: at(24),
+    draftStart: undefined,
+    publicSignUpsOpen: () => true,
     ...overrides,
-  };
+  } as unknown as HostedTournament;
 }
 
-function next(when: string | null) {
-  return {
-    round: "Round 3",
-    when,
-    exactTime: !!when,
-    matchupSlug: "m3",
-    matchupId: null,
-    opponent: null,
-  };
-}
-
-function draft(onClock: boolean, deadline: string | null = null) {
-  return {
-    picksMade: 2,
-    rosterSize: 10,
-    onClock,
-    round: 3,
-    pick: 4,
-    deadline,
-  };
-}
-
-describe("upNextFrom", () => {
-  it("puts a pick on the clock ahead of a sooner match", () => {
-    const items = upNextFrom(
-      [
-        team({ id: "a", next: next(at(2)) }),
-        team({ id: "b", phase: "drafting", draft: draft(true, at(10)) }),
-      ],
+describe("tournamentFacts", () => {
+  it("finds the next round deadline still ahead", () => {
+    const facts = tournamentFacts(
+      hosted({
+        rounds: [
+          { name: "Week 1", matchDeadline: at(-24) },
+          { name: "Week 3", matchDeadline: at(96) },
+          { name: "Week 2", matchDeadline: at(48) },
+        ],
+      }),
+      "season",
       NOW,
     );
-
-    expect(items).toEqual([
-      { kind: "pick", teamId: "b", when: at(10) },
-      { kind: "match", teamId: "a", when: at(2) },
-    ]);
+    expect(facts.nextRoundDeadline).toEqual({
+      round: "Week 2",
+      when: at(48).toISOString(),
+    });
   });
 
-  it("includes matches in the next three days and leaves later ones out", () => {
-    const items = upNextFrom(
-      [
-        team({ id: "soon", next: next(at(71)) }),
-        team({ id: "later", next: next(at(73)) }),
-        team({ id: "unscheduled", next: next(null) }),
-      ],
-      NOW,
-    );
-
-    expect(items.map((item) => item.teamId)).toEqual(["soon"]);
-  });
-
-  it("keeps a match that started within the last hour", () => {
-    const items = upNextFrom(
-      [
-        team({ id: "running", next: next(at(-0.5)) }),
-        team({ id: "stale", next: next(at(-2)) }),
-      ],
-      NOW,
-    );
-
-    expect(items.map((item) => item.teamId)).toEqual(["running"]);
-  });
-
-  it("announces a draft starting within a week only before it starts", () => {
-    const items = upNextFrom(
-      [
-        team({ id: "week", phase: "upcoming", startsAt: at(100) }),
-        team({ id: "far", phase: "upcoming", startsAt: at(200) }),
-        team({ id: "started", phase: "season", startsAt: at(100) }),
-      ],
-      NOW,
-    );
-
-    expect(items).toEqual([{ kind: "draftStart", teamId: "week", when: at(100) }]);
+  it("lets coaches report unless the organizer turned it off", () => {
+    expect(tournamentFacts(hosted(), "season", NOW).coachReporting).toBe(true);
+    expect(
+      tournamentFacts(
+        hosted({ matchSettings: { coachReporting: false } }),
+        "season",
+        NOW,
+      ).coachReporting,
+    ).toBe(false);
   });
 });
 
-describe("orderTeams", () => {
-  it("orders drafting, then in season, then upcoming, soonest first within each", () => {
-    const ordered = orderTeams([
-      team({ id: "upcoming", phase: "upcoming", startsAt: at(48) }),
-      team({ id: "late-match", next: next(at(90)) }),
-      team({ id: "early-match", next: next(at(5)) }),
-      team({ id: "waiting", phase: "drafting", draft: draft(false) }),
-      team({ id: "on-clock", phase: "drafting", draft: draft(true) }),
-    ]);
+describe("externalRow", () => {
+  function external(next: unknown, score = { wins: 0, losses: 0 }) {
+    return {
+      slug: "ext-1",
+      teamName: "Away Team",
+      leagueName: "Off-Site League",
+      format: { name: "VGC" },
+      ruleset: { name: "Paldea Dex" },
+      team: [],
+      unresolvedTeam: [],
+      getScore: () => score,
+      getForm: () => [],
+      getNextMatch: () => next,
+    } as unknown as ExternalTournament;
+  }
 
-    expect(ordered.map((entry) => entry.id)).toEqual([
-      "on-clock",
-      "waiting",
-      "early-match",
-      "late-match",
-      "upcoming",
+  it("shows the next match and no record before a game is played", () => {
+    const row = externalRow(
+      external({
+        round: "Week 4",
+        matchupId: "m9",
+        when: at(24).toISOString(),
+        exactTime: true,
+        opponent: { name: "Rivals", coach: null },
+      }),
+      NOW,
+    );
+    expect(row.team?.record).toBeNull();
+    expect(row.items).toEqual([
+      expect.objectContaining({
+        kind: "match",
+        tier: "soon",
+        matchup: expect.objectContaining({ id: "m9", slug: null }),
+      }),
     ]);
+  });
+
+  it("falls back to no match when nothing is scheduled", () => {
+    const row = externalRow(external(null, { wins: 2, losses: 1 }), NOW);
+    expect(row.team?.record).toEqual({ wins: 2, draws: 0, losses: 1 });
+    expect(row.items).toEqual([{ kind: "noMatch", tier: "waiting", when: null }]);
   });
 });

@@ -184,6 +184,36 @@ export class TournamentApplicationRepository {
       .exec();
   }
 
+  async countByTournaments(
+    tournamentIds: (Types.ObjectId | string)[],
+  ): Promise<Map<string, { total: number; pending: number }>> {
+    if (tournamentIds.length === 0) return new Map();
+    const rows = await this.applicationModel
+      .aggregate<{ _id: Types.ObjectId; total: number; pending: number }>([
+        {
+          $match: {
+            tournamentId: { $in: tournamentIds.map((id) => this.toObjectId(id)) },
+          },
+        },
+        {
+          $group: {
+            _id: "$tournamentId",
+            total: { $sum: 1 },
+            pending: {
+              $sum: { $cond: [{ $eq: ["$status", "pending"] }, 1, 0] },
+            },
+          },
+        },
+      ])
+      .exec();
+    return new Map(
+      rows.map((row) => [
+        row._id.toString(),
+        { total: row.total, pending: row.pending },
+      ]),
+    );
+  }
+
   async create(
     data: CreateTournamentApplicationInput,
   ): Promise<TournamentApplicationDocument> {

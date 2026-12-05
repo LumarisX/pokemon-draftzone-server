@@ -1,4 +1,10 @@
-import { EntryMatchup, EntryRound, formFrom, nextMatchFor } from "./my-league-entry";
+import {
+  awaitingScoresFor,
+  EntryMatchup,
+  EntryRound,
+  formFrom,
+  nextMatchFor,
+} from "./my-league-entry";
 
 const id = (value: string) => ({
   toString: () => value,
@@ -97,5 +103,38 @@ describe("nextMatchFor", () => {
     expect(
       nextMatchFor([matchup("m1", "r1", "a", { winner: "side2" })], "me", rounds, now),
     ).toBeNull();
+  });
+});
+
+describe("awaitingScoresFor", () => {
+  it("lists unplayed matches whose time or round deadline has passed", () => {
+    const later = new Date("2026-10-25T00:00:00Z").getTime();
+    const awaiting = awaitingScoresFor(
+      [
+        matchup("m1", "r1", "a", { scheduledDate: hours(-2) }),
+        matchup("m2", "r2", "b", { report: { submittedAt: hours(1) } }),
+        matchup("m3", "r3", "c"),
+        matchup("m4", "r1", "d", { scheduledDate: hours(-5), winner: "side1" }),
+      ],
+      "me",
+      rounds,
+      later,
+    );
+
+    expect(awaiting).toEqual([
+      expect.objectContaining({ matchupSlug: "m1", reported: false }),
+      expect.objectContaining({
+        matchupSlug: "m2",
+        round: "Week 2",
+        reported: true,
+        opponent: expect.objectContaining({ name: "B" }),
+      }),
+    ]);
+  });
+
+  it("waits for a scheduled time still ahead", () => {
+    expect(
+      awaitingScoresFor([matchup("m1", "r1", "a", { scheduledDate: hours(2) })], "me", rounds, now),
+    ).toEqual([]);
   });
 });

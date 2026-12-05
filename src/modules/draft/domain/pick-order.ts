@@ -201,6 +201,20 @@ export function getCurrentPickingTeam(
   return pickingOrder[currentPositionInRound];
 }
 
+export function picksUntilTurn(
+  draft: PopulatedDraft,
+  teamId: string,
+  rounds: number,
+): number | null {
+  const teams = getDraftOrder(draft);
+  if (!teams.length || !turnsRemain(draft, rounds)) return null;
+  const order = generatePickOrder(teams, rounds, draft.orderProgression);
+  for (let index = draft.counter; index < order.length; index++) {
+    if (getDocumentId(order[index]) === teamId) return index - draft.counter;
+  }
+  return null;
+}
+
 export function getTeamPickSlot(
   draft: PopulatedDraft,
   team: PopulatedTeam,

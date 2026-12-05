@@ -325,6 +325,27 @@ export class TeamRepository {
       .exec();
   }
 
+  async countUnassignedByTournaments(
+    tournamentIds: (Types.ObjectId | string)[],
+  ): Promise<Map<string, number>> {
+    if (tournamentIds.length === 0) return new Map();
+    const rows = await this.teamModel
+      .aggregate<{ _id: Types.ObjectId; count: number }>([
+        {
+          $match: {
+            tournamentId: {
+              $in: tournamentIds.map((id) => new Types.ObjectId(id.toString())),
+            },
+            status: { $eq: "approved" },
+            draftId: null,
+          },
+        },
+        { $group: { _id: "$tournamentId", count: { $sum: 1 } } },
+      ])
+      .exec();
+    return new Map(rows.map((row) => [row._id.toString(), row.count]));
+  }
+
   async updatePicks(
     teamId: Types.ObjectId | string,
     picks: TeamEntity["picks"],

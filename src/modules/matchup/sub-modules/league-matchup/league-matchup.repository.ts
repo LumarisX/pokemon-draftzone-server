@@ -177,10 +177,58 @@ export class LeagueMatchupRepository {
         ],
       })
       .select(
-        "slug stage round winner forfeit scheduledDate side1.team side1.score side2.team side2.score results",
+        "slug stage round winner forfeit scheduledDate side1.team side1.score side2.team side2.score results report.submittedAt",
       )
       .sort({ _id: 1 })
       .exec();
+  }
+
+  async progressByStages(
+    stageIds: Types.ObjectId[],
+  ): Promise<{ stageId: string; total: number; played: number; held: number }[]> {
+    if (stageIds.length === 0) return [];
+    const rows = await this.matchupModel
+      .aggregate<{
+        _id: Types.ObjectId;
+        total: number;
+        played: number;
+        held: number;
+      }>([
+        { $match: { stage: { $in: stageIds } } },
+        {
+          $project: {
+            stage: 1,
+            played: { $cond: [{ $ifNull: ["$winner", false] }, 1, 0] },
+            held: {
+              $cond: [
+                {
+                  $and: [
+                    { $ifNull: ["$report.submittedAt", false] },
+                    { $not: [{ $ifNull: ["$winner", false] }] },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+        },
+        {
+          $group: {
+            _id: "$stage",
+            total: { $sum: 1 },
+            played: { $sum: "$played" },
+            held: { $sum: "$held" },
+          },
+        },
+      ])
+      .exec();
+    return rows.map((row) => ({
+      stageId: row._id.toString(),
+      total: row.total,
+      played: row.played,
+      held: row.held,
+    }));
   }
 
   async fingerprintsByStages(

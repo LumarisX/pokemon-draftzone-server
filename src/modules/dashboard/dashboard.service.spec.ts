@@ -1,13 +1,51 @@
 import { ArchiveRepository } from "@modules/archive/archive.repository";
-import { LeagueService } from "@modules/league/league.service";
+import { DraftRepository } from "@modules/draft/draft.repository";
 import { MySeasonsService } from "@modules/league/my-seasons.service";
+import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-matchup/league-matchup.repository";
+import { PowerRankingRepository } from "@modules/power-ranking/power-ranking.repository";
+import { PreseasonService } from "@modules/power-ranking/preseason.service";
+import { TeamRepository } from "@modules/team/team.repository";
+import { TournamentApplicationRepository } from "@modules/tournament-application/tournament-application.repository";
 import { ExternalTournamentRepository } from "@modules/tournament/sub-modules/external-tournament/external-tournament.repository";
+import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
+import { Types } from "mongoose";
 import { DashboardService } from "./dashboard.service";
 
-function hostedSeason(overrides: Record<string, unknown> = {}) {
+const STAGE = new Types.ObjectId();
+const TEAM = new Types.ObjectId().toString();
+const RIVAL = new Types.ObjectId().toString();
+
+function tournament(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "t1",
+    name: "Season 4",
+    slug: "s4",
+    leagueName: "PDBL",
+    leagueSlug: "pdbl",
+    logo: "league.png",
+    format: { name: "Singles" },
+    ruleset: { name: "Gen9 NatDex" },
+    tierListId: "tl1",
+    completedAt: null,
+    seasonStart: new Date(Date.now() - 86400000),
+    seasonEnd: null,
+    draftStart: null,
+    signUpDeadline: null,
+    signUpAccess: "closed",
+    matchSettings: { coachReporting: true },
+    stages: [{ _id: STAGE }],
+    rounds: [],
+    trades: [],
+    publicSignUpsOpen: () => false,
+    ...overrides,
+  };
+}
+
+function season(overrides: Record<string, unknown> = {}) {
   return {
     phase: "season",
-    teamId: "team-1",
+    tournamentId: "t1",
+    teamId: TEAM,
     teamName: "The Team",
     teamSlug: "the-team",
     logo: "logo.png",
@@ -23,13 +61,13 @@ function hostedSeason(overrides: Record<string, unknown> = {}) {
     form: ["win", "loss"],
     standing: { rank: 2, of: 12 },
     next: null,
+    awaiting: [],
     draftState: null,
-    startsAt: null,
     ...overrides,
   };
 }
 
-function externalTournament(overrides: Record<string, unknown> = {}) {
+function external(overrides: Record<string, unknown> = {}) {
   return {
     slug: "ext-1",
     teamName: "Away Team",
@@ -46,142 +84,188 @@ function externalTournament(overrides: Record<string, unknown> = {}) {
 }
 
 describe("DashboardService.getDashboard", () => {
-  let seasons: jest.Mocked<MySeasonsService>;
-  let leagues: jest.Mocked<LeagueService>;
-  let externalRepo: jest.Mocked<ExternalTournamentRepository>;
-  let archiveRepo: jest.Mocked<ArchiveRepository>;
+  let seasons: { hosted: jest.Mock };
+  let hostedRepo: { findByStaff: jest.Mock; findManyByIds: jest.Mock };
+  let externalRepo: { findByOwner: jest.Mock; countCompletedByOwner: jest.Mock };
+  let archiveRepo: { countByOwner: jest.Mock };
+  let draftRepo: { findAllByTournaments: jest.Mock };
+  let teamRepo: { countUnassignedByTournaments: jest.Mock; findManyByIds: jest.Mock };
+  let matchupRepo: { progressByStages: jest.Mock };
+  let applicationRepo: { countByTournaments: jest.Mock };
+  let preseason: { cutoff: jest.Mock; field: jest.Mock };
+  let rankingRepo: { findBallot: jest.Mock };
   let service: DashboardService;
 
   beforeEach(() => {
     seasons = {
-      hosted: jest.fn().mockResolvedValue({
-        tournaments: [],
-        organizing: [],
-        completedCount: 0,
-      }),
-    } as unknown as jest.Mocked<MySeasonsService>;
-    leagues = {
-      getOwnedLeagues: jest.fn().mockResolvedValue({ leagues: [] }),
-    } as unknown as jest.Mocked<LeagueService>;
+      hosted: jest
+        .fn()
+        .mockResolvedValue({ tournaments: [], organizing: [], completedCount: 0 }),
+    };
+    hostedRepo = {
+      findByStaff: jest.fn().mockResolvedValue([]),
+      findManyByIds: jest.fn().mockResolvedValue([]),
+    };
     externalRepo = {
       findByOwner: jest.fn().mockResolvedValue([]),
       countCompletedByOwner: jest.fn().mockResolvedValue(0),
-    } as unknown as jest.Mocked<ExternalTournamentRepository>;
-    archiveRepo = {
-      countByOwner: jest.fn().mockResolvedValue(0),
-    } as unknown as jest.Mocked<ArchiveRepository>;
-    service = new DashboardService(seasons, leagues, externalRepo, archiveRepo);
+    };
+    archiveRepo = { countByOwner: jest.fn().mockResolvedValue(0) };
+    draftRepo = {
+      findAllByTournaments: jest.fn().mockResolvedValue([
+        { tournamentId: "t1", status: "COMPLETED", draftStart: new Date() },
+      ]),
+    };
+    teamRepo = {
+      countUnassignedByTournaments: jest.fn().mockResolvedValue(new Map()),
+      findManyByIds: jest
+        .fn()
+        .mockResolvedValue([{ _id: RIVAL, teamName: "Rivals" }]),
+    };
+    matchupRepo = {
+      progressByStages: jest.fn().mockResolvedValue([
+        { stageId: STAGE.toString(), total: 4, played: 1, held: 0 },
+      ]),
+    };
+    applicationRepo = { countByTournaments: jest.fn().mockResolvedValue(new Map()) };
+    preseason = {
+      cutoff: jest.fn().mockResolvedValue(new Date()),
+      field: jest.fn(),
+    };
+    rankingRepo = { findBallot: jest.fn().mockResolvedValue(null) };
+    service = new DashboardService(
+      seasons as unknown as MySeasonsService,
+      hostedRepo as unknown as HostedTournamentRepository,
+      externalRepo as unknown as ExternalTournamentRepository,
+      archiveRepo as unknown as ArchiveRepository,
+      draftRepo as unknown as DraftRepository,
+      teamRepo as unknown as TeamRepository,
+      matchupRepo as unknown as LeagueMatchupRepository,
+      applicationRepo as unknown as TournamentApplicationRepository,
+      preseason as unknown as PreseasonService,
+      rankingRepo as unknown as PowerRankingRepository,
+    );
   });
 
   it("asks for hosted seasons without the completed ones", async () => {
     await service.getDashboard("auth0|coach");
-
     expect(seasons.hosted).toHaveBeenCalledWith("auth0|coach", {
       includeCompleted: false,
     });
   });
 
-  it("returns hosted and external teams in one shape", async () => {
+  it("gives a coach row its team and always at least one item", async () => {
     seasons.hosted.mockResolvedValue({
-      tournaments: [hostedSeason()],
+      tournaments: [season()],
       organizing: [],
       completedCount: 0,
-    } as never);
-    externalRepo.findByOwner.mockResolvedValue([
-      externalTournament({
-        getScore: () => ({ wins: 2, losses: 1, diff: "+3" }),
-        getNextMatch: () => ({
-          round: "Week 4",
-          matchupId: "matchup-9",
-          when: null,
-          exactTime: false,
-          opponent: { name: "Rivals", coach: null },
-        }),
-      }),
-    ] as never);
+    });
+    hostedRepo.findManyByIds.mockResolvedValue([tournament()]);
 
-    const { teams } = await service.getDashboard("auth0|coach");
+    const { rows } = await service.getDashboard("auth0|coach");
 
-    expect(teams).toEqual([
+    expect(rows).toEqual([
       expect.objectContaining({
-        id: "hosted:team-1",
-        kind: "hosted",
-        record: { wins: 3, draws: 0, losses: 1 },
-        standing: { rank: 2, of: 12 },
-        hosted: {
-          leagueSlug: "pdbl",
-          tournamentSlug: "s4",
-          teamSlug: "the-team",
-          poolSlug: "pool-a",
-        },
-        external: null,
-      }),
-      expect.objectContaining({
-        id: "external:ext-1",
-        kind: "external",
-        tournamentName: null,
-        record: { wins: 2, draws: 0, losses: 1 },
-        standing: null,
-        next: expect.objectContaining({
-          round: "Week 4",
-          matchupId: "matchup-9",
-          matchupSlug: null,
-          opponent: expect.objectContaining({ name: "Rivals" }),
+        id: `hosted:${TEAM}`,
+        roles: { coach: true, organizer: false },
+        team: expect.objectContaining({
+          name: "The Team",
+          record: { wins: 3, draws: 0, losses: 1 },
         }),
-        hosted: null,
-        external: { slug: "ext-1" },
+        items: [{ kind: "noMatch", tier: "waiting", when: null }],
       }),
     ]);
   });
 
-  it("shows no record for an external team that has not played", async () => {
-    externalRepo.findByOwner.mockResolvedValue([externalTournament()] as never);
-
-    const { teams } = await service.getDashboard("auth0|coach");
-
-    expect(teams[0].record).toBeNull();
-  });
-
-  it("adds up completed seasons from every source", async () => {
+  it("merges organizer items into the row of a tournament you also coach", async () => {
     seasons.hosted.mockResolvedValue({
-      tournaments: [],
+      tournaments: [season()],
       organizing: [],
-      completedCount: 2,
-    } as never);
-    externalRepo.countCompletedByOwner.mockResolvedValue(3);
-    archiveRepo.countByOwner.mockResolvedValue(4);
-
-    const { completedCount } = await service.getDashboard("auth0|coach");
-
-    expect(completedCount).toBe(9);
-  });
-
-  it("lists only tournaments still running under organizing", async () => {
-    seasons.hosted.mockResolvedValue({
-      tournaments: [],
-      organizing: [
-        { tournamentSlug: "live", phase: "season" },
-        { tournamentSlug: "done", phase: "completed" },
-      ],
       completedCount: 0,
-    } as never);
+    });
+    hostedRepo.findByStaff.mockResolvedValue([tournament()]);
+    matchupRepo.progressByStages.mockResolvedValue([
+      { stageId: STAGE.toString(), total: 4, played: 1, held: 2 },
+    ]);
 
-    const { organizing } = await service.getDashboard("auth0|owner");
+    const { rows } = await service.getDashboard("auth0|both");
 
-    expect(organizing.map((entry) => entry.tournamentSlug)).toEqual(["live"]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].roles).toEqual({ coach: true, organizer: true });
+    expect(rows[0].items[0]).toMatchObject({ kind: "reviewScores", count: 2 });
+    expect(hostedRepo.findManyByIds).toHaveBeenCalledWith([]);
   });
 
-  it("puts the team on the clock first in up next", async () => {
+  it("gives an organizer-only row for a running tournament you staff", async () => {
+    hostedRepo.findByStaff.mockResolvedValue([
+      tournament({ seasonStart: null, signUpAccess: "open" }),
+      tournament({ id: "done", completedAt: new Date() }),
+    ]);
+    draftRepo.findAllByTournaments.mockResolvedValue([]);
+    applicationRepo.countByTournaments.mockResolvedValue(
+      new Map([["t1", { total: 3, pending: 3 }]]),
+    );
+
+    const { rows } = await service.getDashboard("auth0|organizer");
+
+    expect(rows.map((row) => row.id)).toEqual(["organizer:t1"]);
+    expect(rows[0].team).toBeNull();
+    expect(rows[0].items.map((item) => item.kind)).toEqual([
+      "approveSignUps",
+      "setup",
+    ]);
+  });
+
+  it("asks you to grade until every team has a grade, and skips a pending trade", async () => {
+    seasons.hosted.mockResolvedValue({
+      tournaments: [season()],
+      organizing: [],
+      completedCount: 0,
+    });
+    hostedRepo.findManyByIds.mockResolvedValue([
+      tournament({
+        trades: [
+          {
+            status: "PENDING",
+            submittedBy: "auth0|coach",
+            side1: { team: TEAM },
+            side2: { team: RIVAL },
+          },
+        ],
+      }),
+    ]);
+    preseason.cutoff.mockResolvedValue(null);
+    preseason.field.mockResolvedValue({
+      teams: new Map([
+        [TEAM, {}],
+        [RIVAL, {}],
+      ]),
+    });
+    rankingRepo.findBallot.mockResolvedValue({
+      grades: [{ team: RIVAL, grade: 3 }],
+    });
+
+    const { rows } = await service.getDashboard("auth0|coach");
+
+    expect(rows[0].items).toEqual([
+      { kind: "grade", tier: "soon", when: null, count: 1, total: 2 },
+    ]);
+  });
+
+  it("orders rows by their most urgent item", async () => {
     seasons.hosted.mockResolvedValue({
       tournaments: [
-        hostedSeason({
+        season(),
+        season({
           teamId: "drafting",
+          tournamentId: "t1",
           phase: "drafting",
           draftState: {
             status: "IN_PROGRESS",
             picksMade: 1,
             rosterSize: 10,
             onClock: true,
+            picksUntil: 0,
             round: 2,
             pick: 3,
             deadline: null,
@@ -190,12 +274,30 @@ describe("DashboardService.getDashboard", () => {
       ],
       organizing: [],
       completedCount: 0,
-    } as never);
+    });
+    hostedRepo.findManyByIds.mockResolvedValue([tournament()]);
+    externalRepo.findByOwner.mockResolvedValue([external()]);
 
-    const { upNext } = await service.getDashboard("auth0|coach");
+    const { rows } = await service.getDashboard("auth0|coach");
 
-    expect(upNext).toEqual([
-      { kind: "pick", teamId: "hosted:drafting", when: null },
+    expect(rows.map((row) => row.id)).toEqual([
+      "hosted:drafting",
+      `hosted:${TEAM}`,
+      "external:ext-1",
     ]);
+  });
+
+  it("adds up completed seasons from every source", async () => {
+    seasons.hosted.mockResolvedValue({
+      tournaments: [],
+      organizing: [],
+      completedCount: 2,
+    });
+    externalRepo.countCompletedByOwner.mockResolvedValue(3);
+    archiveRepo.countByOwner.mockResolvedValue(4);
+
+    const { completedCount } = await service.getDashboard("auth0|coach");
+
+    expect(completedCount).toBe(9);
   });
 });

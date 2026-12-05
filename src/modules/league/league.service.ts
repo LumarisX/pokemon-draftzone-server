@@ -16,6 +16,7 @@ import {
 } from "./league-directory";
 import { seasonPhase } from "./my-league-entry";
 import { LeagueRepository } from "./league.repository";
+import { LeagueDocument } from "./league.schema";
 import { MySeasonsService } from "./my-seasons.service";
 
 @Injectable()
@@ -36,7 +37,25 @@ export class LeagueService {
   }
 
   async getDirectory() {
-    const leagues = await this.leagueRepo.findListed();
+    return this.directoryFor(await this.leagueRepo.findListed());
+  }
+
+  async getMyDirectory(sub: string) {
+    const [managed, participating] = await Promise.all([
+      this.leagueRepo.findManagedBy(sub),
+      this.hostedTournamentRepo.findByParticipant(sub),
+    ]);
+    const managedIds = new Set(managed.map((league) => league._id.toString()));
+    const coached = [
+      ...new Set(participating.map((tournament) => tournament.leagueId)),
+    ].filter((id) => !managedIds.has(id));
+    return this.directoryFor([
+      ...managed,
+      ...(await this.leagueRepo.findManyByIds(coached)),
+    ]);
+  }
+
+  private async directoryFor(leagues: LeagueDocument[]) {
     const tournaments = await this.hostedTournamentRepo.findActiveInLeagues(
       leagues.map((league) => league._id),
     );

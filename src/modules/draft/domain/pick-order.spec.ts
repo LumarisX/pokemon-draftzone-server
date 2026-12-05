@@ -15,6 +15,7 @@ import {
   getPokemonIdFromDraft,
   isAlreadyDrafted,
   isPreDraftStatus,
+  picksUntilTurn,
 } from "./pick-order";
 
 function buildTeam(overrides: Record<string, unknown> = {}) {
@@ -389,6 +390,40 @@ describe("calculateCurrentPick / getCurrentRound / getCurrentPositionInRound", (
       position: 1,
       skipTime: undefined,
     });
+  });
+});
+
+describe("picksUntilTurn", () => {
+  const teamA = buildTeam({ teamName: "A" });
+  const teamB = buildTeam({ teamName: "B" });
+  const teamC = buildTeam({ teamName: "C" });
+  const teams = [teamA, teamB, teamC];
+  const id = (team: { _id: Types.ObjectId }) => team._id.toString();
+
+  it("is zero when the team is on the clock", () => {
+    const draft = buildDraft({ teams, counter: 1 });
+    expect(picksUntilTurn(draft, id(teamB), 2)).toBe(0);
+  });
+
+  it("counts the picks before the team's next turn in a snake", () => {
+    const draft = buildDraft({ teams, counter: 1 });
+    expect(picksUntilTurn(draft, id(teamA), 2)).toBe(4);
+    expect(picksUntilTurn(draft, id(teamC), 2)).toBe(1);
+  });
+
+  it("follows a linear order", () => {
+    const draft = buildDraft({ teams, counter: 2, orderProgression: "linear" });
+    expect(picksUntilTurn(draft, id(teamA), 2)).toBe(1);
+  });
+
+  it("is null once the team has no turns left", () => {
+    const draft = buildDraft({ teams, counter: 5 });
+    expect(picksUntilTurn(draft, id(teamB), 2)).toBeNull();
+  });
+
+  it("is null for a team outside the draft", () => {
+    const draft = buildDraft({ teams, counter: 0 });
+    expect(picksUntilTurn(draft, id(buildTeam()), 2)).toBeNull();
   });
 });
 

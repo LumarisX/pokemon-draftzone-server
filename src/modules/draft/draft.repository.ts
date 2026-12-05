@@ -108,7 +108,7 @@ export class DraftRepository {
     if (tournamentIds.length === 0) return [];
     return this.draftModel
       .find({ tournamentId: { $in: tournamentIds } })
-      .select("tournamentId status")
+      .select("tournamentId status slug draftStart")
       .exec();
   }
 

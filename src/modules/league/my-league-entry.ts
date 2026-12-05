@@ -2,17 +2,27 @@ import { StandingResult } from "@modules/stage/domain/standings";
 
 export type FormResult = "win" | "loss" | "draw";
 
+export type EntryOpponent = {
+  name: string;
+  coach: string | null;
+  logo: string | null;
+  teamSlug: string | null;
+};
+
 export type NextMatch = {
   round: string;
   matchupSlug: string;
   when: string | null;
   exactTime: boolean;
-  opponent: {
-    name: string;
-    coach: string | null;
-    logo: string | null;
-    teamSlug: string | null;
-  } | null;
+  opponent: EntryOpponent | null;
+};
+
+export type AwaitingScore = {
+  round: string;
+  matchupSlug: string;
+  when: string | null;
+  reported: boolean;
+  opponent: EntryOpponent | null;
 };
 
 export type EntryMatchup = {
@@ -20,6 +30,7 @@ export type EntryMatchup = {
   round?: { equals(other: unknown): boolean } | null;
   winner?: string | null;
   scheduledDate?: Date | null;
+  report?: { submittedAt?: Date | null } | null;
   side1: { team?: EntryTeam | null };
   side2: { team?: EntryTeam | null };
 };
@@ -69,16 +80,8 @@ export function formFrom(results: StandingResult[]): FormResult[] {
     .slice(-FORM_LENGTH);
 }
 
-export function nextMatchFor(
-  matchups: EntryMatchup[],
-  teamId: string,
-  rounds: EntryRound[],
-  now = Date.now(),
-): NextMatch | null {
-  const roundIndex = (matchup: EntryMatchup) =>
-    rounds.findIndex((round) => matchup.round?.equals(round._id));
-
-  const mine = matchups
+function openFor(matchups: EntryMatchup[], teamId: string) {
+  return matchups
     .filter((matchup) => !matchup.winner)
     .flatMap((matchup) => {
       const side = (["side1", "side2"] as const).find(
@@ -88,6 +91,57 @@ export function nextMatchFor(
       const opponent = matchup[side === "side1" ? "side2" : "side1"].team;
       return [{ matchup, opponent: opponent ?? null }];
     });
+}
+
+function opponentOf(team: EntryTeam | null): EntryOpponent | null {
+  return team
+    ? {
+        name: team.teamName,
+        coach: team.primaryCoach?.name ?? null,
+        logo: team.logo ?? null,
+        teamSlug: team.slug,
+      }
+    : null;
+}
+
+function roundOf(matchup: EntryMatchup, rounds: EntryRound[]) {
+  return rounds.find((round) => matchup.round?.equals(round._id));
+}
+
+export function awaitingScoresFor(
+  matchups: EntryMatchup[],
+  teamId: string,
+  rounds: EntryRound[],
+  now = Date.now(),
+): AwaitingScore[] {
+  return openFor(matchups, teamId)
+    .flatMap(({ matchup, opponent }) => {
+      const round = roundOf(matchup, rounds);
+      const when = matchup.scheduledDate ?? round?.matchDeadline ?? null;
+      if (!when || when.getTime() > now) return [];
+      return [
+        {
+          round: round?.name ?? "Match",
+          matchupSlug: matchup.slug,
+          when: when.toISOString(),
+          reported: !!matchup.report?.submittedAt,
+          opponent: opponentOf(opponent),
+        },
+      ];
+    })
+    .sort((a, b) => a.when.localeCompare(b.when));
+}
+
+export function nextMatchFor(
+  matchups: EntryMatchup[],
+  teamId: string,
+  rounds: EntryRound[],
+  now = Date.now(),
+): NextMatch | null {
+  const roundIndex = (matchup: EntryMatchup) =>
+    rounds.findIndex((round) => matchup.round?.equals(round._id));
+
+  const mine = openFor(matchups, teamId);
 
   const scheduled = mine
     .filter(
@@ -113,13 +167,6 @@ export function nextMatchFor(
     matchupSlug: pick.matchup.slug,
     when: when ? when.toISOString() : null,
     exactTime: !!pick.matchup.scheduledDate,
-    opponent: pick.opponent
-      ? {
-          name: pick.opponent.teamName,
-          coach: pick.opponent.primaryCoach?.name ?? null,
-          logo: pick.opponent.logo ?? null,
-          teamSlug: pick.opponent.slug,
-        }
-      : null,
+    opponent: opponentOf(pick.opponent),
   };
 }

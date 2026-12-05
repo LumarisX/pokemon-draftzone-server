@@ -42,6 +42,12 @@ export class LeagueController {
     return this.leagueService.getDirectory();
   }
 
+  @Get("directory/mine")
+  @UseGuards(JwtAuthGuard)
+  async getMyDirectory(@User() sub: string) {
+    return this.leagueService.getMyDirectory(sub);
+  }
+
   @Get("capabilities")
   @UseGuards(JwtAuthGuard)
   async getCapabilities(@User() sub: string) {
