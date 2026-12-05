@@ -8,6 +8,7 @@ type DraftPickSummary = {
   name: string;
   tier?: string;
   cost?: number;
+  snipes?: number;
 };
 
 export type DraftEventAudience = {

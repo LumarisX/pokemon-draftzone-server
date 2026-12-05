@@ -34,7 +34,15 @@ type Options = {
   fans: number;
   seed: number;
   played: number | null;
+  drafting: number | null;
+  until: number;
   remove: boolean;
+};
+
+type MidDraftPlan = {
+  counter: number;
+  round: number;
+  picksMade: (orderIndex: number) => number;
 };
 
 type Round = { _id: ObjectId; name: string; matchDeadline: Date };
@@ -67,7 +75,13 @@ function parseArgs(argv: string[]): Options {
   const played =
     values.get("played") ??
     (flags.has("played") ? "3" : flags.has("preseason") ? "1" : null);
+  const drafting =
+    values.get("drafting") ?? (flags.has("drafting") ? "6" : null);
+  if (drafting !== null && played !== null)
+    throw new Error("--drafting can't be combined with --played or --preseason");
   return {
+    drafting: drafting === null ? null : Math.max(1, Number(drafting)),
+    until: Math.max(0, Number(values.get("until") ?? 2)),
     source: values.get("source") ?? "pdbl/s3-singles",
     database: values.get("db") ?? "draftzone_dev",
     me: values.get("me") ?? null,
@@ -165,6 +179,28 @@ async function resolveMe(
   return {
     account: user._id.toHexString(),
     name: user.displayName ?? user.username ?? me,
+  };
+}
+
+function midDraftPlan(
+  round: number,
+  until: number,
+  teamCount: number,
+  snake: boolean,
+): MidDraftPlan {
+  const reversed = (r: number) => snake && r % 2 === 1;
+  const target = round - 1;
+  const firstTeamSlot = reversed(target) ? teamCount - 1 : 0;
+  const counter = Math.max(0, target * teamCount + firstTeamSlot - until);
+  const current = Math.floor(counter / teamCount);
+  const position = counter % teamCount;
+  return {
+    counter,
+    round: current,
+    picksMade: (orderIndex) => {
+      const slot = reversed(current) ? teamCount - 1 - orderIndex : orderIndex;
+      return current + (slot < position ? 1 : 0);
+    },
   };
 }
 
@@ -452,8 +488,10 @@ async function main() {
     const me = options.me ? await resolveMe(db, options.me) : null;
     const now = new Date();
     const played = options.played ?? 0;
-    const roundOneEnd =
-      played > 0
+    const drafting = options.drafting !== null;
+    const roundOneEnd = drafting
+      ? new Date(now.getTime() + 4 * DAY + WEEK)
+      : played > 0
         ? new Date(now.getTime() - (played - 1) * WEEK - DAY)
         : new Date(now.getTime() + WEEK);
     const rounds: Round[] = Array.from({ length: ROUNDS }, (_, index) => ({
@@ -465,8 +503,12 @@ async function main() {
     const gradesClose =
       played > 0 ? new Date(roundOneEnd.getTime() - FIRST_GAMES * DAY) : now;
     const seasonStart = new Date(roundOneEnd.getTime() - WEEK);
-    const draftEnd = new Date(seasonStart.getTime() - 4 * DAY);
-    const draftStart = new Date(draftEnd.getTime() - 2 * DAY);
+    const draftEnd = drafting
+      ? new Date(now.getTime() + 2 * DAY)
+      : new Date(seasonStart.getTime() - 4 * DAY);
+    const draftStart = drafting
+      ? new Date(now.getTime() - DAY)
+      : new Date(draftEnd.getTime() - 2 * DAY);
 
     const leagueId = new ObjectId();
     const tournamentId = new ObjectId();
@@ -520,7 +562,7 @@ async function main() {
       ...tournamentRest,
       _id: tournamentId,
       slug: TOURNAMENT_SLUG,
-      name: `Power Rankings Test (${sourceTournament.name})`,
+      name: `${drafting ? "Draft Test" : "Power Rankings Test"} (${sourceTournament.name})`,
       league: leagueId,
       tierList: tierListId,
       stages: [],
@@ -559,6 +601,15 @@ async function main() {
         .collection("leagueteams")
         .find({ draftId: sourceDraft._id, "pickLog.0": { $exists: true } })
         .toArray();
+      const plan =
+        options.drafting === null
+          ? null
+          : midDraftPlan(
+              options.drafting,
+              options.until,
+              sourceTeams.length,
+              sourceDraft.orderProgression !== "linear",
+            );
 
       const teamOrder: ObjectId[] = [];
       for (const sourceTeam of sourceTeams) {
@@ -597,9 +648,12 @@ async function main() {
         }
         await db.collection("leaguecoaches").insertMany(coaches);
 
-        const pickLog = (sourceTeam.pickLog ?? []).map(
-          (entry: Record<string, unknown>) => ({ ...entry, picker: coachId }),
-        );
+        const pickLog = (sourceTeam.pickLog ?? [])
+          .slice(0, plan ? plan.picksMade(teamOrder.length) : undefined)
+          .map((entry: Record<string, unknown>) => ({
+            ...entry,
+            picker: coachId,
+          }));
         await db.collection("leagueteams").insertOne({
           _id: teamId,
           slug: `test-team-${teamNumber}`,
@@ -628,17 +682,56 @@ async function main() {
         });
       }
 
+      const turnLength = Number(draftRest.timerLength) || 3600;
       await db.collection("leaguedrafts").insertOne({
         ...draftRest,
         _id: draftId,
         tournamentId,
         status: "COMPLETED",
+        ...(plan
+          ? {
+              status: "IN_PROGRESS",
+              useRandomSeeding: false,
+              counter: plan.counter,
+              noTimer: false,
+              timerLength: turnLength,
+              turnLength,
+              skipTime: new Date(now.getTime() + turnLength * 1000),
+              draftStart,
+              draftEnd,
+            }
+          : {}),
         teamOrder,
         eventLog: [],
         picksVisibleTo: "everyone",
         createdAt: now,
         updatedAt: now,
       });
+    }
+
+    if (drafting) {
+      const first = sourceDrafts[0];
+      const plan = midDraftPlan(
+        options.drafting!,
+        options.until,
+        teams.filter((team) => team.pool.equals(teams[0]?.pool)).length,
+        first?.orderProgression !== "linear",
+      );
+      console.log(
+        [
+          `Seeded ${LEAGUE_SLUG}/${TOURNAMENT_SLUG} from ${options.source}, mid-draft:`,
+          `  ${sourceDrafts.length} pools, ${teams.length} teams, each in round ${plan.round + 1}`,
+          me
+            ? `  ${me.name} owns the league and co-coaches the first team of ${first?.name}, ${options.until ? `${options.until} picks from the clock` : "on the clock"}`
+            : "  run with --me <username> to co-coach the first team of the first pool",
+          "  turn timers only skip with DRAFT_JOBS_IN_DEV=true on the local server",
+          ...sourceDrafts.map(
+            (draft) =>
+              `  ${draft.name}: http://localhost:4200/leagues/${LEAGUE_SLUG}/tournaments/${TOURNAMENT_SLUG}/pools/${draft.slug}/draft`,
+          ),
+        ].join("\n"),
+      );
+      return;
     }
 
     const graders = [

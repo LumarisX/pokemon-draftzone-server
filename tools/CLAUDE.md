@@ -45,6 +45,16 @@ coaches and a crowd of graded power-ranking ballots. Each run replaces the previ
 played and approved and week N+1 current, `--preseason` is `--played 1`, `--fans`,
 `--seed`, and `--remove` deletes it.
 
+`--drafting [round]` (default 6) leaves every pool live in that round instead: rosters cut
+back to the picks made so far, the turn `--until N` picks (default 2, 0 puts you on the
+clock) before the first team, which `--me` co-coaches, and a full-length clock. No ballots
+or schedule. The clock only skips when the local server runs with `DRAFT_JOBS_IN_DEV=true`.
+
+```
+npm run seed:test-league -- --drafting --me <username>
+npm run seed:test-league -- --drafting 3 --until 0 --me <username>
+```
+
 ## Power ranking metrics
 
 `npm run metrics:rankings` (`ranking-metrics/`, math in

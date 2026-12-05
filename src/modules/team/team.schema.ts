@@ -31,6 +31,9 @@ export class PickLogEntity {
 
   @Prop({ type: SchemaTypes.ObjectId, ref: "CoachEntity", required: true })
   picker!: Types.ObjectId;
+
+  @Prop()
+  snipes?: number;
 }
 export const PickLogSchema = SchemaFactory.createForClass(PickLogEntity);
 

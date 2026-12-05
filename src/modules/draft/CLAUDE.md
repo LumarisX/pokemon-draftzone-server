@@ -8,4 +8,8 @@ Control and pool overview show why (`stuckTeams`), and only an organizer skips i
 rosters (`reconcileTurn` restarts the clock once it can pick). Play refuses when a new team
 couldn't afford a legal roster (`newTeamProblem`).
 
+**Snipes** (2026-12-04): a drafted Pokémon stays in other teams' queues (the client marks
+it taken; auto-pick skips it). The pick stores how many queues held it (`pickLog.snipes`),
+and the draft keeps the running `snipeCount`.
+
 `npm run sim:draft` exercises all of this end to end; see `tools/CLAUDE.md`.

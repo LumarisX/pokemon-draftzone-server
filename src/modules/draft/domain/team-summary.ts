@@ -90,6 +90,7 @@ export async function getTeamsWithCoachStatus(
                   name: getName(pick.pokemonId),
                   tier: pokemonTierMap.get(pick.pokemonId),
                   cost,
+                  types: getSpecies(pick.pokemonId)?.types ?? [],
                   addons: pick.addons,
                   draftFormes: tierList.getPokemonFormes(pick.pokemonId),
                 };
@@ -123,6 +124,7 @@ export async function getTeamsWithCoachStatus(
               ? coachNames.get(getDocumentId(pick.picker))
               : undefined,
             timestamp: pick.timestamp,
+            snipes: pick.snipes || undefined,
           };
         }),
       );

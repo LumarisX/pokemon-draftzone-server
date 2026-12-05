@@ -436,12 +436,18 @@ export class DraftEngineService {
       );
 
       const picker = pickerFor(currentTeam, actor);
+      const snipeCount = this.countSnipes(
+        currentDraft,
+        pick.pokemonId,
+        currentTeam._id.toString(),
+      );
 
       currentTeam.pickLog.push({
         pokemon: { id: toID(pick.pokemonId) },
         picker,
         addons: pick.addons,
         timestamp: new Date(),
+        snipes: snipeCount || undefined,
       });
 
       if (currentTeam.picks.length > 0) {
@@ -470,12 +476,6 @@ export class DraftEngineService {
 
       const tier = tournament.tierList.getPokemonTier(pick.pokemonId);
 
-      const snipeCount = await this.removePokemonFromPicks(
-        currentDraft,
-        pick.pokemonId,
-        session,
-        currentTeamId,
-      );
       await this.recordSnipes(currentDraft, snipeCount, session);
 
       const pokemonTierMap = createPokemonTierMap(tournament);
@@ -488,6 +488,7 @@ export class DraftEngineService {
             pokemonId: getPokemonIdFromDraft(p),
             addons: p.addons,
           }),
+          snipes: p.snipes || undefined,
         })),
       );
 
@@ -634,39 +635,19 @@ export class DraftEngineService {
       .exec();
   }
 
-  private async removePokemonFromPicks(
+  private countSnipes(
     draft: PopulatedDraft,
     pokemonId: string,
-    session?: ClientSession,
-    skipTeamId?: string,
-  ) {
+    pickerId: string,
+  ): number {
     if (duplicatesAllowed(draft)) return 0;
-
-    let teamsToProcess = draft.teams;
-    if (skipTeamId) {
-      teamsToProcess = teamsToProcess.filter(
-        (team: PopulatedTeam) => team._id.toString() !== skipTeamId,
-      );
-    }
-
-    const teamsWithPick = teamsToProcess.filter((team: PopulatedTeam) =>
-      team.picks.some((round) =>
-        round.some((pick) => pick.pokemonId === pokemonId),
-      ),
-    );
-
-    if (teamsWithPick.length > 0) {
-      await Promise.all(
-        teamsWithPick.map((team) => {
-          team.picks = team.picks.map((round) =>
-            round.filter((p) => p.pokemonId !== pokemonId),
-          );
-          return team.save({ session });
-        }),
-      );
-    }
-
-    return teamsWithPick.length;
+    return draft.teams.filter(
+      (team: PopulatedTeam) =>
+        team._id.toString() !== pickerId &&
+        team.picks.some((round) =>
+          round.some((pick) => pick.pokemonId === pokemonId),
+        ),
+    ).length;
   }
 
   private async queueDiscordDraftPick(
@@ -1137,15 +1118,11 @@ export class DraftEngineService {
         addons: pick.addons,
         timestamp: replaced?.timestamp ?? new Date(),
       });
+      currentTeam.picks = currentTeam.picks.map((queued) =>
+        queued.filter((p) => p.pokemonId !== pick.pokemonId),
+      );
 
       await currentTeam.save({ session });
-
-      await this.removePokemonFromPicks(
-        draft,
-        pick.pokemonId,
-        session,
-        currentTeam._id.toString(),
-      );
 
       const detail = {
         round,

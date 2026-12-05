@@ -408,7 +408,7 @@ describe("DraftEngineService", () => {
       expect(fakeSession.commitTransaction).toHaveBeenCalled();
     });
 
-    it("removes the drafted Pokemon from every other team's queued picks (snipe protection)", async () => {
+    it("keeps a sniped Pokemon in other teams' queues and counts the snipe", async () => {
       const tierList = buildTierList();
       const teamA = buildTeam({ teamName: "A" });
       const teamB = buildTeam({ teamName: "B" });
@@ -426,8 +426,12 @@ describe("DraftEngineService", () => {
         pokemonId: "pikachu",
       });
 
-      expect(teamC.picks[0]).toEqual([{ pokemonId: "charizard" }]);
-      expect(teamC.save).toHaveBeenCalled();
+      expect(teamC.picks[0]).toEqual([
+        { pokemonId: "pikachu" },
+        { pokemonId: "charizard" },
+      ]);
+      expect(teamC.save).not.toHaveBeenCalled();
+      expect(teamA.pickLog[0].snipes).toBe(1);
       expect(fakeDraftModel.updateOne).toHaveBeenCalledWith(
         { _id: draft._id },
         { $inc: { snipeCount: 1 } },
