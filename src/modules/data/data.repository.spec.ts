@@ -1,5 +1,5 @@
-import { _getFormats, getFormats } from "@core/data/formats/formats";
-import { getRulesets, getRulesetsGrouped } from "@core/data/rulesets/rulesets";
+import { _getFormats } from "@core/data/formats/formats";
+import { getRulesetsGrouped } from "@core/data/rulesets/rulesets";
 import { PDZPokemon } from "@modules/pokemon/pokemon.domain";
 import { DataRepository } from "./data.repository";
 
@@ -16,12 +16,6 @@ describe("DataRepository", () => {
     });
   });
 
-  describe("getFormatsLegacy", () => {
-    it("matches the flat format id listing from formats.ts", () => {
-      expect(repository.getFormatsLegacy()).toEqual(getFormats());
-    });
-  });
-
   describe("getRulesets", () => {
     it("matches the grouped ruleset listing from rulesets.ts", () => {
       expect(repository.getRulesets()).toEqual(getRulesetsGrouped());
@@ -32,19 +26,6 @@ describe("DataRepository", () => {
       const romHacksGroup = grouped.find(([groupName]) => groupName === "Rom Hacks");
 
       expect(romHacksGroup).toBeDefined();
-    });
-  });
-
-  describe("getRulesetsLegacy", () => {
-    it("matches the flat ruleset id listing from rulesets.ts", () => {
-      expect(repository.getRulesetsLegacy()).toEqual(getRulesets());
-    });
-
-    it("includes special-category rulesets (e.g. Rom Hacks), consistent with the grouped listing", () => {
-      const legacy = repository.getRulesetsLegacy();
-
-      expect(legacy).toContain("radicalred");
-      expect(legacy).toContain("insurgance");
     });
   });
 

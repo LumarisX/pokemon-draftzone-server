@@ -8,9 +8,7 @@ describe("DataController", () => {
   beforeEach(() => {
     service = {
       getFormats: jest.fn(),
-      getFormatsLegacy: jest.fn(),
       getRulesets: jest.fn(),
-      getRulesetsLegacy: jest.fn(),
       getPokemonPayload: jest.fn(),
       getLearnsetsPayload: jest.fn(),
       getRandomPokemon: jest.fn(),
@@ -27,25 +25,11 @@ describe("DataController", () => {
     await expect(controller.getFormats()).resolves.toBe(formats);
   });
 
-  it("getFormatsLegacy delegates to the service", async () => {
-    const formats = ["Singles"];
-    service.getFormatsLegacy.mockResolvedValue(formats);
-
-    await expect(controller.getFormatsLegacy()).resolves.toBe(formats);
-  });
-
   it("getRulesets delegates to the service", async () => {
     const rulesets = [["Gen 9", []]] as any;
     service.getRulesets.mockResolvedValue(rulesets);
 
     await expect(controller.getRulesets()).resolves.toBe(rulesets);
-  });
-
-  it("getRulesetsLegacy delegates to the service", async () => {
-    const rulesets = ["Gen9 NatDex"];
-    service.getRulesetsLegacy.mockResolvedValue(rulesets);
-
-    await expect(controller.getRulesetsLegacy()).resolves.toBe(rulesets);
   });
 
   describe("payload routes", () => {

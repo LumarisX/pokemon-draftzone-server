@@ -20,9 +20,7 @@ describe("DataService", () => {
   beforeEach(() => {
     repository = {
       getFormats: jest.fn(),
-      getFormatsLegacy: jest.fn(),
       getRulesets: jest.fn(),
-      getRulesetsLegacy: jest.fn(),
       getSpeciesForRuleset: jest.fn(),
       getRandomSpecies: jest.fn(),
       getMovesForPokemon: jest.fn(),
@@ -38,25 +36,11 @@ describe("DataService", () => {
     await expect(service.getFormats()).resolves.toBe(formats);
   });
 
-  it("getFormatsLegacy delegates to the repository", async () => {
-    const formats = ["Singles", "VGC"];
-    repository.getFormatsLegacy.mockReturnValue(formats);
-
-    await expect(service.getFormatsLegacy()).resolves.toBe(formats);
-  });
-
   it("getRulesets delegates to the repository", async () => {
     const rulesets = [["Gen 9", [{ name: "National Dex", id: "Gen9 NatDex" }]]];
     repository.getRulesets.mockReturnValue(rulesets as any);
 
     await expect(service.getRulesets()).resolves.toBe(rulesets);
-  });
-
-  it("getRulesetsLegacy delegates to the repository", async () => {
-    const rulesets = ["Gen9 NatDex", "Paldea Dex"];
-    repository.getRulesetsLegacy.mockReturnValue(rulesets);
-
-    await expect(service.getRulesetsLegacy()).resolves.toBe(rulesets);
   });
 
   describe("getPokemonList", () => {

@@ -14,19 +14,9 @@ export class DataController {
     return this.dataService.getFormats();
   }
 
-  @Get("formats/legacy")
-  async getFormatsLegacy() {
-    return this.dataService.getFormatsLegacy();
-  }
-
   @Get("rulesets")
   async getRulesets() {
     return this.dataService.getRulesets();
-  }
-
-  @Get("rulesets/legacy")
-  async getRulesetsLegacy() {
-    return this.dataService.getRulesetsLegacy();
   }
 
   @Get("pokemon")

@@ -1,10 +1,5 @@
-import { _getFormats, getFormats } from "@core/data/formats/formats";
-import {
-  Ruleset,
-  getRuleset,
-  getRulesets,
-  getRulesetsGrouped,
-} from "@core/data/rulesets/rulesets";
+import { _getFormats } from "@core/data/formats/formats";
+import { Ruleset, getRuleset, getRulesetsGrouped } from "@core/data/rulesets/rulesets";
 import { PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
 import { PDZMove } from "@modules/move/move.domain";
@@ -19,16 +14,8 @@ export class DataRepository {
     return _getFormats();
   }
 
-  getFormatsLegacy(): string[] {
-    return getFormats();
-  }
-
   getRulesets() {
     return getRulesetsGrouped();
-  }
-
-  getRulesetsLegacy(): string[] {
-    return getRulesets();
   }
 
   getSpeciesForRuleset(rulesetId: string): PDZPokemon[] {

@@ -19,16 +19,8 @@ export class DataService {
     return this.dataRepository.getFormats();
   }
 
-  async getFormatsLegacy(): Promise<string[]> {
-    return this.dataRepository.getFormatsLegacy();
-  }
-
   async getRulesets() {
     return this.dataRepository.getRulesets();
-  }
-
-  async getRulesetsLegacy(): Promise<string[]> {
-    return this.dataRepository.getRulesetsLegacy();
   }
 
   private readonly payloads = new Map<string, Promise<EncodedPayload>>();
