@@ -333,6 +333,19 @@ describe("TierListService", () => {
         expect(result.tierList.map((t) => t.name)).toEqual(["S"]);
       });
 
+      it("scores against the ruleset so an empty list still ranks its Pokémon", async () => {
+        const tierList = buildTierList({
+          createdBy: "auth0|owner",
+          tiers: [new Tier({ id: tierId("S"), name: "S", cost: 30 })],
+        });
+        tierListRepo.findById.mockResolvedValue(tierList);
+
+        const result = await service.getTierList("tierlist-1", "auth0|owner", true);
+
+        const overall = new Set(result.untiered!.map((p) => p.scores.overall));
+        expect(overall.size).toBeGreaterThan(1);
+      });
+
       it("leaves untiered out in view mode", async () => {
         const tierList = buildTierList({ tiers: [new Tier({ id: tierId("S"), name: "S", cost: 30 })] });
         tierListRepo.findById.mockResolvedValue(tierList);

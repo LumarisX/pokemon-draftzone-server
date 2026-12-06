@@ -5,6 +5,7 @@ import { PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
 import {
   getScores,
+  rulesetScorePool,
   ScorePool,
   scoreEntry,
   StatScores,
@@ -835,7 +836,9 @@ export class TierListService {
     withUntiered: boolean,
   ): Promise<TierListView> {
     const ruleset = tierList.ruleset;
-    const pool = tierListScorePool(tierList);
+    const pool = withUntiered
+      ? rulesetScorePool(ruleset)
+      : tierListScorePool(tierList);
     const entries = Array.from(tierList.pokemon.entries());
     const toView = ([pokemonId, data]: [string, TierListPokemon]) =>
       this.toPokemonView(
