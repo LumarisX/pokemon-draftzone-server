@@ -43,6 +43,7 @@ export type DashboardItem = {
   matchup?: ItemMatchup;
   step?: SetupStepId;
   round?: string;
+  team?: string;
 };
 
 export type CoachMatch = ItemMatchup & {

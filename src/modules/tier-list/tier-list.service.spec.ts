@@ -95,7 +95,7 @@ describe("TierListService", () => {
       record: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<TournamentLogWriter>;
     teamRepo = {
-      countApprovedByTournament: jest.fn().mockResolvedValue(0),
+      countApprovedByTournaments: jest.fn().mockResolvedValue(new Map()),
     } as unknown as jest.Mocked<TeamRepository>;
     tournamentModel = {
       find: jest.fn().mockReturnValue({
@@ -1026,8 +1026,8 @@ describe("TierListService", () => {
           },
         ]),
       });
-      teamRepo.countApprovedByTournament.mockImplementation(async (id) =>
-        id.toString() === inviteOnlyWithTeams.toString() ? 3 : 0,
+      teamRepo.countApprovedByTournaments.mockResolvedValue(
+        new Map([[inviteOnlyWithTeams.toString(), 3]]),
       );
       tierListRepo.browse = jest.fn().mockResolvedValue({
         rows: [

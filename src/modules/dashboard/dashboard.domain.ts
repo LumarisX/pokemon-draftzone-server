@@ -26,6 +26,9 @@ export type DashboardDraft = {
 };
 
 export type DashboardTeam = {
+  slug: string | null;
+  poolSlug: string | null;
+  phase: SeasonPhase;
   name: string;
   logo: string | null;
   pokemon: unknown[];
@@ -45,13 +48,9 @@ export type DashboardRow = {
   logo: string | null;
   format: string | null;
   ruleset: string | null;
-  team: DashboardTeam | null;
-  hosted: {
-    leagueSlug: string;
-    tournamentSlug: string;
-    teamSlug: string | null;
-    poolSlug: string | null;
-  } | null;
+  rosterSize: number | null;
+  teams: DashboardTeam[];
+  hosted: { leagueSlug: string; tournamentSlug: string } | null;
   external: { slug: string } | null;
   items: DashboardItem[];
 };
@@ -115,87 +114,113 @@ function withFallback(
   ];
 }
 
-export function hostedRow(
+function seasonItems(
   season: HostedSeason,
+  facts: TournamentFacts,
+  grading: CoachFacts["grading"],
+  now: number,
+): DashboardItem[] {
+  const draft = season.draftState;
+  return coachItems(
+    {
+      phase: season.phase,
+      onClock: !!draft?.onClock,
+      pickDeadline: draft?.deadline ?? null,
+      picksUntil: draft?.picksUntil ?? null,
+      next: season.next
+        ? {
+            slug: season.next.matchupSlug,
+            id: null,
+            round: season.next.round,
+            opponent: season.next.opponent,
+            when: season.next.when,
+            exactTime: season.next.exactTime,
+          }
+        : null,
+      awaiting: season.awaiting.map((entry) => ({
+        slug: entry.matchupSlug,
+        id: null,
+        round: entry.round,
+        opponent: entry.opponent,
+        when: entry.when,
+        reported: entry.reported,
+      })),
+      coachReporting: facts.coachReporting,
+      grading,
+    },
+    now,
+  ).map((item) =>
+    item.kind === "grade" ? item : { ...item, team: season.teamSlug },
+  );
+}
+
+function seasonTeam(season: HostedSeason): DashboardTeam {
+  const draft = season.draftState;
+  return {
+    slug: season.teamSlug,
+    poolSlug: season.poolSlug ?? null,
+    phase: season.phase,
+    name: season.teamName,
+    logo: season.logo ?? null,
+    pokemon: season.draft,
+    record: season.score
+      ? {
+          wins: season.score.wins,
+          draws: season.score.draws,
+          losses: season.score.losses,
+        }
+      : null,
+    form: season.form,
+    standing: season.standing,
+    draft: draft
+      ? {
+          picksMade: draft.picksMade,
+          rosterSize: draft.rosterSize,
+          onClock: draft.onClock,
+          round: draft.round,
+          pick: draft.pick,
+        }
+      : null,
+  };
+}
+
+function tournamentLogo(tournament: HostedTournament): string | null {
+  return tournament.logo || tournament.leagueLogo || null;
+}
+
+export function hostedRow(
+  seasons: HostedSeason[],
+  tournament: HostedTournament,
   facts: TournamentFacts,
   coach: CoachFacts,
   organizer: OrganizerInput | null,
   now = Date.now(),
 ): DashboardRow {
-  const draft = season.draftState;
+  const [first] = seasons;
   const items = [
-    ...coachItems(
-      {
-        phase: season.phase,
-        onClock: !!draft?.onClock,
-        pickDeadline: draft?.deadline ?? null,
-        picksUntil: draft?.picksUntil ?? null,
-        next: season.next
-          ? {
-              slug: season.next.matchupSlug,
-              id: null,
-              round: season.next.round,
-              opponent: season.next.opponent,
-              when: season.next.when,
-              exactTime: season.next.exactTime,
-            }
-          : null,
-        awaiting: season.awaiting.map((entry) => ({
-          slug: entry.matchupSlug,
-          id: null,
-          round: entry.round,
-          opponent: entry.opponent,
-          when: entry.when,
-          reported: entry.reported,
-        })),
-        coachReporting: facts.coachReporting,
-        grading: coach.grading,
-      },
-      now,
+    ...seasons.flatMap((season, index) =>
+      seasonItems(season, facts, index === 0 ? coach.grading : null, now),
     ),
     ...(organizer ? organizerItems(organizer) : []),
   ];
   return {
-    id: `hosted:${season.teamId}`,
+    id: `hosted:${tournament.id}`,
     kind: "hosted",
     roles: { coach: true, organizer: !!organizer },
-    phase: season.phase,
-    leagueName: season.leagueName,
-    tournamentName: season.tournamentName,
-    logo: season.logo ?? null,
-    format: season.format,
-    ruleset: season.ruleset,
-    team: {
-      name: season.teamName,
-      logo: season.logo ?? null,
-      pokemon: season.draft,
-      record: season.score
-        ? {
-            wins: season.score.wins,
-            draws: season.score.draws,
-            losses: season.score.losses,
-          }
-        : null,
-      form: season.form,
-      standing: season.standing,
-      draft: draft
-        ? {
-            picksMade: draft.picksMade,
-            rosterSize: draft.rosterSize,
-            onClock: draft.onClock,
-            round: draft.round,
-            pick: draft.pick,
-          }
-        : null,
-    },
+    phase: first.phase,
+    leagueName: first.leagueName,
+    tournamentName: first.tournamentName,
+    logo: tournamentLogo(tournament),
+    format: first.format,
+    ruleset: first.ruleset,
+    rosterSize: tournament.draftCount?.min ?? null,
+    teams: seasons.map(seasonTeam),
     hosted: {
-      leagueSlug: season.leagueSlug,
-      tournamentSlug: season.tournamentSlug,
-      teamSlug: season.teamSlug,
-      poolSlug: season.poolSlug ?? null,
+      leagueSlug: first.leagueSlug,
+      tournamentSlug: first.tournamentSlug,
     },
     external: null,
-    items: withFallback(items, season.phase, facts, now),
+    items: withFallback(items, first.phase, facts, now),
   };
 }
 
@@ -213,15 +238,14 @@ export function organizerRow(
     phase,
     leagueName: tournament.leagueName,
     tournamentName: tournament.name,
-    logo: tournament.logo ?? null,
+    logo: tournamentLogo(tournament),
     format: tournament.format?.name ?? null,
     ruleset: tournament.ruleset?.name ?? null,
-    team: null,
+    rosterSize: tournament.draftCount?.min ?? null,
+    teams: [],
     hosted: {
       leagueSlug: tournament.leagueSlug,
       tournamentSlug: tournament.slug,
-      teamSlug: null,
-      poolSlug: null,
     },
     external: null,
     items: withFallback(organizerItems(organizer), phase, facts, now),
@@ -272,22 +296,28 @@ export function externalRow(
     logo: null,
     format: tournament.format.name,
     ruleset: tournament.ruleset.name,
-    team: {
-      name: tournament.teamName,
-      logo: null,
-      pokemon: [
-        ...tournament.team.map(PokemonMapper.toClientPayload),
-        ...tournament.unresolvedTeam.map(
-          PokemonMapper.toUnresolvedClientPayload,
-        ),
-      ],
-      record: played
-        ? { wins: score.wins, draws: 0, losses: score.losses }
-        : null,
-      form: tournament.getForm(),
-      standing: null,
-      draft: null,
-    },
+    rosterSize: null,
+    teams: [
+      {
+        slug: null,
+        poolSlug: null,
+        phase: "season",
+        name: tournament.teamName,
+        logo: null,
+        pokemon: [
+          ...tournament.team.map(PokemonMapper.toClientPayload),
+          ...tournament.unresolvedTeam.map(
+            PokemonMapper.toUnresolvedClientPayload,
+          ),
+        ],
+        record: played
+          ? { wins: score.wins, draws: 0, losses: score.losses }
+          : null,
+        form: tournament.getForm(),
+        standing: null,
+        draft: null,
+      },
+    ],
     hosted: null,
     external: { slug: tournament.slug },
     items: withFallback(items, "season", null, now),

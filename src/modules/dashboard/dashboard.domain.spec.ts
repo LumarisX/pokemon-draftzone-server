@@ -75,7 +75,7 @@ describe("externalRow", () => {
       }),
       NOW,
     );
-    expect(row.team?.record).toBeNull();
+    expect(row.teams[0].record).toBeNull();
     expect(row.items).toEqual([
       expect.objectContaining({
         kind: "match",
@@ -87,7 +87,7 @@ describe("externalRow", () => {
 
   it("falls back to no match when nothing is scheduled", () => {
     const row = externalRow(external(null, { wins: 2, losses: 1 }), NOW);
-    expect(row.team?.record).toEqual({ wins: 2, draws: 0, losses: 1 });
+    expect(row.teams[0].record).toEqual({ wins: 2, draws: 0, losses: 1 });
     expect(row.items).toEqual([{ kind: "noMatch", tier: "waiting", when: null }]);
   });
 });

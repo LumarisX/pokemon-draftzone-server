@@ -52,15 +52,16 @@ describe("ExternalTournamentController", () => {
   });
 
   describe("createTournament", () => {
-    it("maps the form body and forwards the result to the service", async () => {
+    it("maps the form body, forwards it to the service and returns the slug", async () => {
       const body = { leagueName: "Spring League" } as ExternalTournamentDto;
-      const mappedTournament = { key: "springleague" } as any;
+      const mappedTournament = { slug: "springleague" } as any;
       mockedMapper.fromForm.mockReturnValue(mappedTournament);
 
-      await controller.createTournament(body, "auth0|coach-1");
+      const result = await controller.createTournament(body, "auth0|coach-1");
 
       expect(mockedMapper.fromForm).toHaveBeenCalledWith(body, "auth0|coach-1");
       expect(service.createTournament).toHaveBeenCalledWith(mappedTournament);
+      expect(result).toEqual({ slug: "springleague" });
     });
   });
 

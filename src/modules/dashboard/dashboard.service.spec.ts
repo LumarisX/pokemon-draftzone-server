@@ -166,14 +166,70 @@ describe("DashboardService.getDashboard", () => {
 
     expect(rows).toEqual([
       expect.objectContaining({
-        id: `hosted:${TEAM}`,
+        id: "hosted:t1",
         roles: { coach: true, organizer: false },
-        team: expect.objectContaining({
-          name: "The Team",
-          record: { wins: 3, draws: 0, losses: 1 },
-        }),
+        logo: "league.png",
+        teams: [
+          expect.objectContaining({
+            slug: "the-team",
+            poolSlug: "pool-a",
+            name: "The Team",
+            logo: "logo.png",
+            record: { wins: 3, draws: 0, losses: 1 },
+          }),
+        ],
         items: [{ kind: "noMatch", tier: "waiting", when: null }],
       }),
+    ]);
+  });
+
+  it("falls back to the league logo when the tournament has none", async () => {
+    seasons.hosted.mockResolvedValue({
+      tournaments: [season()],
+      organizing: [],
+      completedCount: 0,
+    });
+    hostedRepo.findManyByIds.mockResolvedValue([
+      tournament({ logo: undefined, leagueLogo: "crest.png" }),
+    ]);
+
+    const { rows } = await service.getDashboard("auth0|coach");
+
+    expect(rows[0].logo).toBe("crest.png");
+  });
+
+  it("puts two of your teams in one tournament on one card", async () => {
+    seasons.hosted.mockResolvedValue({
+      tournaments: [
+        season(),
+        season({
+          teamId: "second",
+          teamSlug: "second-team",
+          teamName: "Second Team",
+          poolSlug: "pool-b",
+          next: {
+            matchupSlug: "m1",
+            round: "Week 2",
+            opponent: { name: "Rivals", coach: null, logo: null, teamSlug: null },
+            when: null,
+            exactTime: false,
+          },
+        }),
+      ],
+      organizing: [],
+      completedCount: 0,
+    });
+    hostedRepo.findManyByIds.mockResolvedValue([tournament()]);
+
+    const { rows } = await service.getDashboard("auth0|coach");
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].teams.map((team) => team.slug)).toEqual([
+      "the-team",
+      "second-team",
+    ]);
+    expect(rows[0].items).toEqual([
+      expect.objectContaining({ kind: "match", team: "second-team" }),
     ]);
   });
 
@@ -209,7 +265,7 @@ describe("DashboardService.getDashboard", () => {
     const { rows } = await service.getDashboard("auth0|organizer");
 
     expect(rows.map((row) => row.id)).toEqual(["organizer:t1"]);
-    expect(rows[0].team).toBeNull();
+    expect(rows[0].teams).toEqual([]);
     expect(rows[0].items.map((item) => item.kind)).toEqual([
       "approveSignUps",
       "setup",
@@ -258,7 +314,7 @@ describe("DashboardService.getDashboard", () => {
         season(),
         season({
           teamId: "drafting",
-          tournamentId: "t1",
+          tournamentId: "t2",
           phase: "drafting",
           draftState: {
             status: "IN_PROGRESS",
@@ -275,14 +331,17 @@ describe("DashboardService.getDashboard", () => {
       organizing: [],
       completedCount: 0,
     });
-    hostedRepo.findManyByIds.mockResolvedValue([tournament()]);
+    hostedRepo.findManyByIds.mockResolvedValue([
+      tournament(),
+      tournament({ id: "t2" }),
+    ]);
     externalRepo.findByOwner.mockResolvedValue([external()]);
 
     const { rows } = await service.getDashboard("auth0|coach");
 
     expect(rows.map((row) => row.id)).toEqual([
-      "hosted:drafting",
-      `hosted:${TEAM}`,
+      "hosted:t2",
+      "hosted:t1",
       "external:ext-1",
     ]);
   });

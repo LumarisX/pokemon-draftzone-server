@@ -9,6 +9,7 @@ import {
   scoreEntry,
   StatScores,
 } from "@modules/data/domain/specie-stats";
+import { isListed } from "@modules/league/league-directory";
 import { PDZPokemon } from "@modules/pokemon/pokemon.domain";
 import { TeamRepository } from "@modules/team/team.repository";
 import { TournamentLogType } from "@modules/tournament-log/tournament-log.schema";
@@ -381,16 +382,14 @@ export class TierListService {
       .select("name slug league signUpAccess")
       .lean()
       .exec();
-    const live = await Promise.all(
-      docs.map(async (doc) =>
-        doc.signUpAccess !== "closed" ||
-        (await this.teamRepo.countApprovedByTournament(doc._id.toString())) > 0,
-      ),
+    const approved = await this.teamRepo.countApprovedByTournaments(
+      docs.map((doc) => doc._id),
+    );
+    const live = docs.filter((doc) =>
+      isListed(doc.signUpAccess, approved.get(doc._id.toString()) ?? 0),
     );
     return new Map(
-      docs
-        .filter((_, index) => live[index])
-        .map((doc) => [
+      live.map((doc) => [
           doc._id.toString(),
           {
             name: doc.name,

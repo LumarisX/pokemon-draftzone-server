@@ -71,24 +71,28 @@ export class DashboardService {
     const states = await this.states(tournaments);
     const now = Date.now();
 
+    const seasonsByTournament = new Map<string, HostedSeason[]>();
+    for (const season of hosted.tournaments)
+      seasonsByTournament.set(season.tournamentId, [
+        ...(seasonsByTournament.get(season.tournamentId) ?? []),
+        season,
+      ]);
+
     const seated = new Set<string>();
     const hostedRows = await Promise.all(
-      hosted.tournaments.flatMap((season) => {
-        const tournament = byId.get(season.tournamentId);
-        const state = states.get(season.tournamentId);
+      [...seasonsByTournament].flatMap(([tournamentId, seasons]) => {
+        const tournament = byId.get(tournamentId);
+        const state = states.get(tournamentId);
         if (!tournament || !state) return [];
-        const organizer =
-          staffedIds.has(tournament.id) && !seated.has(tournament.id)
-            ? state.organizer
-            : null;
         seated.add(tournament.id);
         return [
-          this.coachFacts(season, tournament, sub).then((coach) =>
+          this.coachFacts(seasons[0], tournament, sub).then((coach) =>
             hostedRow(
-              season,
+              seasons,
+              tournament,
               tournamentFacts(tournament, state.lifecycle, now),
               coach,
-              organizer,
+              staffedIds.has(tournament.id) ? state.organizer : null,
               now,
             ),
           ),

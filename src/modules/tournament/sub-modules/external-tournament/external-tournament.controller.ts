@@ -35,7 +35,8 @@ export class ExternalTournamentController {
     @User() sub: string,
   ) {
     const tournament = ExternalTournamentMapper.fromForm(body, sub);
-    return this.tournamentService.createTournament(tournament);
+    await this.tournamentService.createTournament(tournament);
+    return { slug: tournament.slug };
   }
 
   @Get(":tournamentSlug")

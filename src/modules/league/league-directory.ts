@@ -1,3 +1,5 @@
+import { TournamentApplicationStatus } from "@modules/tournament-application/tournament-application.schema";
+import { LeagueRole } from "./league-access";
 import { SeasonPhase } from "./my-league-entry";
 
 export type DirectoryStatus =
@@ -15,6 +17,8 @@ export type DirectoryTournament = {
   status: DirectoryStatus;
   signUpDeadline: Date | null;
   draftStart: Date | null;
+  teamSlug: string | null;
+  applied: boolean;
 };
 
 export type DirectoryLeague = {
@@ -23,8 +27,44 @@ export type DirectoryLeague = {
   description: string | null;
   logo: string | null;
   status: DirectoryStatus;
+  role: LeagueRole | null;
   tournaments: DirectoryTournament[];
 };
+
+export type DirectoryViewer = {
+  teams: Map<string, string>;
+  applied: Set<string>;
+};
+
+const WAITING_APPLICATIONS: TournamentApplicationStatus[] = [
+  "pending",
+  "waitlisted",
+];
+
+export function isListed(signUpAccess: string, approvedTeams: number): boolean {
+  return signUpAccess !== "closed" || approvedTeams > 0;
+}
+
+export function directoryViewer(
+  teams: { tournamentId: { toString(): string }; slug: string }[],
+  applications: {
+    tournamentId: { toString(): string };
+    status: TournamentApplicationStatus;
+  }[],
+): DirectoryViewer {
+  return {
+    teams: new Map(
+      teams.map((team) => [team.tournamentId.toString(), team.slug]),
+    ),
+    applied: new Set(
+      applications
+        .filter((application) =>
+          WAITING_APPLICATIONS.includes(application.status),
+        )
+        .map((application) => application.tournamentId.toString()),
+    ),
+  };
+}
 
 const STATUS_ORDER: DirectoryStatus[] = [
   "signups",

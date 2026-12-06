@@ -203,6 +203,7 @@ export class HostedTournament {
   leagueId: string;
   leagueSlug: string;
   leagueName: string;
+  leagueLogo?: string;
   completedAt?: Date;
   staff: StaffMember[];
   ownerName?: string;
@@ -249,6 +250,7 @@ export class HostedTournament {
     leagueId: string;
     leagueSlug: string;
     leagueName: string;
+    leagueLogo?: string;
     completedAt?: Date;
     staff?: StaffMember[];
     ownerName?: string;
@@ -294,6 +296,7 @@ export class HostedTournament {
     this.leagueId = props.leagueId;
     this.leagueSlug = props.leagueSlug;
     this.leagueName = props.leagueName;
+    this.leagueLogo = props.leagueLogo;
     this.completedAt = props.completedAt;
     this.staff = props.staff ?? [];
     this.ownerName = props.ownerName;

@@ -1,3 +1,4 @@
+import { ExternalTournamentRepository } from "@modules/tournament/sub-modules/external-tournament/external-tournament.repository";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { HostingAccessService } from "@modules/tournament/sub-modules/hosted-tournament/hosting-access.service";
 import { UploadFolder } from "@modules/upload/upload-folder.enum";
@@ -9,8 +10,15 @@ import { CreateLeagueDto, UpdateLeagueDto } from "./league.dto";
 import { DraftRepository } from "@modules/draft/draft.repository";
 import { UserService } from "@modules/user/user.service";
 import { leagueRole } from "./league-access";
+import { CoachRepository } from "@modules/coach/coach.repository";
+import { TeamRepository } from "@modules/team/team.repository";
+import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
+import { TournamentApplicationRepository } from "@modules/tournament-application/tournament-application.repository";
 import {
+  DirectoryViewer,
   directoryStatus,
+  directoryViewer,
+  isListed,
   leagueStatus,
   orderDirectory,
 } from "./league-directory";
@@ -29,6 +37,10 @@ export class LeagueService {
     private readonly seasons: MySeasonsService,
     private readonly draftRepo: DraftRepository,
     private readonly userService: UserService,
+    private readonly coachRepo: CoachRepository,
+    private readonly teamRepo: TeamRepository,
+    private readonly applicationRepo: TournamentApplicationRepository,
+    private readonly externalRepo: ExternalTournamentRepository,
   ) {}
 
   async getLeagues(sub: string) {
@@ -36,64 +48,115 @@ export class LeagueService {
     return { tournaments, organizing };
   }
 
-  async getDirectory() {
-    return this.directoryFor(await this.leagueRepo.findListed());
+  async getDirectory(sub?: string) {
+    const leagues = await this.leagueRepo.findListed();
+    const active = await this.hostedTournamentRepo.findActiveInLeagues(
+      leagues.map((league) => league._id),
+    );
+    const approved = await this.teamRepo.countApprovedByTournaments(
+      active.map((tournament) => tournament.id),
+    );
+    return this.directoryFor(
+      leagues,
+      active.filter((tournament) =>
+        isListed(tournament.signUpAccess, approved.get(tournament.id) ?? 0),
+      ),
+      sub,
+    );
   }
 
   async getMyDirectory(sub: string) {
-    const [managed, participating] = await Promise.all([
+    const [managed, participating, external] = await Promise.all([
       this.leagueRepo.findManagedBy(sub),
       this.hostedTournamentRepo.findByParticipant(sub),
+      this.externalRepo.findByOwner(sub),
     ]);
     const managedIds = new Set(managed.map((league) => league._id.toString()));
     const coached = [
       ...new Set(participating.map((tournament) => tournament.leagueId)),
     ].filter((id) => !managedIds.has(id));
-    return this.directoryFor([
+    const leagues = [
       ...managed,
       ...(await this.leagueRepo.findManyByIds(coached)),
-    ]);
+    ];
+    const directory = await this.directoryFor(
+      leagues,
+      await this.hostedTournamentRepo.findActiveInLeagues(
+        leagues.map((league) => league._id),
+      ),
+      sub,
+    );
+    return {
+      ...directory,
+      external: external.map((tournament) => ({
+        slug: tournament.slug,
+        leagueName: tournament.leagueName,
+        teamName: tournament.teamName,
+        format: tournament.format?.name ?? null,
+        ruleset: tournament.ruleset?.name ?? null,
+      })),
+    };
   }
 
-  private async directoryFor(leagues: LeagueDocument[]) {
-    const tournaments = await this.hostedTournamentRepo.findActiveInLeagues(
-      leagues.map((league) => league._id),
-    );
-    const statusesByTournament = await this.poolStatuses(
-      tournaments.map((tournament) => tournament.id),
-    );
+  private async directoryFor(
+    leagues: LeagueDocument[],
+    tournaments: HostedTournament[],
+    sub?: string,
+  ) {
+    const [statusesByTournament, viewer] = await Promise.all([
+      this.poolStatuses(tournaments.map((tournament) => tournament.id)),
+      this.viewer(sub),
+    ]);
 
     return {
       leagues: orderDirectory(
         leagues.map((league) => {
           const current = tournaments
             .filter((tournament) => tournament.leagueSlug === league.slug)
-            .map((tournament) => ({
-              name: tournament.name,
-              tournamentSlug: tournament.slug,
-              format: tournament.format?.name ?? null,
-              ruleset: tournament.ruleset?.name ?? null,
-              status: directoryStatus(
-                seasonPhase(
-                  tournament.completedAt,
-                  statusesByTournament.get(tournament.id) ?? [],
+            .map((tournament) => {
+              const teamSlug = viewer.teams.get(tournament.id) ?? null;
+              return {
+                name: tournament.name,
+                tournamentSlug: tournament.slug,
+                format: tournament.format?.name ?? null,
+                ruleset: tournament.ruleset?.name ?? null,
+                status: directoryStatus(
+                  seasonPhase(
+                    tournament.completedAt,
+                    statusesByTournament.get(tournament.id) ?? [],
+                  ),
+                  tournament.publicSignUpsOpen(),
                 ),
-                tournament.publicSignUpsOpen(),
-              ),
-              signUpDeadline: tournament.signUpDeadline ?? null,
-              draftStart: tournament.draftStart ?? null,
-            }));
+                signUpDeadline: tournament.signUpDeadline ?? null,
+                draftStart: tournament.draftStart ?? null,
+                teamSlug,
+                applied: !teamSlug && viewer.applied.has(tournament.id),
+              };
+            });
           return {
             name: league.name,
             leagueSlug: league.slug,
             description: league.description ?? null,
             logo: league.logo ?? null,
             status: leagueStatus(current),
+            role: leagueRole(league, sub),
             tournaments: current,
           };
         }),
       ),
     };
+  }
+
+  private async viewer(sub?: string): Promise<DirectoryViewer> {
+    if (!sub) return directoryViewer([], []);
+    const [coaches, applications] = await Promise.all([
+      this.coachRepo.findRunningByAuth0Id(sub),
+      this.applicationRepo.findAllByApplicant(sub),
+    ]);
+    const teams = await this.teamRepo.findManyByIds(
+      coaches.map((coach) => coach.teamId),
+    );
+    return directoryViewer(teams, applications);
   }
 
   private async poolStatuses(

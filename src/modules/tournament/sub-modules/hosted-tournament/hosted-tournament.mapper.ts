@@ -17,6 +17,7 @@ export type TournamentLeague = {
   slug: string;
   name: string;
   ownerName?: string | null;
+  logo?: string | null;
   organizers?: readonly { sub: string; name: string }[];
 };
 
@@ -26,6 +27,7 @@ export function tournamentLeague(league: TournamentLeague): TournamentLeague {
     slug: league.slug,
     name: league.name,
     ownerName: league.ownerName ?? null,
+    logo: league.logo ?? null,
     organizers: (league.organizers ?? []).map(({ sub, name }) => ({
       sub,
       name,
@@ -67,6 +69,7 @@ export class HostedTournamentMapper {
       leagueId: doc.league.toString(),
       leagueSlug: league.slug,
       leagueName: league.name,
+      leagueLogo: league.logo ?? undefined,
       completedAt: HostedTournamentMapper.completedAt(doc),
       staff: (league.organizers ?? [])
         .filter(({ sub }) => sub !== league.owner)
