@@ -19,9 +19,6 @@ export class LeagueOrganizerInviteEntity {
   tokenHash!: string;
 
   @Prop({ required: true })
-  name!: string;
-
-  @Prop({ required: true })
   createdBy!: string;
 
   @Prop({ required: true })

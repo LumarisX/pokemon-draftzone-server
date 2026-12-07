@@ -16,7 +16,6 @@ export type ChatRoom = {
 
 export type CreateChatMessageInput = ChatRoom & {
   author: string;
-  authorName: string;
   authorRole: ChatAuthorRole;
   team?: Types.ObjectId | string;
   text: string;

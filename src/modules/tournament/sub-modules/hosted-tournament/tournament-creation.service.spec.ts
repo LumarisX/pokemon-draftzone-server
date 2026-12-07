@@ -7,7 +7,6 @@ import { TierListAccessService } from "@modules/tier-list/tier-list-access.servi
 import { TierListHistoryService } from "@modules/tier-list/tier-list-history.service";
 import { Tier, TierList } from "@modules/tier-list/tier-list.domain";
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
-import { UserService } from "@modules/user/user.service";
 import { Types } from "mongoose";
 import { CreateTournamentDto } from "./hosted-tournament.dto";
 import { HostedTournamentRepository } from "./hosted-tournament.repository";
@@ -101,7 +100,6 @@ describe("TournamentCreationService", () => {
   let draftRepo: jest.Mocked<DraftRepository>;
   let access: jest.Mocked<TierListAccessService>;
   let history: jest.Mocked<TierListHistoryService>;
-  let users: jest.Mocked<UserService>;
   let service: TournamentCreationService;
 
   beforeEach(() => {
@@ -140,11 +138,6 @@ describe("TournamentCreationService", () => {
     history = {
       recordCreated: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<TierListHistoryService>;
-    users = {
-      displayNameOf: jest.fn(async (sub: string) =>
-        sub === "auth0|owner" ? "Owner Display" : "Admin Display",
-      ),
-    } as unknown as jest.Mocked<UserService>;
     service = new TournamentCreationService(
       leagueRepo,
       tournamentRepo,
@@ -154,7 +147,6 @@ describe("TournamentCreationService", () => {
       draftRepo,
       access,
       history,
-      users,
     );
   });
 
@@ -182,11 +174,11 @@ describe("TournamentCreationService", () => {
     expect(tournamentRepo.create).not.toHaveBeenCalled();
   });
 
-  it("lets a league organizer create a tournament without the hosting role, credited by their organizer name", async () => {
+  it("lets a league organizer create a tournament without the hosting role, credited to their account", async () => {
     leagueRepo.findBySlug.mockResolvedValue({
       _id: leagueId,
       owner: "auth0|owner",
-      organizers: [{ sub: "auth0|organizer", name: "Brock" }],
+      organizers: [{ sub: "auth0|organizer" }],
     } as never);
     tournamentRepo.findPlainInLeague.mockResolvedValue(buildSource());
 

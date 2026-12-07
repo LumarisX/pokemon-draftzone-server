@@ -14,7 +14,6 @@ import {
 export type NewLogEntry = {
   tournamentId: string;
   actor: string;
-  actorName?: string;
   type: TournamentLogType;
   summary: string;
   target?: { kind: string; id?: string; name?: string };
@@ -28,13 +27,13 @@ export type LogQuery = {
   tournamentId: string;
   types?: TournamentLogType[];
   search?: string;
+  searchActors?: string[];
   before?: number;
   limit: number;
 };
 
 const SEARCH_FIELDS = [
   "summary",
-  "actorName",
   "target.name",
   "reason",
   "details.changes.label",
@@ -71,7 +70,6 @@ export class TournamentLogRepository {
         tournament: tournamentId,
         seq,
         actor: entry.actor,
-        actorName: entry.actorName,
         type: entry.type,
         summary: entry.summary,
         target: entry.target,
@@ -93,13 +91,24 @@ export class TournamentLogRepository {
     const search = query.search?.trim();
     if (search) {
       const pattern = new RegExp(escapeRegex(search), "i");
-      filter.$or = SEARCH_FIELDS.map((field) => ({ [field]: pattern }));
+      filter.$or = [
+        ...SEARCH_FIELDS.map((field) => ({ [field]: pattern })),
+        ...(query.searchActors?.length
+          ? [{ actor: { $in: query.searchActors } }]
+          : []),
+      ];
     }
     return this.logModel
       .find(filter)
       .sort({ seq: -1 })
       .limit(query.limit)
       .exec();
+  }
+
+  async actorsIn(tournamentId: string): Promise<string[]> {
+    return this.logModel
+      .distinct("actor", { tournament: new Types.ObjectId(tournamentId) })
+      .exec() as Promise<string[]>;
   }
 
   async typesIn(tournamentId: string): Promise<TournamentLogType[]> {

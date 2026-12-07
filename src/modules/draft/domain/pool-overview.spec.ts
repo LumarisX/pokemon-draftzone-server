@@ -73,7 +73,6 @@ function buildDraft(teams: unknown[], overrides: Record<string, unknown> = {}) {
     teamOrder: (teams as { _id: Types.ObjectId }[]).map((team) => team._id),
     counter: 0,
     noTimer: false,
-    eventLog: [],
     picksVisibleTo: "everyone",
     allowDuplicates: false,
     public: true,
@@ -205,15 +204,5 @@ describe("summarizePool", () => {
       summarizePool(buildTournament(), draft, undefined).pace
         .medianPickSeconds,
     ).toBeUndefined();
-  });
-
-  it("treats legacy statuses as pre-draft", () => {
-    const draft = buildDraft([buildTeam("Alpha", "auth0|alpha")], {
-      status: "NOT_STARTED",
-    });
-
-    expect(summarizePool(buildTournament(), draft, undefined).status).toBe(
-      "PRE_DRAFT",
-    );
   });
 });

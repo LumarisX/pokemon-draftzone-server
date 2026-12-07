@@ -20,7 +20,7 @@ export type TierListScope = "mine" | "leagues" | "public" | "featured";
 export type TierListSort = "updated" | "forks" | "uses" | "name";
 
 export type TierListSummaryOwner =
-  | { kind: "user" }
+  | { kind: "user"; sub?: string }
   | { kind: "league"; id: string; slug: string | null; name: string | null };
 
 export type TierListSummaryTournament = {
@@ -45,6 +45,7 @@ export type TierListSummary = {
   pokemonCount: number;
   visibility: TierListVisibility;
   featured: boolean;
+  official: boolean;
   forkCount: number;
   useCount: number;
   copiedFrom?: { slug: string; name: string } | null;
@@ -63,6 +64,8 @@ export type BrowseFilter = {
   ruleset?: string;
   tag?: string;
   pokemon?: string;
+  official?: boolean;
+  officialFirst?: boolean;
   sort: TierListSort;
   limit: number;
   skip: number;
@@ -71,7 +74,6 @@ export type BrowseFilter = {
 export type NewTierList = {
   name: string;
   description?: string;
-  authorName?: string;
   createdBy: string;
   owner: TierListOwner;
   format: string;
@@ -309,6 +311,7 @@ export class TierListRepository {
     if (filter.format) conditions.push({ format: { $eq: filter.format } });
     if (filter.ruleset) conditions.push({ ruleset: { $eq: filter.ruleset } });
     if (filter.tag) conditions.push({ tags: { $eq: normalizeTag(filter.tag) } });
+    if (filter.official) conditions.push({ official: true });
     if (filter.pokemon) {
       const id = toID(filter.pokemon);
       if (id) conditions.push({ [`pokemon.${id}.tierId`]: { $exists: true } });
@@ -320,7 +323,7 @@ export class TierListRepository {
       });
     }
 
-    const sort: Record<string, 1 | -1> =
+    const order: Record<string, 1 | -1> =
       filter.sort === "forks"
         ? { forkCount: -1, updatedAt: -1 }
         : filter.sort === "uses"
@@ -328,6 +331,9 @@ export class TierListRepository {
           : filter.sort === "name"
             ? { name: 1 }
             : { updatedAt: -1 };
+    const sort: Record<string, 1 | -1> = filter.officialFirst
+      ? { official: -1, ...order }
+      : order;
 
     const query = { $and: conditions };
     const [rows, total] = await Promise.all([
@@ -431,10 +437,10 @@ export class TierListRepository {
       slug: tierList.slug,
       name: tierList.name,
       description: tierList.description,
-      authorName: tierList.authorName,
-      owner: leagueId
-        ? { kind: "league", id: leagueId, slug: null, name: null }
-        : { kind: "user" },
+      owner:
+        tierList.owner.kind === "league"
+          ? { kind: "league", id: tierList.owner.leagueId, slug: null, name: null }
+          : { kind: "user", sub: tierList.owner.sub },
       tournament: tierList.tournamentId
         ? {
             id: tierList.tournamentId,
@@ -450,6 +456,7 @@ export class TierListRepository {
       pokemonCount: tiered,
       visibility: tierList.visibility,
       featured: tierList.featured,
+      official: tierList.official,
       forkCount: tierList.forkCount,
       useCount: tierList.useCount,
       copiedFrom: !doc.copiedFrom
@@ -470,7 +477,6 @@ export class TierListRepository {
       {
         name: input.name,
         description: input.description,
-        authorName: input.authorName,
         createdBy: input.createdBy,
         owner: TierListMapper.toOwnerEntity(input.owner),
         format: input.format,
@@ -540,7 +546,6 @@ export class TierListRepository {
     update: Partial<{
       name: string;
       description: string | null;
-      authorName: string;
       tags: string[];
       format: string;
       ruleset: string;
@@ -554,13 +559,13 @@ export class TierListRepository {
       if (update.description) $set.description = update.description;
       else $unset.description = "";
     }
-    if (update.authorName !== undefined) $set.authorName = update.authorName;
     if (update.tags !== undefined) $set.tags = update.tags;
     if (update.format !== undefined) $set.format = update.format;
     if (update.ruleset !== undefined) $set.ruleset = update.ruleset;
     if (update.visibility !== undefined) {
       $set["settings.visibility"] = update.visibility;
       $set["settings.isPublic"] = update.visibility === "public";
+      if (update.visibility !== "public") $set.official = false;
     }
     const doc = await this.tierListModel
       .findByIdAndUpdate(
@@ -579,6 +584,12 @@ export class TierListRepository {
       .exec();
   }
 
+  async setOfficial(tierListId: string, official: boolean): Promise<void> {
+    await this.tierListModel
+      .updateOne({ _id: tierListId }, { $set: { official } })
+      .exec();
+  }
+
   async moveToLeague(
     tierListId: string,
     from: string,
@@ -591,7 +602,6 @@ export class TierListRepository {
           $set: {
             owner: { kind: "league", league: new Types.ObjectId(leagueId) },
           },
-          $unset: { authorName: "" },
         },
       )
       .exec();

@@ -69,10 +69,6 @@ describe("isPreDraftStatus", () => {
     expect(isPreDraftStatus("PRE_DRAFT")).toBe(true);
   });
 
-  it("treats legacy NOT_STARTED (and any other unrecognized status) as pre-draft", () => {
-    expect(isPreDraftStatus("NOT_STARTED")).toBe(true);
-  });
-
   it("treats IN_PROGRESS, PAUSED, and COMPLETED as not pre-draft", () => {
     expect(isPreDraftStatus("IN_PROGRESS")).toBe(false);
     expect(isPreDraftStatus("PAUSED")).toBe(false);

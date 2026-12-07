@@ -13,8 +13,7 @@ describe("TournamentReadCache", () => {
     owner: "auth0|owner",
     slug: "pdz",
     name: "PDZ",
-    ownerName: "Oak",
-    organizers: [{ sub: "auth0|organizer", name: "Org" }],
+    organizers: [{ sub: "auth0|organizer" }],
   };
 
   function fixture() {
@@ -99,12 +98,11 @@ describe("TournamentReadCache", () => {
     const tournament = HostedTournamentMapper.fromDatabase(doc, league, [], null);
 
     expect(tournament.staff).toEqual([
-      { sub: "auth0|organizer", name: "Org", role: "organizer" },
+      { sub: "auth0|organizer", role: "organizer" },
     ]);
-    expect(tournament.staffName("auth0|owner")).toBe("Oak");
     expect(tournament.organizersNow()).toEqual([
-      { sub: "auth0|owner", name: "Oak", owner: true },
-      { sub: "auth0|organizer", name: "Org", owner: false },
+      { sub: "auth0|owner", owner: true },
+      { sub: "auth0|organizer", owner: false },
     ]);
   });
 

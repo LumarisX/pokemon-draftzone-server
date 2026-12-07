@@ -6,6 +6,7 @@ import { TeamRepository } from "../team/team.repository";
 import { LeagueMatchupRepository } from "../matchup/sub-modules/league-matchup/league-matchup.repository";
 import { HostedTournamentRepository } from "../tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { TierListRepository } from "../tier-list/tier-list.repository";
+import { UserService } from "../user/user.service";
 import { BracketAdvancementService } from "./bracket-advancement.service";
 import { getRosterByRound } from "./domain/roster";
 import { StageRepository } from "./stage.repository";
@@ -113,6 +114,12 @@ describe("StageService", () => {
         },
       } as unknown as TransactionRunner,
       teamRepo,
+      {
+        displayNamesFor: jest.fn(
+          async (ids: string[]) =>
+            new Map(ids.map((id) => [id, `Name of ${id}`])),
+        ),
+      } as unknown as UserService,
     );
 
     mockedGetRosterByRound.mockReturnValue([]);
@@ -353,7 +360,7 @@ describe("StageService", () => {
       );
     });
 
-    it("names the co-coach who submitted, not the primary coach", async () => {
+    it("credits the co-coach who submitted, not the primary coach", async () => {
       const primary = {
         _id: new Types.ObjectId(),
         auth0Id: "auth0|coach-1",
@@ -378,10 +385,8 @@ describe("StageService", () => {
         twoNil,
       );
 
-      expect(matchup.report).toMatchObject({
-        submittedBy: "auth0|co-coach",
-        submittedByName: "Co-coach",
-      });
+      expect(matchup.report).toMatchObject({ submittedBy: "auth0|co-coach" });
+      expect(matchup.report).not.toHaveProperty("submittedByName");
     });
 
     it("stores only the known stat fields for each Pokémon", async () => {
@@ -575,12 +580,13 @@ describe("StageService", () => {
     const TOURNAMENT_ID = new Types.ObjectId();
     const stageId = new Types.ObjectId();
 
-    function setup() {
+    function setup(overrides: Record<string, unknown> = {}) {
       hostedTournamentRepo.findBySlug.mockResolvedValue(
         buildTournament({ id: TOURNAMENT_ID.toString() }),
       );
       draftRepo.findAllByTournament.mockResolvedValue([] as any);
       matchupRepo.findBySlugPopulated.mockResolvedValue({
+        ...overrides,
         _id: new Types.ObjectId(),
         slug: "match-1",
         stage: stageId,
@@ -664,6 +670,20 @@ describe("StageService", () => {
 
       expect(detail.team1).not.toHaveProperty("discordName");
       expect(detail.team2).not.toHaveProperty("discordName");
+    });
+
+    it("names a pending report's submitter by their current display name", async () => {
+      setup({
+        report: {
+          submittedBy: "auth0|coach-1",
+          submittedAt: new Date(),
+          results: [],
+        },
+      });
+
+      const detail = await detailFor("auth0|coach-1");
+
+      expect(detail.report?.submittedByName).toBe("Name of auth0|coach-1");
     });
   });
 

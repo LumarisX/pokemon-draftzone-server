@@ -24,7 +24,6 @@ import {
 
 export type FinalOrganizer = {
   sub: string;
-  name: string | null;
   owner: boolean;
 };
 
@@ -206,7 +205,6 @@ export class HostedTournament {
   leagueLogo?: string;
   completedAt?: Date;
   staff: StaffMember[];
-  ownerName?: string;
   finalOrganizers?: FinalOrganizer[];
   tierListId: string;
   rules: TournamentRule[];
@@ -253,7 +251,6 @@ export class HostedTournament {
     leagueLogo?: string;
     completedAt?: Date;
     staff?: StaffMember[];
-    ownerName?: string;
     finalOrganizers?: FinalOrganizer[];
     tierListId: string;
     rules: TournamentRule[];
@@ -299,7 +296,6 @@ export class HostedTournament {
     this.leagueLogo = props.leagueLogo;
     this.completedAt = props.completedAt;
     this.staff = props.staff ?? [];
-    this.ownerName = props.ownerName;
     this.finalOrganizers = props.finalOrganizers;
     this.tierListId = props.tierListId;
     this.rules = props.rules;
@@ -386,21 +382,12 @@ export class HostedTournament {
     return rolesOf(this, sub);
   }
 
-  staffName(sub: string): string | null {
-    if (sub === this.owner) return this.ownerName ?? null;
-    return this.staff.find((member) => member.sub === sub)?.name ?? null;
-  }
-
   organizersNow(): FinalOrganizer[] {
     return [
-      { sub: this.owner, name: this.ownerName ?? null, owner: true },
+      { sub: this.owner, owner: true },
       ...this.staff
         .filter((member) => member.sub !== this.owner)
-        .map((member) => ({
-          sub: member.sub,
-          name: member.name ?? null,
-          owner: false,
-        })),
+        .map((member) => ({ sub: member.sub, owner: false })),
     ];
   }
 

@@ -9,9 +9,6 @@ export type LeagueDocument = HydratedDocument<LeagueEntity>;
 export class LeagueOrganizerEntity {
   @Prop({ required: true })
   sub!: string;
-
-  @Prop({ required: true })
-  name!: string;
 }
 
 const LeagueOrganizerSchema = SchemaFactory.createForClass(
@@ -34,9 +31,6 @@ export class LeagueEntity {
 
   @Prop({ required: true })
   owner!: string;
-
-  @Prop()
-  ownerName?: string;
 
   @Prop({ type: [LeagueOrganizerSchema], default: [] })
   organizers!: LeagueOrganizerEntity[];

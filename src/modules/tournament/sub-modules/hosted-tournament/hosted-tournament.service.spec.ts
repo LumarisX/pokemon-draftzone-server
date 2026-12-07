@@ -4108,8 +4108,7 @@ describe("HostedTournamentService completing a tournament", () => {
     const { track } = transactions;
     const tournament = buildTournament({
       completedAt,
-      ownerName: "Oak",
-      staff: [{ sub: "auth0|brock", name: "Brock", role: "organizer" }],
+      staff: [{ sub: "auth0|brock", role: "organizer" }],
     });
     tournamentRepo = {
       findBySlug: jest.fn().mockResolvedValue(tournament),
@@ -4184,8 +4183,8 @@ describe("HostedTournamentService completing a tournament", () => {
       "tournament-1",
       expect.objectContaining({
         finalOrganizers: [
-          { sub: "auth0|owner", name: "Oak", owner: true },
-          { sub: "auth0|brock", name: "Brock", owner: false },
+          { sub: "auth0|owner", owner: true },
+          { sub: "auth0|brock", owner: false },
         ],
       }),
     );

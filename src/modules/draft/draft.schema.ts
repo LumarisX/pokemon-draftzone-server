@@ -4,31 +4,6 @@ import { Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
 import { HydratedDocument, SchemaTypes, Types } from "mongoose";
 import { PICKS_VISIBLE_TO, PicksVisibleTo } from "./domain/pick-visibility";
 
-@Schema({ _id: false })
-export class DraftEventLogEntity {
-  @Prop({
-    type: String,
-    enum: ["PICK", "SKIP", "TIMER_START", "TIMER_PAUSE", "REOPEN", "FINISH"],
-    required: true,
-  })
-  eventType!:
-    | "PICK"
-    | "SKIP"
-    | "TIMER_START"
-    | "TIMER_PAUSE"
-    | "REOPEN"
-    | "FINISH";
-
-  @Prop()
-  details?: string;
-
-  @Prop({ default: () => new Date() })
-  timestamp!: Date;
-}
-export const DraftEventLogSchema = SchemaFactory.createForClass(
-  DraftEventLogEntity,
-);
-
 export type DraftDocument = HydratedDocument<DraftEntity>;
 
 @Schema({
@@ -74,9 +49,6 @@ export class DraftEntity {
 
   @Prop()
   snipeCount?: number;
-
-  @Prop({ type: [DraftEventLogSchema], default: [] })
-  eventLog!: DraftEventLogEntity[];
 
   @Prop({ default: 30 })
   skipTimerPenalty!: number;

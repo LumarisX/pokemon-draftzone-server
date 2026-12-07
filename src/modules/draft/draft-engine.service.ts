@@ -983,12 +983,6 @@ export class DraftEngineService {
         if (teamIndex !== -1) draft.teams[teamIndex] = fullTeam;
       }
 
-      draft.eventLog.push({
-        eventType: "SKIP",
-        details: `${teamName} was skipped`,
-        timestamp: new Date(),
-      });
-
       const newTimerLength = fullTeam
         ? this.turnSeconds(draft, fullTeam.skipCount)
         : draft.timerLength;
@@ -1415,7 +1409,7 @@ export class DraftEngineService {
       if (state === "play") await this.play(tournament, draft, session);
       else if (state === "pause") this.pause(draft, session);
       else if (state === "finish")
-        await this.finish(tournament, draft, session);
+        await this.completeDraft(tournament, draft, session);
       else this.reopen(draft);
 
       await draft.save({ session });
@@ -1479,24 +1473,6 @@ export class DraftEngineService {
     });
   }
 
-  private async finish(
-    tournament: PopulatedTournament,
-    draft: PopulatedDraft,
-    session: ClientSession,
-  ) {
-    const owed = owedPicks(tournament, draft);
-    draft.eventLog.push({
-      eventType: "FINISH",
-      details: owed.length
-        ? `An organizer finished the draft with picks still owed by ${owed
-            .map(({ team, count }) => `${team.teamName} (${count})`)
-            .join(", ")}`
-        : "An organizer finished the draft",
-      timestamp: new Date(),
-    });
-    await this.completeDraft(tournament, draft, session);
-  }
-
   private pause(draft: PopulatedDraft, session: ClientSession) {
     draft.status = "PAUSED";
     cancelSkipTime(draft);
@@ -1510,11 +1486,6 @@ export class DraftEngineService {
     draft.status = "PAUSED";
     draft.skipTime = undefined;
     draft.remainingTime = undefined;
-    draft.eventLog.push({
-      eventType: "REOPEN",
-      details: "An organizer reopened the draft",
-      timestamp: new Date(),
-    });
   }
 
   private assertRostersPossible(tournament: PopulatedTournament) {

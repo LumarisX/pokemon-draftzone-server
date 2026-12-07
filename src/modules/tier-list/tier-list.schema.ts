@@ -138,9 +138,6 @@ export class TierListEntity {
   @Prop({ type: TierListOwnerSchema, required: true })
   owner!: TierListOwnerEntity;
 
-  @Prop()
-  authorName?: string;
-
   @Prop({ type: SchemaTypes.ObjectId, ref: "TierListEntity" })
   copiedFrom?: Types.ObjectId;
 
@@ -167,6 +164,9 @@ export class TierListEntity {
 
   @Prop({ default: false })
   featured!: boolean;
+
+  @Prop({ default: false })
+  official!: boolean;
 
   @Prop({ type: Map, of: TierListPokemonSchema, default: {} })
   pokemon!: Map<string, TierListPokemonEntity>;
@@ -205,5 +205,6 @@ TierListSchema.index({ "owner.kind": 1, "owner.sub": 1 });
 TierListSchema.index({ "owner.league": 1 });
 TierListSchema.index({ tournament: 1 });
 TierListSchema.index({ featured: 1, "settings.isPublic": 1 });
+TierListSchema.index({ official: 1, "settings.isPublic": 1 });
 TierListSchema.index({ tags: 1 });
 TierListSchema.index({ copiedFrom: 1 });

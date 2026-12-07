@@ -1,6 +1,7 @@
 import { TeamRepository } from "@modules/team/team.repository";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
+import { UserService } from "@modules/user/user.service";
 import { TournamentLogRepository } from "./tournament-log.repository";
 import { TournamentLogService } from "./tournament-log.service";
 
@@ -19,7 +20,6 @@ function entry(seq: number) {
     seq,
     createdAt: new Date("2026-10-01"),
     actor: "auth0|organizer",
-    actorName: "Erika",
     type: "tier-list.edited",
     summary: "Moved 1 Pokémon",
   };
@@ -35,7 +35,19 @@ describe("TournamentLogService", () => {
     logRepo = {
       list: jest.fn().mockResolvedValue([entry(3), entry(2), entry(1)]),
       typesIn: jest.fn().mockResolvedValue(["tier-list.edited"]),
+      actorsIn: jest
+        .fn()
+        .mockResolvedValue(["auth0|organizer", "auth0|owner"]),
     } as unknown as jest.Mocked<TournamentLogRepository>;
+    const displayNames: Record<string, string> = {
+      "auth0|organizer": "Erika",
+      "auth0|owner": "Brock",
+    };
+    const userService = {
+      displayNamesFor: jest.fn(async (ids: string[]) =>
+        new Map(ids.map((id) => [id, displayNames[id] ?? "Deleted Account"])),
+      ),
+    } as unknown as UserService;
     tournamentRepo = {
       findBySlug: jest.fn().mockResolvedValue(tournament()),
     } as unknown as jest.Mocked<HostedTournamentRepository>;
@@ -53,7 +65,12 @@ describe("TournamentLogService", () => {
         },
       ]),
     } as unknown as jest.Mocked<TeamRepository>;
-    service = new TournamentLogService(logRepo, tournamentRepo, teamRepo);
+    service = new TournamentLogService(
+      logRepo,
+      tournamentRepo,
+      teamRepo,
+      userService,
+    );
   });
 
   it("opens the log to everyone at their own level", async () => {
@@ -107,7 +124,15 @@ describe("TournamentLogService", () => {
     await service.list("l", "t", "auth0|coach", { search: "Garchomp" });
 
     expect(logRepo.list).toHaveBeenCalledWith(
-      expect.objectContaining({ search: "Garchomp" }),
+      expect.objectContaining({ search: "Garchomp", searchActors: [] }),
+    );
+  });
+
+  it("finds entries by the actor's current display name", async () => {
+    await service.list("l", "t", "auth0|coach", { search: "eri" });
+
+    expect(logRepo.list).toHaveBeenCalledWith(
+      expect.objectContaining({ search: "eri", searchActors: ["auth0|organizer"] }),
     );
   });
 

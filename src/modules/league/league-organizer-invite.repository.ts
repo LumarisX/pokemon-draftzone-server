@@ -9,7 +9,6 @@ import {
 export type CreateLeagueOrganizerInviteInput = {
   leagueId: Types.ObjectId;
   tokenHash: string;
-  name: string;
   createdBy: string;
   expiresAt: Date;
 };

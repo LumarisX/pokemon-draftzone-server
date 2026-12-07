@@ -3,6 +3,7 @@ import { LeagueMatchupModule } from "@modules/matchup/sub-modules/league-matchup
 import { TeamModule } from "@modules/team/team.module";
 import { TierListModule } from "@modules/tier-list/tier-list.module";
 import { HostedTournamentCoreModule } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament-core.module";
+import { UserModule } from "@modules/user/user.module";
 import { Module } from "@nestjs/common";
 import { BracketAdvancementService } from "./bracket-advancement.service";
 import { StageCoreModule } from "./stage-core.module";
@@ -24,6 +25,7 @@ import { TournamentTradeService } from "./tournament-trade.service";
     LeagueMatchupModule,
     TierListModule,
     HostedTournamentCoreModule,
+    UserModule,
   ],
   controllers: [
     StageController,

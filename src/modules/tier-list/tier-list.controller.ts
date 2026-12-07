@@ -30,6 +30,7 @@ import {
   RevertTierListDto,
   RevisionPageDto,
   SetFeaturedDto,
+  SetOfficialDto,
   UpdateTierListDto,
   UpdateTierListSettingsDto,
 } from "./tier-list.dto";
@@ -158,6 +159,16 @@ export class TierListController {
     @Body() body: SetFeaturedDto,
   ) {
     return this.tierListService.setFeatured(tierListSlug, body.featured);
+  }
+
+  @Patch(":tierListSlug/official")
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.OWNER)
+  async setOfficial(
+    @Param("tierListSlug") tierListSlug: string,
+    @Body() body: SetOfficialDto,
+  ) {
+    return this.tierListService.setOfficial(tierListSlug, body.official);
   }
 
   @Get(":tierListSlug/revisions")

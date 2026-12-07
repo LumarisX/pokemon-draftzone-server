@@ -7,10 +7,7 @@ import { isActiveCoach } from "@modules/tournament/membership";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { can } from "@modules/tournament/tournament-policy";
-import {
-  DELETED_ACCOUNT_NAME,
-  isTombstoneId,
-} from "@modules/user/user.identity";
+import { DELETED_ACCOUNT_NAME } from "@modules/user/user.identity";
 import { UserService } from "@modules/user/user.service";
 import { Injectable } from "@nestjs/common";
 import { isValidObjectId, Types } from "mongoose";
@@ -99,17 +96,13 @@ export class ChatService {
       target: room.target,
     });
 
-    const profileIds = await this.userService.profileIdsFor(
-      messages.map((message) => message.author),
-    );
+    const people = await this.authorsOf(messages);
 
     return {
       channel,
       target: room.target || undefined,
       canPost: canWriteChannel(channel, room.target, viewer),
-      messages: messages.map((message) =>
-        this.toView(message, viewer, profileIds),
-      ),
+      messages: messages.map((message) => this.toView(message, viewer, people)),
     };
   }
 
@@ -142,14 +135,14 @@ export class ChatService {
       channel,
       target: room.target,
       author: sub,
-      authorName: viewer.authorName,
       authorRole: authorRoleOf(viewer),
       team: viewer.teamId ? new Types.ObjectId(viewer.teamId) : undefined,
       text,
     });
 
-    const profileIds = await this.userService.profileIdsFor([sub]);
-    return { message: this.toView(message, viewer, profileIds) };
+    return {
+      message: this.toView(message, viewer, await this.authorsOf([message])),
+    };
   }
 
   async deleteMessage(
@@ -233,13 +226,7 @@ export class ChatService {
     channel: ChatChannel,
     target: string,
     sub?: string,
-  ): Promise<ChatViewer & { authorName: string }> {
-    const base = {
-      sub,
-      isOrganizer: can(tournament, sub, "moderateChat"),
-      authorName: "Spectator",
-    };
-
+  ): Promise<ChatViewer> {
     const seat = sub ? await this.findViewerSeat(tournament, sub) : null;
     const matchupTeamIds =
       channel === "matchup"
@@ -247,12 +234,11 @@ export class ChatService {
         : undefined;
 
     return {
-      ...base,
+      sub,
+      isOrganizer: can(tournament, sub, "moderateChat"),
       teamId: seat?.team._id.toString(),
       draftId: seat?.team.draftId?.toString(),
       matchupTeamIds,
-      authorName:
-        seat?.coach.name ?? (base.isOrganizer ? "Organizer" : "Spectator"),
     };
   }
 
@@ -296,19 +282,33 @@ export class ChatService {
       .map((team) => team.toString());
   }
 
+  private async authorsOf(messages: TournamentMessageDocument[]) {
+    const authors = messages
+      .filter((message) => message.authorRole !== "spectator")
+      .map((message) => message.author);
+    const [names, profileIds] = await Promise.all([
+      this.userService.displayNamesFor(authors),
+      this.userService.profileIdsFor(authors),
+    ]);
+    return { names, profileIds };
+  }
+
   private toView(
     message: TournamentMessageDocument,
-    viewer: ChatViewer & { authorName?: string },
-    profileIds: ReadonlyMap<string, string>,
+    viewer: ChatViewer,
+    people: {
+      names: ReadonlyMap<string, string>;
+      profileIds: ReadonlyMap<string, string>;
+    },
   ) {
     const isViewer = !!viewer.sub && message.author === viewer.sub;
     return {
       id: message._id.toString(),
       author:
-        isTombstoneId(message.author) && message.authorRole !== "coach"
-          ? DELETED_ACCOUNT_NAME
-          : message.authorName,
-      authorProfileId: profileIds.get(message.author),
+        message.authorRole === "spectator"
+          ? "Spectator"
+          : (people.names.get(message.author) ?? DELETED_ACCOUNT_NAME),
+      authorProfileId: people.profileIds.get(message.author),
       role: message.authorRole,
       teamId: message.team?.toString(),
       text: message.text,

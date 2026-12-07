@@ -2,14 +2,13 @@ import { TransactionRunner } from "@core/database/transaction-runner";
 import { nullIfNotFound, PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
 import { DraftRepository } from "@modules/draft/draft.repository";
-import { leagueRole, organizerName } from "@modules/league/league-access";
+import { leagueRole } from "@modules/league/league-access";
 import { LeagueRepository } from "@modules/league/league.repository";
 import { TierListAccessService } from "@modules/tier-list/tier-list-access.service";
 import { TierListHistoryService } from "@modules/tier-list/tier-list-history.service";
 import { TierList, upstreamOf } from "@modules/tier-list/tier-list.domain";
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
 import { toState } from "@modules/tier-list/tier-list.state";
-import { UserService } from "@modules/user/user.service";
 import { Injectable } from "@nestjs/common";
 import { Types } from "mongoose";
 import { assertRosterRules } from "./hosted-tournament.domain";
@@ -80,7 +79,6 @@ export class TournamentCreationService {
     private readonly draftRepo: DraftRepository,
     private readonly tierListAccess: TierListAccessService,
     private readonly tierListHistory: TierListHistoryService,
-    private readonly userService: UserService,
   ) {}
 
   async createTournament(
@@ -142,11 +140,6 @@ export class TournamentCreationService {
       })),
     });
 
-    const creatorName =
-      organizerName(league, sub) ??
-      (await this.userService.displayNameOf(sub)) ??
-      "Organizer";
-
     const created = await this.transactions.run(async () => {
       const tournament = await this.tournamentRepo.create({
         ...(source ? carriedSettings(source) : {}),
@@ -165,7 +158,6 @@ export class TournamentCreationService {
           tournament._id,
           league._id,
           sub,
-          creatorName,
         );
         await this.tournamentRepo.updateSettings(tournament._id, {
           tierList: copyId,
@@ -186,7 +178,6 @@ export class TournamentCreationService {
     tournamentId: Types.ObjectId,
     leagueId: Types.ObjectId,
     sub: string,
-    actorName: string,
   ): Promise<Types.ObjectId> {
     const upstream = upstreamOf(source);
     const copy = await this.tierListRepo.create({
@@ -204,7 +195,6 @@ export class TournamentCreationService {
     await this.tierListHistory.recordCreated({
       tierList: copy,
       actor: sub,
-      actorName,
       kind: "copy",
       summary: `Copied from ${source.name}`,
     });

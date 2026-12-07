@@ -36,9 +36,6 @@ export class TournamentMessageEntity {
   @Prop({ required: true })
   author!: string;
 
-  @Prop({ required: true })
-  authorName!: string;
-
   @Prop({ type: String, enum: CHAT_AUTHOR_ROLES, required: true })
   authorRole!: ChatAuthorRole;
 

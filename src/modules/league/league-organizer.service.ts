@@ -2,10 +2,8 @@ import { hashInviteToken } from "@core/invite-token";
 import { PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
 import { generateSlug } from "@core/slug";
-import { DisplayNameChangedEvent, USER_EVENTS } from "@modules/user/user.events";
 import { UserService } from "@modules/user/user.service";
-import { Injectable, Logger } from "@nestjs/common";
-import { OnEvent } from "@nestjs/event-emitter";
+import { Injectable } from "@nestjs/common";
 import { leagueRole } from "./league-access";
 import { LeagueOrganizerInviteRepository } from "./league-organizer-invite.repository";
 import { LeagueOrganizerInviteDocument } from "./league-organizer-invite.schema";
@@ -18,29 +16,11 @@ const LEAGUE_ORGANIZER_INVITE_TOKEN_LENGTH = 32;
 
 @Injectable()
 export class LeagueOrganizerService {
-  private readonly logger = new Logger(LeagueOrganizerService.name);
-
   constructor(
     private readonly leagueRepo: LeagueRepository,
     private readonly inviteRepo: LeagueOrganizerInviteRepository,
     private readonly userService: UserService,
   ) {}
-
-  @OnEvent(USER_EVENTS.displayNameChanged, { async: true })
-  async followDisplayName({
-    accountId,
-    previous,
-    next,
-  }: DisplayNameChangedEvent): Promise<void> {
-    try {
-      await this.leagueRepo.renameOrganizerEverywhere(accountId, previous, next);
-    } catch (error) {
-      this.logger.warn(
-        `Failed to carry a display name change to ${accountId}'s organizer seats`,
-        error,
-      );
-    }
-  }
 
   async getOrganizers(leagueSlug: string, sub: string) {
     const league = await this.leagueRepo.findBySlug(leagueSlug);
@@ -49,7 +29,7 @@ export class LeagueOrganizerService {
     return this.organizersPayload(league, sub);
   }
 
-  async createInvite(leagueSlug: string, sub: string, name: string) {
+  async createInvite(leagueSlug: string, sub: string) {
     const league = await this.requireOwner(leagueSlug, sub);
 
     const pending = await this.inviteRepo.countPendingByLeague(league._id);
@@ -62,7 +42,6 @@ export class LeagueOrganizerService {
     const invite = await this.inviteRepo.create({
       leagueId: league._id,
       tokenHash: hashInviteToken(token),
-      name,
       createdBy: sub,
       expiresAt: new Date(Date.now() + LEAGUE_ORGANIZER_INVITE_TTL_MS),
     });
@@ -103,33 +82,6 @@ export class LeagueOrganizerService {
     );
   }
 
-  async renameOrganizer(
-    leagueSlug: string,
-    sub: string,
-    organizerSub: string,
-    nickname?: string,
-  ) {
-    const league = await this.leagueRepo.findBySlug(leagueSlug);
-    if (league.owner !== sub && organizerSub !== sub)
-      throw new PDZError(ErrorCodes.LEAGUE.NOT_OWNER, { leagueSlug });
-    const role = leagueRole(league, organizerSub);
-    if (!role)
-      throw new PDZError(ErrorCodes.LEAGUE.ORGANIZER_NOT_FOUND, {
-        organizerSub,
-      });
-
-    const name =
-      nickname || (await this.userService.displayNameOf(organizerSub));
-    if (name && role === "owner")
-      await this.leagueRepo.setOwnerName(league._id, name);
-    else if (name)
-      await this.leagueRepo.setOrganizerName(league._id, organizerSub, name);
-    return this.organizersPayload(
-      await this.leagueRepo.findBySlug(leagueSlug),
-      sub,
-    );
-  }
-
   async previewInvite(leagueSlug: string, sub: string, token: string) {
     const league = await this.leagueRepo.findBySlug(leagueSlug);
     const invite = await this.inviteRepo.findByTokenHash(
@@ -145,12 +97,7 @@ export class LeagueOrganizerService {
     };
   }
 
-  async acceptInvite(
-    leagueSlug: string,
-    sub: string,
-    token: string,
-    nickname?: string,
-  ) {
+  async acceptInvite(leagueSlug: string, sub: string, token: string) {
     const league = await this.leagueRepo.findBySlug(leagueSlug);
     const tokenHash = hashInviteToken(token);
     const invite = await this.inviteRepo.findByTokenHash(tokenHash);
@@ -159,15 +106,12 @@ export class LeagueOrganizerService {
     if (leagueRole(league, sub))
       throw new PDZError(ErrorCodes.LEAGUE.ALREADY_ORGANIZER);
 
-    const name =
-      nickname || (await this.userService.displayNameOf(sub)) || invite.name;
-
     const claimed = await this.inviteRepo.claim(tokenHash, sub);
     if (!claimed)
       throw new PDZError(ErrorCodes.LEAGUE.ORGANIZER_INVITE_INVALID);
 
     const added = await this.leagueRepo
-      .addOrganizer(league._id, { sub, name })
+      .addOrganizer(league._id, { sub })
       .catch(async (error: unknown) => {
         await this.inviteRepo.release(claimed._id);
         throw error;
@@ -194,15 +138,14 @@ export class LeagueOrganizerService {
   private async organizersPayload(league: LeagueDocument, sub: string) {
     const isOwner = league.owner === sub;
     const organizers = league.organizers ?? [];
-    const [invites, profileIds, ownerName] = await Promise.all([
+    const members = [
+      league.owner,
+      ...organizers.map((organizer) => organizer.sub),
+    ];
+    const [invites, profileIds, names] = await Promise.all([
       isOwner ? this.inviteRepo.findPendingByLeague(league._id) : [],
-      this.userService.profileIdsFor([
-        league.owner,
-        ...organizers.map((organizer) => organizer.sub),
-      ]),
-      league.ownerName
-        ? league.ownerName
-        : this.userService.displayNameOf(league.owner),
+      this.userService.profileIdsFor(members),
+      this.userService.displayNamesFor(members),
     ]);
 
     return {
@@ -210,14 +153,14 @@ export class LeagueOrganizerService {
       organizers: [
         {
           sub: league.owner,
-          name: ownerName ?? null,
+          name: names.get(league.owner) ?? null,
           profileId: profileIds.get(league.owner),
           isOwner: true,
           isYou: isOwner,
         },
         ...organizers.map((organizer) => ({
           sub: organizer.sub,
-          name: organizer.name,
+          name: names.get(organizer.sub) ?? null,
           profileId: profileIds.get(organizer.sub),
           isOwner: false,
           isYou: organizer.sub === sub,
@@ -225,7 +168,6 @@ export class LeagueOrganizerService {
       ],
       invites: invites.map((invite) => ({
         id: invite._id.toString(),
-        name: invite.name,
         createdAt: invite.createdAt ?? null,
         expiresAt: invite.expiresAt,
       })),

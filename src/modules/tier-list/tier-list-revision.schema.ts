@@ -26,9 +26,6 @@ export class TierListRevisionEntity {
   @Prop({ required: true })
   actor!: string;
 
-  @Prop()
-  actorName?: string;
-
   @Prop({ type: String, enum: REVISION_KINDS, required: true })
   kind!: RevisionKind;
 

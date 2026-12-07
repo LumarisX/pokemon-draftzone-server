@@ -6,6 +6,7 @@ import { PopulatedTeam, TeamRepository } from "@modules/team/team.repository";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { computeTournamentOutcomes } from "@modules/tournament/sub-modules/hosted-tournament/tournament-outcomes";
+import { UserService } from "@modules/user/user.service";
 import { Injectable } from "@nestjs/common";
 import { LeagueRepository } from "./league.repository";
 import { publicStageIds, seasonFingerprint } from "./season-ranks.service";
@@ -87,11 +88,17 @@ export class HallOfFameService {
     private readonly stageRepo: StageRepository,
     private readonly matchupRepo: LeagueMatchupRepository,
     private readonly preseason: PreseasonService,
+    private readonly userService: UserService,
   ) {}
 
   async getHallOfFame(leagueSlug: string) {
     const league = await this.leagueRepo.findBySlug(leagueSlug);
     const tournaments = await this.tournamentRepo.findAllByLeague(league);
+    const organizerNames = await this.userService.displayNamesFor(
+      tournaments.flatMap((tournament) =>
+        (tournament.finalOrganizers ?? []).map((organizer) => organizer.sub),
+      ),
+    );
     const stages: StageFingerprints = new Map(
       (
         await this.matchupRepo.fingerprintsByStages(
@@ -104,7 +111,9 @@ export class HallOfFameService {
       tournaments.map(async (tournament) => {
         const teams = await this.teamRepo.findAllByTournament(tournament.id);
         return {
-          season: tournament.completedAt ? this.season(tournament, teams) : null,
+          season: tournament.completedAt
+            ? this.season(tournament, teams, organizerNames)
+            : null,
           earned: await this.earned(tournament, teams, stages),
         };
       }),
@@ -124,7 +133,11 @@ export class HallOfFameService {
     };
   }
 
-  private season(tournament: HostedTournament, teams: PopulatedTeam[]) {
+  private season(
+    tournament: HostedTournament,
+    teams: PopulatedTeam[],
+    organizerNames: ReadonlyMap<string, string>,
+  ) {
     const placed = teams
       .filter((team) => team.outcome)
       .sort((a, b) => a.outcome!.placement - b.outcome!.placement);
@@ -137,7 +150,10 @@ export class HallOfFameService {
       completedAt: tournament.completedAt!,
       organizers: [...(tournament.finalOrganizers ?? [])]
         .sort((a, b) => Number(b.owner) - Number(a.owner))
-        .flatMap((organizer) => (organizer.name ? [organizer.name] : [])),
+        .flatMap((organizer) => {
+          const name = organizerNames.get(organizer.sub);
+          return name ? [name] : [];
+        }),
       teamCount: teams.find((team) => team.outcome)?.outcome?.of ?? 0,
       places: placed.map((team) => {
         const outcome = team.outcome!;

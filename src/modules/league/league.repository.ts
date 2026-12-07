@@ -29,7 +29,6 @@ export class LeagueRepository {
     name: string;
     description?: string;
     owner: string;
-    ownerName?: string;
   }): Promise<LeagueDocument> {
     return this.leagueModel.create(league);
   }
@@ -83,7 +82,7 @@ export class LeagueRepository {
 
   async addOrganizer(
     leagueId: Types.ObjectId,
-    organizer: { sub: string; name: string },
+    organizer: { sub: string },
   ): Promise<boolean> {
     const result = await this.leagueModel
       .updateOne(
@@ -102,61 +101,6 @@ export class LeagueRepository {
     await this.leagueModel
       .updateOne({ _id: leagueId }, { $pull: { organizers: { sub } } })
       .exec();
-  }
-
-  async setOrganizerName(
-    leagueId: Types.ObjectId,
-    sub: string,
-    name: string,
-  ): Promise<void> {
-    await this.leagueModel
-      .updateOne(
-        { _id: leagueId, "organizers.sub": { $eq: sub } },
-        { $set: { "organizers.$.name": name } },
-      )
-      .exec();
-  }
-
-  async setOwnerName(leagueId: Types.ObjectId, name: string): Promise<void> {
-    await this.leagueModel
-      .updateOne({ _id: leagueId }, { $set: { ownerName: name } })
-      .exec();
-  }
-
-  async renameOrganizerEverywhere(
-    sub: string,
-    previous: string,
-    next: string,
-  ): Promise<number> {
-    const [organizers, owners] = await Promise.all([
-      this.leagueModel
-        .updateMany(
-          {
-            organizers: {
-              $elemMatch: { sub: { $eq: sub }, name: { $eq: previous } },
-            },
-          },
-          { $set: { "organizers.$[organizer].name": next } },
-          {
-            arrayFilters: [
-              {
-                "organizer.sub": { $eq: sub },
-                "organizer.name": { $eq: previous },
-              },
-            ],
-            timestamps: false,
-          },
-        )
-        .exec(),
-      this.leagueModel
-        .updateMany(
-          { owner: { $eq: sub }, ownerName: { $eq: previous } },
-          { $set: { ownerName: next } },
-          { timestamps: false },
-        )
-        .exec(),
-    ]);
-    return organizers.modifiedCount + owners.modifiedCount;
   }
 
   async findById(leagueId: Types.ObjectId | string): Promise<LeagueDocument> {

@@ -216,13 +216,14 @@ export class TierListService {
 
     return {
       slug: tierList.slug,
-      authorName: this.access.authorOf(resolved),
+      authorName: await this.access.authorOf(resolved),
       owner: league
         ? { kind: "league" as const, slug: league.slug, name: league.name }
         : { kind: "user" as const },
       visibility: tierList.visibility,
       tags: tierList.tags,
       featured: tierList.featured,
+      official: tierList.official,
       version: tierList.version,
       forkCount: tierList.forkCount,
       useCount: tierList.useCount,
@@ -240,7 +241,7 @@ export class TierListService {
           ? {
               slug: source.slug,
               name: source.name,
-              authorName: this.access.authorOf(sourceResolved),
+              authorName: await this.access.authorOf(sourceResolved),
               behind:
                 tierList.copiedFromVersion !== undefined &&
                 source.version > tierList.copiedFromVersion,
@@ -271,10 +272,7 @@ export class TierListService {
     const { tierList } = resolved;
     const managesPreset = !tierList.isTournamentCopy && resolved.access === "manage";
 
-    const presetOnly =
-      dto.visibility !== undefined ||
-      dto.authorName !== undefined ||
-      dto.tags !== undefined;
+    const presetOnly = dto.visibility !== undefined || dto.tags !== undefined;
     if (presetOnly && tierList.isTournamentCopy)
       throw new PDZError(ErrorCodes.TIER_LIST.TOURNAMENT_COPY);
     const ownerOnly =
@@ -284,13 +282,6 @@ export class TierListService {
 
     if (dto.format !== undefined) getFormat(dto.format);
     if (dto.ruleset !== undefined) getRuleset(dto.ruleset);
-
-    const authorName =
-      resolved.league?.name || dto.authorName?.trim() || tierList.authorName;
-    if (dto.visibility && dto.visibility !== "private" && !authorName)
-      throw new PDZError(ErrorCodes.TIER_LIST.INVALID_DATA, {
-        reason: "Add the name to show as the author before sharing this list.",
-      });
 
     const rulesChanged =
       (dto.format !== undefined && dto.format !== tierList.format.name) ||
@@ -306,7 +297,6 @@ export class TierListService {
         ...(dto.description !== undefined && {
           description: dto.description.trim() || null,
         }),
-        ...(dto.authorName !== undefined && { authorName: dto.authorName.trim() }),
         ...(dto.tags !== undefined && { tags: normalizeTags(dto.tags) }),
         ...(dto.visibility !== undefined && { visibility: dto.visibility }),
         ...(dto.format !== undefined && { format: dto.format }),
@@ -358,12 +348,14 @@ export class TierListService {
       ruleset: dto.ruleset,
       tag: dto.tag,
       pokemon: dto.pokemon,
+      official: dto.official === "true",
+      officialFirst: dto.officialFirst === "true",
       sort: dto.sort ?? "updated",
       limit,
       skip,
     });
 
-    const owned = await this.withLeagueOwners(rows, managed);
+    const owned = await this.withOwners(rows, managed);
     return {
       tierLists: owned.map((row) => withTournament(row, tournaments)),
       total,
@@ -401,7 +393,7 @@ export class TierListService {
     );
   }
 
-  private async withLeagueOwners(
+  private async withOwners(
     rows: TierListSummary[],
     known: Map<string, OwningLeague>,
   ): Promise<TierListSummary[]> {
@@ -411,8 +403,18 @@ export class TierListService {
     const fetched = missing.length
       ? await this.access.leaguesById(missing)
       : new Map<string, OwningLeague>();
+    const people = await this.access.displayNamesFor(
+      rows.flatMap((row) =>
+        row.owner.kind === "user" && row.owner.sub ? [row.owner.sub] : [],
+      ),
+    );
     return rows.map((row) => {
-      if (row.owner.kind !== "league") return row;
+      if (row.owner.kind === "user")
+        return {
+          ...row,
+          authorName: row.owner.sub ? people.get(row.owner.sub) : undefined,
+          owner: { kind: "user" },
+        };
       const league = known.get(row.owner.id) ?? fetched.get(row.owner.id);
       return {
         ...row,
@@ -446,7 +448,6 @@ export class TierListService {
       const tierList = await this.tierListRepo.create({
         name: dto.name.trim(),
         description: dto.description?.trim() || undefined,
-        authorName: league ? undefined : dto.authorName?.trim() || undefined,
         createdBy: sub,
         owner,
         format: dto.format,
@@ -457,7 +458,6 @@ export class TierListService {
       await this.history.recordCreated({
         tierList,
         actor: sub,
-        actorName: this.access.actorName({ tierList, league }, sub),
         kind: dto.tiers ? "import" : "create",
         summary: dto.tiers ? "Imported from a sheet" : "Created",
       });
@@ -492,7 +492,6 @@ export class TierListService {
       await this.history.recordCreated({
         tierList,
         actor: sub,
-        actorName: this.access.actorName({ tierList, league }, sub),
         kind: "fork",
         summary: `Forked from ${source.name}`,
       });
@@ -611,7 +610,6 @@ export class TierListService {
         next: input.next,
         expectedVersion: input.expectedVersion,
         actor: sub,
-        actorName: this.access.actorName(resolved, sub),
         kind: input.kind,
         restoredFrom: input.restoredFrom,
         summaryPrefix: input.summaryPrefix,
@@ -645,20 +643,25 @@ export class TierListService {
   }
 
   async revisions(tierListSlug: string, sub: string | undefined, before?: number) {
-    const { tierList } = await this.access.resolve(tierListSlug, sub, "view");
+    const resolved = await this.access.resolve(tierListSlug, sub, "view");
     return {
-      current: tierList.version,
-      ...(await this.history.list(tierList.id, before)),
+      current: resolved.tierList.version,
+      ...(await this.history.list(
+        resolved.tierList.id,
+        (actors) => this.access.displayNamesFor(actors),
+        before,
+      )),
     };
   }
 
   async revision(tierListSlug: string, sub: string | undefined, version: number) {
-    const { tierList } = await this.access.resolve(tierListSlug, sub, "view");
-    const revision = await this.history.revision(tierList.id, version);
+    const resolved = await this.access.resolve(tierListSlug, sub, "view");
+    const revision = await this.history.revision(resolved.tierList.id, version);
+    const names = await this.access.displayNamesFor([revision.actor]);
     return {
       version: revision.version,
       at: revision.createdAt,
-      actorName: revision.actorName ?? null,
+      actorName: names.get(revision.actor) ?? null,
       kind: revision.kind,
       summary: revision.summary,
       changes: revision.changes ?? [],
@@ -829,6 +832,16 @@ export class TierListService {
       });
     await this.tierListRepo.setFeatured(tierList.id, featured);
     return { featured };
+  }
+
+  async setOfficial(tierListSlug: string, official: boolean) {
+    const tierList = await this.tierListRepo.findById(tierListSlug);
+    if (official && (tierList.isTournamentCopy || tierList.visibility !== "public"))
+      throw new PDZError(ErrorCodes.TIER_LIST.INVALID_DATA, {
+        reason: "Only public lists can be official.",
+      });
+    await this.tierListRepo.setOfficial(tierList.id, official);
+    return { official };
   }
 
   async buildTierView(

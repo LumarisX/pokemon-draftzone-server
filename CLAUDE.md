@@ -79,8 +79,6 @@ Palafin-Hero (162 stored picks) and Aegislash-Blade are deliberately drafted: ne
 
 ## Domain gotchas
 
-- **Legacy draft status:** never `=== "PRE_DRAFT"`; check
-  `!["IN_PROGRESS", "PAUSED", "COMPLETED"].includes(status)`.
 - **Optional booleans default to visible:** a stage's `public` and the `matchSettings`
   toggles are checked as `!== false`.
 - **Coach↔team links are fragile.** Deleting a coach orphans the team and 500s every page in

@@ -14,6 +14,13 @@ moving a date can't lift one. Settings saves use the same rule through `SECTION_
 `hosted-tournament/settings-locks.ts` (`TRN-026` for a changed field in a locked section
 without `unlocked`; Standings lock once any matchup has a winner).
 
+**Bylines are live** (2026-12-06): no stored author name; a list is credited to its owner's
+display name or its league's name (`TierListAccessService.authorOf`/`bylineOf`), and browse
+never returns the owner's `sub`. **Featured** is a staff spotlight; **Official** marks the
+canonical list for a format and ruleset. Both are ADMIN/OWNER-only toggles, public presets
+only, and leaving public clears Official. Browse takes `official=true` and
+`officialFirst=true`.
+
 Tournaments always get their own copy (`copiedFrom`/`copiedFromVersion` record the upstream
 preset), never a live reference: attach or swap through `tier-list/attach`, never by writing
 `tierList` on the tournament. Every content save goes through

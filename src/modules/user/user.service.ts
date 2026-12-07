@@ -10,6 +10,7 @@ import { User, UserSettings } from "./user.domain";
 import { UpdateProfileDto, UserSettingsDto } from "./user.dto";
 import { DisplayNameChangedEvent, USER_EVENTS } from "./user.events";
 import {
+  DELETED_ACCOUNT_NAME,
   displayNameOrFallback,
   GAME_NAME_MAX,
   isValidTimeZone,
@@ -64,6 +65,24 @@ export class UserService {
     ];
     if (unique.length === 0) return new Map();
     return this.userRepository.findNamesByAccounts(unique);
+  }
+
+  async displayNamesFor(
+    accountIds: ReadonlyArray<string | null | undefined>,
+  ): Promise<Map<string, string>> {
+    const people = await this.namesFor(accountIds);
+    const names = new Map<string, string>();
+    for (const accountId of accountIds) {
+      if (!accountId || names.has(accountId)) continue;
+      const person = people.get(accountId);
+      names.set(
+        accountId,
+        person
+          ? displayNameOrFallback(person.displayName, person.username)
+          : DELETED_ACCOUNT_NAME,
+      );
+    }
+    return names;
   }
 
   async profileIdsFor(

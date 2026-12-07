@@ -13,8 +13,7 @@ function buildLeague(overrides: Record<string, unknown> = {}) {
     name: "Spring League",
     slug: "springleague",
     owner: "auth0|owner",
-    ownerName: "Oak",
-    organizers: [{ sub: "auth0|organizer", name: "Brock" }],
+    organizers: [{ sub: "auth0|organizer" }],
     ...overrides,
   } as any;
 }
@@ -23,7 +22,6 @@ function buildInvite(overrides: Record<string, unknown> = {}) {
   return {
     _id: new Types.ObjectId(),
     leagueId,
-    name: "Misty",
     createdBy: "auth0|owner",
     expiresAt: new Date(Date.now() + 60_000),
     ...overrides,
@@ -41,8 +39,6 @@ describe("LeagueOrganizerService", () => {
       findBySlug: jest.fn().mockResolvedValue(buildLeague()),
       addOrganizer: jest.fn().mockResolvedValue(true),
       removeOrganizer: jest.fn().mockResolvedValue(undefined),
-      setOrganizerName: jest.fn().mockResolvedValue(undefined),
-      setOwnerName: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<LeagueRepository>;
     inviteRepo = {
       create: jest.fn().mockResolvedValue(buildInvite()),
@@ -53,9 +49,15 @@ describe("LeagueOrganizerService", () => {
       release: jest.fn().mockResolvedValue(undefined),
       deletePending: jest.fn().mockResolvedValue(true),
     } as unknown as jest.Mocked<LeagueOrganizerInviteRepository>;
+    const displayNames: Record<string, string> = {
+      "auth0|owner": "Oak",
+      "auth0|organizer": "Brock",
+    };
     userService = {
       profileIdsFor: jest.fn().mockResolvedValue(new Map()),
-      displayNameOf: jest.fn().mockResolvedValue("Misty Display"),
+      displayNamesFor: jest.fn(async (ids: string[]) =>
+        new Map(ids.map((id) => [id, displayNames[id] ?? "Deleted Account"])),
+      ),
     } as unknown as jest.Mocked<UserService>;
     service = new LeagueOrganizerService(leagueRepo, inviteRepo, userService);
   });
@@ -71,12 +73,14 @@ describe("LeagueOrganizerService", () => {
     expect(inviteRepo.findPendingByLeague).not.toHaveBeenCalled();
   });
 
-  it("falls back to the owner's display name when the league has no owner name", async () => {
-    leagueRepo.findBySlug.mockResolvedValue(buildLeague({ ownerName: undefined }));
+  it("names everyone by their current display name in one lookup", async () => {
+    await service.getOrganizers("springleague", "auth0|owner");
 
-    const result = await service.getOrganizers("springleague", "auth0|owner");
-
-    expect(result.organizers[0].name).toBe("Misty Display");
+    expect(userService.displayNamesFor).toHaveBeenCalledTimes(1);
+    expect(userService.displayNamesFor).toHaveBeenCalledWith([
+      "auth0|owner",
+      "auth0|organizer",
+    ]);
   });
 
   it("adds each organizer's profile id from one batched lookup", async () => {
@@ -105,14 +109,10 @@ describe("LeagueOrganizerService", () => {
 
   it("only lets the owner create invites, storing just the token hash", async () => {
     await expect(
-      service.createInvite("springleague", "auth0|organizer", "Misty"),
+      service.createInvite("springleague", "auth0|organizer"),
     ).rejects.toMatchObject({ code: "LR-004" });
 
-    const result = await service.createInvite(
-      "springleague",
-      "auth0|owner",
-      "Misty",
-    );
+    const result = await service.createInvite("springleague", "auth0|owner");
 
     const stored = inviteRepo.create.mock.calls[0][0];
     expect(stored.tokenHash).toBe(hashInviteToken(result.created.token));
@@ -123,31 +123,20 @@ describe("LeagueOrganizerService", () => {
     inviteRepo.countPendingByLeague.mockResolvedValue(10);
 
     await expect(
-      service.createInvite("springleague", "auth0|owner", "Misty"),
+      service.createInvite("springleague", "auth0|owner"),
     ).rejects.toMatchObject({ code: "LR-007" });
   });
 
-  it("adds the person who accepts under the name they chose", async () => {
+  it("adds the person who accepts by account only", async () => {
     const result = await service.acceptInvite(
       "springleague",
       "auth0|misty",
       "token",
-      "Misty W",
     );
 
     expect(result).toEqual({ leagueSlug: "springleague" });
     expect(leagueRepo.addOrganizer).toHaveBeenCalledWith(leagueId, {
       sub: "auth0|misty",
-      name: "Misty W",
-    });
-  });
-
-  it("uses the display name of someone who accepts without a nickname", async () => {
-    await service.acceptInvite("springleague", "auth0|misty", "token");
-
-    expect(leagueRepo.addOrganizer).toHaveBeenCalledWith(leagueId, {
-      sub: "auth0|misty",
-      name: "Misty Display",
     });
   });
 
@@ -208,10 +197,7 @@ describe("LeagueOrganizerService", () => {
 
     leagueRepo.findBySlug.mockResolvedValue(
       buildLeague({
-        organizers: [
-          { sub: "auth0|organizer", name: "Brock" },
-          { sub: "auth0|other", name: "Misty" },
-        ],
+        organizers: [{ sub: "auth0|organizer" }, { sub: "auth0|other" }],
       }),
     );
     await expect(
@@ -223,38 +209,5 @@ describe("LeagueOrganizerService", () => {
     await expect(
       service.removeOrganizer("springleague", "auth0|owner", "auth0|owner"),
     ).rejects.toMatchObject({ code: "LR-010" });
-  });
-
-  it("stores the owner's nickname on the league and an organizer's on their seat", async () => {
-    await service.renameOrganizer(
-      "springleague",
-      "auth0|owner",
-      "auth0|owner",
-      "Professor",
-    );
-    expect(leagueRepo.setOwnerName).toHaveBeenCalledWith(leagueId, "Professor");
-
-    await service.renameOrganizer(
-      "springleague",
-      "auth0|organizer",
-      "auth0|organizer",
-      "Rock",
-    );
-    expect(leagueRepo.setOrganizerName).toHaveBeenCalledWith(
-      leagueId,
-      "auth0|organizer",
-      "Rock",
-    );
-  });
-
-  it("lets an organizer rename only themselves", async () => {
-    await expect(
-      service.renameOrganizer(
-        "springleague",
-        "auth0|organizer",
-        "auth0|owner",
-        "Gary",
-      ),
-    ).rejects.toMatchObject({ code: "LR-004" });
   });
 });

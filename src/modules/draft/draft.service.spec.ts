@@ -19,7 +19,8 @@ import { LeagueMatchupRepository } from "../matchup/sub-modules/league-matchup/l
 import { StageRepository } from "../stage/stage.repository";
 import { TeamRepository } from "../team/team.repository";
 import { TournamentLogWriter } from "../tournament-log/tournament-log.writer";
-import { getDraftOrder } from "./domain/pick-order";
+import { getCurrentPickingTeam, getDraftOrder } from "./domain/pick-order";
+import { owedPicks } from "./domain/tier-cost";
 import { getDraftDetails, isCoach } from "./domain/team-summary";
 import { DraftEngineService } from "./draft-engine.service";
 import { DraftDto, SetPicksDto } from "./draft.dto";
@@ -32,8 +33,12 @@ jest.mock("./domain/team-summary", () => ({
 }));
 jest.mock("./domain/pick-order", () => ({
   getDraftOrder: jest.fn(),
-  isPreDraftStatus: (status: string) =>
-    !["IN_PROGRESS", "PAUSED", "COMPLETED"].includes(status),
+  getCurrentPickingTeam: jest.fn(),
+  isPreDraftStatus: (status: string) => status === "PRE_DRAFT",
+}));
+jest.mock("./domain/tier-cost", () => ({
+  ...jest.requireActual("./domain/tier-cost"),
+  owedPicks: jest.fn().mockReturnValue([]),
 }));
 jest.mock("../stage/domain/roster", () => ({
   getLatestRoster: jest.fn(),
@@ -47,6 +52,8 @@ jest.mock("../stage/domain/standings", () => ({
 const mockedGetDraftDetails = getDraftDetails as jest.Mock;
 const mockedIsCoach = isCoach as jest.Mock;
 const mockedGetDraftOrder = getDraftOrder as jest.Mock;
+const mockedGetCurrentPickingTeam = getCurrentPickingTeam as jest.Mock;
+const mockedOwedPicks = owedPicks as jest.Mock;
 const mockedGetLatestRoster = getLatestRoster as jest.Mock;
 const mockedCalculateDivisionTeamStandings = calculateTeamStandings as jest.Mock;
 const mockedCalculateDivisionPokemonStandings = calculatePokemonStandings as jest.Mock;
@@ -546,6 +553,51 @@ describe("DraftService", () => {
 
       expect(draftEngine.setDraftState).toHaveBeenCalledWith(tournament, draft, "play");
       expect(result).toEqual({ message: "Timer set successfully." });
+      expect(logWriter.record).not.toHaveBeenCalled();
+    });
+
+    it("logs who was left short when an organizer finishes the draft", async () => {
+      const tournament = buildTournament({ owner: "auth0|owner" });
+      const draft = buildDraft({ name: "Pool A", slug: "pool-a", status: "IN_PROGRESS" });
+      draftRepo.findTournament.mockResolvedValue(tournament);
+      draftRepo.findDraft.mockResolvedValue(draft);
+      mockedOwedPicks.mockReturnValueOnce([{ team: { teamName: "Team Rocket" }, count: 2 }]);
+      draftEngine.setDraftState.mockImplementation(async (_t, d) => {
+        (d as any).status = "COMPLETED";
+      });
+
+      await service.setState("league-1", "tournament-1", "draft-1", "auth0|owner", {
+        state: "finish",
+      });
+
+      expect(logWriter.record).toHaveBeenCalledWith(
+        tournament,
+        "auth0|owner",
+        expect.objectContaining({
+          type: "pool.changed",
+          summary: "Finished the draft in Pool A with picks still owed by Team Rocket (2)",
+        }),
+      );
+    });
+
+    it("logs an organizer reopening a finished draft", async () => {
+      const tournament = buildTournament({ owner: "auth0|owner" });
+      const draft = buildDraft({ name: "Pool A", slug: "pool-a", status: "COMPLETED" });
+      draftRepo.findTournament.mockResolvedValue(tournament);
+      draftRepo.findDraft.mockResolvedValue(draft);
+      draftEngine.setDraftState.mockImplementation(async (_t, d) => {
+        (d as any).status = "PAUSED";
+      });
+
+      await service.setState("league-1", "tournament-1", "draft-1", "auth0|owner", {
+        state: "reopen",
+      });
+
+      expect(logWriter.record).toHaveBeenCalledWith(
+        tournament,
+        "auth0|owner",
+        expect.objectContaining({ summary: "Reopened the draft in Pool A" }),
+      );
     });
   });
 
@@ -601,6 +653,23 @@ describe("DraftService", () => {
 
       expect(draftEngine.skipCurrentPick).toHaveBeenCalledWith(tournament, draft);
       expect(result).toEqual({ message: "Skip successful." });
+    });
+
+    it("logs whose pick the organizer skipped", async () => {
+      const tournament = buildTournament({ owner: "auth0|owner" });
+      const draft = buildDraft({ name: "Pool A", slug: "pool-a", sequentialTurns: true });
+      draftRepo.findTournament.mockResolvedValue(tournament);
+      draftRepo.findDraft.mockResolvedValue(draft);
+      mockedGetCurrentPickingTeam.mockReturnValueOnce({ teamName: "Team Rocket" });
+      draftEngine.skipCurrentPick.mockResolvedValue("skipped");
+
+      await service.skipPick("league-1", "tournament-1", "draft-1", "auth0|owner");
+
+      expect(logWriter.record).toHaveBeenCalledWith(
+        tournament,
+        "auth0|owner",
+        expect.objectContaining({ summary: "Skipped Team Rocket's pick in Pool A" }),
+      );
     });
 
     it.each([

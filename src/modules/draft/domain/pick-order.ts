@@ -15,7 +15,7 @@ export function getDocumentId(
 }
 
 export function isPreDraftStatus(status: string): boolean {
-  return !["IN_PROGRESS", "PAUSED", "COMPLETED"].includes(status);
+  return status === "PRE_DRAFT";
 }
 
 export function getDraftOrder(draft: PopulatedDraft): PopulatedTeam[] {

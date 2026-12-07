@@ -129,7 +129,6 @@ export class TierList {
   description?: string;
   createdBy: string;
   owner: TierListOwner;
-  authorName?: string;
   copiedFrom?: string;
   copiedFromVersion?: number;
   tournamentId?: string;
@@ -142,6 +141,7 @@ export class TierList {
   visibility: TierListVisibility;
   tags: string[];
   featured: boolean;
+  official: boolean;
   version: number;
   forkCount: number;
   useCount: number;
@@ -154,7 +154,6 @@ export class TierList {
     description?: string;
     createdBy: string;
     owner: TierListOwner;
-    authorName?: string;
     copiedFrom?: string;
     copiedFromVersion?: number;
     tournamentId?: string;
@@ -167,6 +166,7 @@ export class TierList {
     visibility?: TierListVisibility;
     tags?: string[];
     featured?: boolean;
+    official?: boolean;
     version?: number;
     forkCount?: number;
     useCount?: number;
@@ -178,7 +178,6 @@ export class TierList {
     this.description = props.description;
     this.createdBy = props.createdBy;
     this.owner = props.owner;
-    this.authorName = props.authorName;
     this.copiedFrom = props.copiedFrom;
     this.copiedFromVersion = props.copiedFromVersion;
     this.tournamentId = props.tournamentId;
@@ -191,6 +190,7 @@ export class TierList {
     this.visibility = props.visibility ?? "private";
     this.tags = props.tags ?? [];
     this.featured = props.featured ?? false;
+    this.official = props.official ?? false;
     this.version = props.version ?? 0;
     this.forkCount = props.forkCount ?? 0;
     this.useCount = props.useCount ?? 0;

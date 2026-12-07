@@ -53,6 +53,14 @@ describe("ChatService", () => {
     } as unknown as jest.Mocked<TeamRepository>;
     userService = {
       profileIdsFor: jest.fn().mockResolvedValue(new Map()),
+      displayNamesFor: jest.fn(async (ids: string[]) => {
+        const live: Record<string, string> = {
+          "auth0|a": "Ash",
+          "auth0|b": "Misty",
+          "auth0|coach": "Casey",
+        };
+        return new Map(ids.map((id) => [id, live[id] ?? "Deleted Account"]));
+      }),
     } as unknown as jest.Mocked<UserService>;
     const tournament = {
       id: TOURNAMENT_ID.toString(),
@@ -118,7 +126,6 @@ describe("ChatService", () => {
       {
         _id: new Types.ObjectId(),
         author: "auth0|a",
-        authorName: "Ash",
         authorRole: "coach",
         text: "hi",
         createdAt: new Date(),
@@ -126,7 +133,6 @@ describe("ChatService", () => {
       {
         _id: new Types.ObjectId(),
         author: "auth0|b",
-        authorName: "Misty",
         authorRole: "coach",
         text: "yo",
         createdAt: new Date(),
@@ -134,7 +140,6 @@ describe("ChatService", () => {
       {
         _id: new Types.ObjectId(),
         author: "auth0|a",
-        authorName: "Ash",
         authorRole: "coach",
         text: "again",
         createdAt: new Date(),
@@ -158,23 +163,22 @@ describe("ChatService", () => {
     ]);
   });
 
-  it("keeps a deleted coach's name and shows other deleted authors as Deleted Account", async () => {
+  it("names coaches and organizers by their current display name and keeps spectators anonymous", async () => {
     seat();
-    const message = (author: string, authorName: string, authorRole: string) => ({
+    const message = (author: string, authorRole: string) => ({
       _id: new Types.ObjectId(),
       author,
-      authorName,
       authorRole,
       text: "hi",
       createdAt: new Date(),
     });
     chatRepo.findByRoom.mockResolvedValue([
-      message("deleted:aa", "Ash", "coach"),
-      message("deleted:aa", "Organizer", "organizer"),
-      message("deleted:bb", "Spectator", "spectator"),
-      message("auth0|live", "Spectator", "spectator"),
+      message("auth0|a", "coach"),
+      message("auth0|b", "organizer"),
+      message("deleted:aa", "coach"),
+      message("deleted:bb", "spectator"),
+      message("auth0|live", "spectator"),
     ] as never);
-    userService.profileIdsFor.mockResolvedValue(new Map());
 
     const result = await service.getMessages(
       "league",
@@ -186,9 +190,15 @@ describe("ChatService", () => {
 
     expect(result.messages.map((m) => m.author)).toEqual([
       "Ash",
-      "Deleted Account",
+      "Misty",
       "Deleted Account",
       "Spectator",
+      "Spectator",
+    ]);
+    expect(userService.displayNamesFor).toHaveBeenCalledWith([
+      "auth0|a",
+      "auth0|b",
+      "deleted:aa",
     ]);
   });
 
@@ -212,15 +222,17 @@ describe("ChatService", () => {
   it("signs a message with the poster's own name, not the primary coach's", async () => {
     seat();
 
-    await service.postMessage("league", "tournament", "tournament", "auth0|coach", {
-      text: "gl hf",
-    });
+    const { message } = await service.postMessage(
+      "league",
+      "tournament",
+      "tournament",
+      "auth0|coach",
+      { text: "gl hf" },
+    );
 
+    expect(message.author).toBe("Casey");
     expect(chatRepo.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        authorName: "Co-Coach Casey",
-        authorRole: "coach",
-      }),
+      expect.not.objectContaining({ authorName: expect.anything() }),
     );
   });
 });

@@ -1,11 +1,6 @@
 import { User } from "@core/decorators/user.decorator";
 import { JwtAuthGuard } from "@modules/auth/jwt-auth.guard";
-import {
-  AcceptOrganizerInviteDto,
-  CreateOrganizerInviteDto,
-  OrganizerInviteTokenDto,
-  OrganizerNameDto,
-} from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.dto";
+import { OrganizerInviteTokenDto } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.dto";
 import {
   Body,
   Controller,
@@ -14,7 +9,6 @@ import {
   HttpCode,
   HttpStatus,
   Param,
-  Patch,
   Post,
   UseGuards,
 } from "@nestjs/common";
@@ -42,28 +36,12 @@ export class LeagueOrganizerController {
     return this.organizerService.removeOrganizer(leagueSlug, sub, organizerSub);
   }
 
-  @Patch("organizers/:organizerSub/name")
-  async renameOrganizer(
-    @Param("leagueSlug") leagueSlug: string,
-    @Param("organizerSub") organizerSub: string,
-    @User() sub: string,
-    @Body() body: OrganizerNameDto,
-  ) {
-    return this.organizerService.renameOrganizer(
-      leagueSlug,
-      sub,
-      organizerSub,
-      body.name,
-    );
-  }
-
   @Post("organizers/invites")
   async createInvite(
     @Param("leagueSlug") leagueSlug: string,
     @User() sub: string,
-    @Body() body: CreateOrganizerInviteDto,
   ) {
-    return this.organizerService.createInvite(leagueSlug, sub, body.name);
+    return this.organizerService.createInvite(leagueSlug, sub);
   }
 
   @Delete("organizers/invites/:inviteId")
@@ -90,13 +68,8 @@ export class LeagueOrganizerController {
   async acceptInvite(
     @Param("leagueSlug") leagueSlug: string,
     @User() sub: string,
-    @Body() body: AcceptOrganizerInviteDto,
+    @Body() body: OrganizerInviteTokenDto,
   ) {
-    return this.organizerService.acceptInvite(
-      leagueSlug,
-      sub,
-      body.token,
-      body.name,
-    );
+    return this.organizerService.acceptInvite(leagueSlug, sub, body.token);
   }
 }

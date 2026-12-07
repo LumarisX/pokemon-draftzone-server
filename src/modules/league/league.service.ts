@@ -8,7 +8,6 @@ import { ErrorCodes } from "@core/pdz-error-codes";
 import { Injectable } from "@nestjs/common";
 import { CreateLeagueDto, UpdateLeagueDto } from "./league.dto";
 import { DraftRepository } from "@modules/draft/draft.repository";
-import { UserService } from "@modules/user/user.service";
 import { leagueRole } from "./league-access";
 import { CoachRepository } from "@modules/coach/coach.repository";
 import { TeamRepository } from "@modules/team/team.repository";
@@ -36,7 +35,6 @@ export class LeagueService {
     private readonly uploads: UploadsService,
     private readonly seasons: MySeasonsService,
     private readonly draftRepo: DraftRepository,
-    private readonly userService: UserService,
     private readonly coachRepo: CoachRepository,
     private readonly teamRepo: TeamRepository,
     private readonly applicationRepo: TournamentApplicationRepository,
@@ -265,7 +263,6 @@ export class LeagueService {
       name: dto.name,
       description: dto.description || undefined,
       owner: sub,
-      ownerName: (await this.userService.displayNameOf(sub)) ?? undefined,
     });
     return { leagueSlug: league.slug };
   }

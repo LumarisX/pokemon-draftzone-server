@@ -84,7 +84,7 @@ describe("seasonPhase", () => {
 
   it("is upcoming with no pools or only pools that have not started", () => {
     expect(seasonPhase(null, [])).toBe("upcoming");
-    expect(seasonPhase(null, ["PRE_DRAFT", "NOT_STARTED"])).toBe("upcoming");
+    expect(seasonPhase(null, ["PRE_DRAFT"])).toBe("upcoming");
   });
 
   it("is in season once a pool has finished drafting", () => {

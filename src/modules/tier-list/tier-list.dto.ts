@@ -78,12 +78,6 @@ export class UpdateTierListSettingsDto extends UnlockableDto {
   @IsOptional()
   description?: string;
 
-  @IsString()
-  @MinLength(1)
-  @MaxLength(40)
-  @IsOptional()
-  authorName?: string;
-
   @IsIn(TIER_LIST_VISIBILITIES)
   @IsOptional()
   visibility?: TierListVisibility;
@@ -214,6 +208,14 @@ export class BrowseTierListsDto {
   @IsOptional()
   pokemon?: string;
 
+  @IsIn(["true"])
+  @IsOptional()
+  official?: "true";
+
+  @IsIn(["true"])
+  @IsOptional()
+  officialFirst?: "true";
+
   @IsIn(["updated", "forks", "uses", "name"])
   @IsOptional()
   sort?: "updated" | "forks" | "uses" | "name";
@@ -253,12 +255,6 @@ export class CreateTierListDto extends TierListOwnerDto {
   @MinLength(1)
   @MaxLength(64)
   ruleset!: string;
-
-  @IsString()
-  @MinLength(1)
-  @MaxLength(40)
-  @IsOptional()
-  authorName?: string;
 
   @IsArray()
   @ArrayMaxSize(MAX_TAGS)
@@ -327,4 +323,9 @@ export class RevisionPageDto {
 export class SetFeaturedDto {
   @IsBoolean()
   featured!: boolean;
+}
+
+export class SetOfficialDto {
+  @IsBoolean()
+  official!: boolean;
 }

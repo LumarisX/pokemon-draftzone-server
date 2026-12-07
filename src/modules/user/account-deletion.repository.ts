@@ -166,12 +166,6 @@ export class AccountDeletionRepository {
           .collection("tierlistrevisions")
           .deleteMany({ tierList: { $in: dropped } } as never);
       }
-      if (kept.length > 0) {
-        await lists.updateMany(
-          { _id: { $in: kept.map((list) => list._id) } } as never,
-          { $unset: { authorName: "" } },
-        );
-      }
     }
   }
 

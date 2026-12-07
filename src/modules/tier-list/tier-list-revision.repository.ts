@@ -12,7 +12,6 @@ export type NewRevision = {
   tierListId: string;
   version: number;
   actor: string;
-  actorName?: string;
   kind: RevisionKind;
   summary: string;
   changes: TierListChange[];
@@ -33,7 +32,6 @@ export class TierListRevisionRepository {
         tierList: new Types.ObjectId(revision.tierListId),
         version: revision.version,
         actor: revision.actor,
-        actorName: revision.actorName,
         kind: revision.kind,
         summary: revision.summary,
         changes: revision.changes,

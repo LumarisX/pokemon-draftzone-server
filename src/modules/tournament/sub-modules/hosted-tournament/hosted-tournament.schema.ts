@@ -14,9 +14,6 @@ export class FinalOrganizerEntity {
   @Prop({ required: true })
   sub!: string;
 
-  @Prop({ type: String })
-  name?: string | null;
-
   @Prop({ default: false })
   owner!: boolean;
 }

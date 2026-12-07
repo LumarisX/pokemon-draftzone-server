@@ -3,6 +3,7 @@ import { canOnTeam } from "@modules/tournament/membership";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { can } from "@modules/tournament/tournament-policy";
+import { UserService } from "@modules/user/user.service";
 import { Injectable } from "@nestjs/common";
 import { TournamentLogRepository } from "./tournament-log.repository";
 import {
@@ -44,6 +45,7 @@ export class TournamentLogService {
     private readonly logRepo: TournamentLogRepository,
     private readonly tournamentRepo: HostedTournamentRepository,
     private readonly teamRepo: TeamRepository,
+    private readonly userService: UserService,
   ) {}
 
   async list(
@@ -70,15 +72,19 @@ export class TournamentLogService {
         tournamentId: tournament.id,
         types,
         search: query.search,
+        searchActors: await this.actorsNamed(tournament.id, query.search),
         before: query.before,
         limit: limit + 1,
       }),
       this.logRepo.typesIn(tournament.id),
     ]);
     const page = docs.slice(0, limit);
+    const names = await this.userService.displayNamesFor(
+      page.map((doc) => doc.actor),
+    );
 
     return {
-      entries: page.map(toView),
+      entries: page.map((doc) => toView(doc, names)),
       next: docs.length > limit ? page[page.length - 1].seq : null,
       tags: tagViews(
         present.filter(
@@ -89,6 +95,20 @@ export class TournamentLogService {
       ),
       reader,
     };
+  }
+
+  private async actorsNamed(
+    tournamentId: string,
+    search: string | undefined,
+  ): Promise<string[]> {
+    const needle = search?.trim().toLowerCase();
+    if (!needle) return [];
+    const names = await this.userService.displayNamesFor(
+      await this.logRepo.actorsIn(tournamentId),
+    );
+    return [...names]
+      .filter(([, name]) => name.toLowerCase().includes(needle))
+      .map(([actor]) => actor);
   }
 
   async readerAudience(
@@ -107,11 +127,14 @@ export class TournamentLogService {
   }
 }
 
-export function toView(doc: TournamentLogDocument): LogEntryView {
+export function toView(
+  doc: TournamentLogDocument,
+  names: ReadonlyMap<string, string>,
+): LogEntryView {
   return {
     seq: doc.seq,
     at: doc.createdAt,
-    actorName: doc.actorName ?? null,
+    actorName: names.get(doc.actor) ?? null,
     type: doc.type,
     tags: [...(TYPE_TAGS[doc.type] ?? [])],
     audience: audienceOf(doc.type),

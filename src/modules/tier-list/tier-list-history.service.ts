@@ -35,7 +35,6 @@ export class TierListHistoryService {
     next: TierListState;
     expectedVersion: number;
     actor: string;
-    actorName?: string;
     kind: RevisionKind;
     restoredFrom?: number;
     summaryPrefix?: string;
@@ -85,7 +84,6 @@ export class TierListHistoryService {
       tierListId: tierList.id,
       version,
       actor: input.actor,
-      actorName: input.actorName,
       kind: input.kind,
       summary,
       changes,
@@ -118,7 +116,6 @@ export class TierListHistoryService {
   async recordCreated(input: {
     tierList: TierList;
     actor: string;
-    actorName?: string;
     kind: RevisionKind;
     summary: string;
   }): Promise<void> {
@@ -126,7 +123,6 @@ export class TierListHistoryService {
       tierListId: input.tierList.id,
       version: input.tierList.version,
       actor: input.actor,
-      actorName: input.actorName,
       kind: input.kind,
       summary: input.summary,
       changes: [],
@@ -143,14 +139,20 @@ export class TierListHistoryService {
     return revision?.state ?? null;
   }
 
-  async list(tierListId: string, before?: number, limit = 30) {
+  async list(
+    tierListId: string,
+    actorNames: (actors: string[]) => Promise<ReadonlyMap<string, string>>,
+    before?: number,
+    limit = 30,
+  ) {
     const revisions = await this.revisionRepo.list(tierListId, limit + 1, before);
     const page = revisions.slice(0, limit);
+    const names = await actorNames(page.map((revision) => revision.actor));
     return {
       revisions: page.map((revision) => ({
         version: revision.version,
         at: revision.createdAt,
-        actorName: revision.actorName ?? null,
+        actorName: names.get(revision.actor) ?? null,
         kind: revision.kind,
         summary: revision.summary,
         changeCount: revision.changes?.length ?? 0,

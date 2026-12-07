@@ -61,7 +61,7 @@ function tournament(overrides: Record<string, unknown> = {}) {
     leagueSlug: "league",
     name: "Spring Cup",
     owner: "auth0|league-owner",
-    staff: [{ sub: ORGANIZER, role: "organizer", name: "Erika" }],
+    staff: [{ sub: ORGANIZER, role: "organizer" }],
     tierListId: CURRENT_ID,
     tierRequirements: [
       { tierId: tierId("S"), required: 1 },
@@ -69,7 +69,6 @@ function tournament(overrides: Record<string, unknown> = {}) {
     ],
     signUpAccess: "open",
     completed: false,
-    staffName: (sub: string) => (sub === ORGANIZER ? "Erika" : null),
     ...overrides,
   } as unknown as HostedTournament;
 }
@@ -139,6 +138,7 @@ describe("TournamentTierListService", () => {
         tournament: tournament(),
       })),
       canView: jest.fn().mockResolvedValue(true),
+      bylineOf: jest.fn().mockResolvedValue("Brock"),
       ownerFor: jest.fn().mockImplementation(async (sub: string, league?: string) =>
         league
           ? {
@@ -147,7 +147,6 @@ describe("TournamentTierListService", () => {
             }
           : { owner: { kind: "user", sub }, league: null },
       ),
-      actorName: jest.fn().mockReturnValue("Erika"),
     } as unknown as jest.Mocked<TierListAccessService>;
     history = {
       recordCreated: jest.fn().mockResolvedValue(undefined),
@@ -253,7 +252,7 @@ describe("TournamentTierListService", () => {
     const preview = await service.preview("league", "spring-cup", ORGANIZER, "incoming");
     expect(preview.draftStarted).toBe(true);
 
-    draftRepo.findAllByTournament.mockResolvedValue([blindPool({ status: "NOT_STARTED" })]);
+    draftRepo.findAllByTournament.mockResolvedValue([blindPool({ status: "PRE_DRAFT" })]);
     const before = await service.preview("league", "spring-cup", ORGANIZER, "incoming");
     expect(before.draftStarted).toBe(false);
   });

@@ -1,284 +1,328 @@
 # League pipeline schema map
 
-Hand-built from the actual schema files (not generated), reflecting
-`src/modules/**/*.schema.ts`.
+Hand-built from `src/modules/**/*.schema.ts` on 2026-12-06. The schema files are the truth;
+when this disagrees with them, fix this file. Fields that are obvious from their name are
+left out of the diagram.
 
-The legacy `src/models/league/*.model.ts` Mongoose schemas are **gone** — every collection
-here is Nest-only now, and the dual-schema hand-syncing that used to be required with them
-is no longer a concern.
-
-View with the "Markdown Preview Mermaid Support" VS Code extension, or paste the block
-into the [Mermaid Live Editor](https://mermaid.live) if you don't have it installed.
+View with the "Markdown Preview Mermaid Support" VS Code extension, or paste the block into
+the [Mermaid Live Editor](https://mermaid.live).
 
 ```mermaid
 erDiagram
     League {
         ObjectId _id PK
+        string slug UK
         string name
-        string slug UK "a document's own identifier is a bare slug; refs to others keep a prefix"
-        string description "optional"
-        string owner "account id - plain string, NOT a ref"
-        string ownerName "optional nickname, defaults to the owner's display name"
-        object_array organizers "sub/name - run the league and every tournament in it"
-        string logo "optional"
+        string owner "account id (Auth0 sub), plain string"
+        object_array organizers "sub; run the league and every tournament in it"
+        boolean listed "optional"
     }
 
-    LeagueTournament {
+    LeagueOrganizerInvite {
+        ObjectId leagueId FK "-> League"
+        string tokenHash "the link's token, hashed"
+        Date expiresAt
+        string acceptedBy "optional account id"
+    }
+
+    HostedTournament {
         ObjectId _id PK
-        string name
         string slug UK
-        string description "optional"
-        Date signUpDeadline
-        Date draftStart "optional"
-        Date draftEnd "optional"
-        Date seasonStart "optional"
-        Date seasonEnd "optional"
         ObjectId league FK "-> League"
         ObjectId tierList FK "-> TierList, optional"
-        object_array finalOrganizers "sub/name/owner - who organized it, stored on completion"
-        object_array rules
-        string logo "optional"
-        string discord "optional"
-        object discordSettings "optional; guildId/coachRoleId/signUpChannelId"
+        Date signUpDeadline
+        Date draftStart "optional, display only"
+        Date draftEnd "optional, display only"
+        Date seasonStart "optional"
+        Date seasonEnd "optional"
+        string signUpAccess "open | invite | closed"
+        object_array signUpQuestions
+        string format
+        string ruleset
+        object draftCount "min/max"
+        number pointTotal "optional"
+        object_array tierRequirements "tierId/required/max"
+        number tradePointLimit "optional; unset means no cap"
         object forfeit "gameDiff/pokemonDiff"
         string diffMode "pokemon | game"
-        string format "competitive format, e.g. VGC - moved here off TierList"
-        string ruleset "moved here off TierList"
-        object draftCount "min/max - moved here off TierList"
-        number pointTotal "optional - moved here off TierList"
-        number tradePointLimit "optional; unset means no cap"
-        object_array tierRequirements "tierName/required - moved here off TierList"
-        ObjectId_array stages FK "-> Stage[], ordered - this array's order IS the stage sequence"
-        number currentStageIndex "index into stages[], -1 = not started"
-        object_array rounds "THE schedule axis: name/matchDeadline/tradeDeadline/bestOf; round._id is what LeagueMatchup.round points to"
+        object standingsRules "optional; points + tiebreakers"
+        ObjectId_array stages FK "-> Stage[]"
+        object_array rounds "THE schedule axis: _id/name/matchDeadline/tradeDeadline"
         number currentRoundIndex "index into rounds[], -1 = not started"
-        object_array trades "side1/side2/timestamp/activeRound/status; activeRound indexes rounds[]"
-        object adSettings "optional"
-        boolean archived "optional"
+        object_array trades "embedded; side1/side2/status/activeRoundId"
+        number tradesVersion "optimistic-concurrency counter for trades"
+        number rosterVersion "optimistic-concurrency counter for rosters"
+        object discordSettings "optional; guild link, coach role, sign-up channel"
+        object matchSettings "chat/coachReporting; read as !== false"
+        Date firstResultAt "optional; closes preseason power rankings"
+        Date completedAt "optional; set with the outcome snapshot"
+        object_array finalOrganizers "snapshot at completion"
+        number logSeq "next TournamentLog seq"
     }
 
     Draft {
         ObjectId _id PK
         string slug "unique per tournamentId"
-        string name
-        ObjectId tournamentId FK "-> LeagueTournament, required"
-        boolean public
+        ObjectId tournamentId FK "-> HostedTournament"
         string status "PRE_DRAFT | IN_PROGRESS | PAUSED | COMPLETED"
         boolean sequentialTurns
         string orderProgression "snake | linear"
-        number counter
-        number remainingTime "optional"
-        object_array eventLog
-        number skipTimerPenalty
-        Date skipTime "optional"
-        string channelId "optional, Discord"
-        number timerLength "optional"
-        boolean noTimer
-        boolean useRandomSeeding "optional"
-        ObjectId_array teamOrder "manual seed order when useRandomSeeding is false"
-        string visibility "ALL | SELF"
+        boolean useRandomSeeding "default true; order is a seeded shuffle recomputed per read"
+        ObjectId_array teamOrder "-> Team[]; only read when useRandomSeeding is false"
+        number counter "picks made so far"
+        number pickVersion "optimistic-concurrency counter for picks"
+        string picksVisibleTo "everyone | ownTeam"
+        boolean allowDuplicates
         boolean allowRemovals
-    }
-
-    Stage {
-        ObjectId _id PK
-        ObjectId tournamentId FK "-> LeagueTournament, indexed"
-        number order "position among this tournament's stages"
-        string name
-        string type "round-robin | single-elimination | double-elimination | swiss | custom"
-        boolean public "hidden stages are organizer-only; only an explicit false hides"
-        ObjectId_array teamIds FK "-> Team[], IN SEED ORDER: seed N is teamIds[N-1]"
-        object_array seedingLog "permanent record of every draw: method/seededAt/seededBy/seedFrom/seedTo"
-        object_array rounds "DEPRECATED -> LeagueTournament.rounds"
-        object_array pools "DEPRECATED -> teamIds"
-        object_array sections "DEPRECATED - each section became its own Stage"
-        object_array trades "DEPRECATED -> LeagueTournament.trades"
-        number currentRoundIndex "DEPRECATED -> LeagueTournament.currentRoundIndex"
+        string channelId "optional, Discord"
     }
 
     Team {
         ObjectId _id PK
-        ObjectId tournamentId FK "-> LeagueTournament, required"
-        ObjectId draftId FK "-> Draft, optional - unset until an organizer assigns it"
-        ObjectId coach FK "-> Coach, required, unique (one team per coach)"
+        string slug UK
+        ObjectId tournamentId FK "-> HostedTournament"
+        ObjectId draftId FK "-> Draft (its pool), optional"
+        ObjectId primaryCoach FK "-> Coach, optional"
+        ObjectId identityId FK "-> TeamIdentity, optional"
         string teamName
-        string logo "optional"
-        string status "approved | pending | denied - the tournament accepting this signup"
-        object_array picks
-        object_array pickLog "each entry .picker -> Coach; the finalized draft pick history"
+        string status "approved | dropped"
+        object_array_array picks "the team's queued picks for auto-pick"
+        object_array pickLog "the draft history; .picker -> Coach"
         number skipCount
+        object_array nameHistory
+        object outcome "snapshot at completion: placement, record, mvp, achievements"
     }
 
     Coach {
         ObjectId _id PK
-        string auth0Id "indexed"
-        ObjectId teamId FK "-> Team, required - every signup gets a placeholder Team immediately"
-        string name
+        string auth0Id "account id"
+        ObjectId teamId FK "-> Team"
+        string name "per-tournament name, prefilled from displayName"
         string gameName
-        string discordName
+        string discordName "synced from the account"
         string timezone
-        string experience
-        boolean droppedBefore
-        string droppedWhy "optional"
-        boolean confirmed
-        Date signedUpAt
+        string role "optional"
+        Date leftAt "optional; replaced or removed"
+        Date completedAt "optional; the coach marked their own season done"
+    }
+
+    TournamentApplication {
+        ObjectId _id PK
+        ObjectId tournamentId FK "-> HostedTournament"
+        string auth0Id "unique per tournament"
+        string intent "team | sub"
+        string status "pending | waitlisted | approved | denied"
+        string preferredTeamName
+        object_array answers "questionId/values"
+        ObjectId joinTeamId FK "-> Team, optional (a sub joining a team)"
+        ObjectId resultingTeamId FK "-> Team, set when seated"
+        ObjectId resultingCoachId FK "-> Coach, set when seated"
+    }
+
+    Stage {
+        ObjectId _id PK
+        string slug UK
+        ObjectId tournamentId FK "-> HostedTournament"
+        number order "position among the tournament's stages"
+        string type "round-robin | single/double/triple-elimination | swiss | custom"
+        boolean public "only an explicit false hides"
+        object_array entrants "kind team|place|open; team, or place N of sourceStage"
+        ObjectId_array teamIds "-> Team[]; older seed list, read when entrants is empty"
+        object_array seedingLog "method certified-random|manual, seededBy, inputTeamsHash"
     }
 
     LeagueMatchup {
         ObjectId _id PK
-        ObjectId round "a SUBDOCUMENT id, not a collection: LeagueTournament.rounds[]._id once migrated, Stage.rounds[]._id before"
-        ObjectId stage FK "-> Stage, indexed"
-        string pool "optional, denormalized copy of the legacy Stage.pools[].poolKey"
-        string section "optional, DEPRECATED bracket grouping - sections are Stages now"
-        number bracketRound "optional, DEPRECATED section-relative echo of the round index"
-        number position "optional, row within the bracket column"
-        string label "optional"
-        object side1 "side1.team -> Team, indexed; side1.slot for seed/winner/loser advancement"
-        object side2 "side2.team -> Team, indexed; side2.slot for seed/winner/loser advancement"
-        object_array results
-        string notes "optional"
+        string slug UK
+        ObjectId tournamentId FK "-> HostedTournament"
+        ObjectId stage FK "-> Stage"
+        ObjectId round "a HostedTournament.rounds[]._id, not a collection"
+        object side1 "team -> Team, slot seed|winner|loser, score, paste, notes"
+        object side2 "same as side1"
+        object_array results "per game: replay, winner, per-side score + Map of pokemon stats"
+        string winner "side1 | side2 | draw"
+        boolean forfeit
+        string status "unset | pending (report held) | approved"
+        object report "a coach report awaiting approval"
+        string advances "side1 | side2 | none; manual bracket override"
         Date scheduledDate "optional"
-        string winner "optional"
-        boolean forfeit "optional"
-        string status "optional, pending | approved"
     }
 
     TierList {
         ObjectId _id PK
-        string name
-        string description "optional"
-        string createdBy "auth0 sub"
-        ObjectId copiedFrom FK "-> TierList, self-ref, optional"
+        string slug
+        object owner "a user or a league"
+        ObjectId tournament FK "-> HostedTournament when it belongs to one, optional"
+        ObjectId copiedFrom FK "-> TierList, optional"
         Map pokemon
         object_array tiers
-        object banned "moves[]/abilities[]"
-        string format
-        string ruleset
-        string_array collaborators
-        object settings "isPublic/shareToken"
+        object banned
+        number version "bumped per save; revisions in tierlistrevisions"
+        boolean featured "staff spotlight"
+        boolean official "staff: the canonical list for its format and ruleset"
+        Date retiredAt "optional"
     }
 
-    League ||--o{ LeagueTournament : "hosts"
-    LeagueTournament ||--o{ Draft : "hosts one or more draft pools"
-    LeagueTournament ||--o{ Stage : "progresses through (ordered)"
-    LeagueTournament ||--o| TierList : "drafts from"
-    LeagueTournament ||--o{ Team : "hosts signups"
-    LeagueTournament ||--o{ LeagueMatchup : "schedules against its rounds[]"
-    Draft ||--o{ Team : "groups signups into a draft pool"
+    TournamentLog {
+        ObjectId tournament FK "-> HostedTournament"
+        number seq "from HostedTournament.logSeq"
+        string actor "account id"
+        string type
+        string summary
+        object target "kind/id/name"
+    }
+
+    TournamentMessage {
+        ObjectId tournament FK "-> HostedTournament"
+        string channel "tournament | matchup | ..."
+        string target
+        string author "account id"
+        string authorRole "organizer | coach | spectator"
+        Date deletedAt "optional"
+    }
+
+    RankingBallot {
+        ObjectId tournament FK "-> HostedTournament"
+        string account "account id"
+        object_array grades "team -> Team, pool -> Draft, grade, order"
+    }
+
+    TeamIdentity {
+        string owner "account id"
+        string name
+        string logo "optional"
+    }
+
+    League ||--o{ HostedTournament : "hosts"
+    League ||--o{ LeagueOrganizerInvite : "invites organizers"
+    HostedTournament ||--o{ Draft : "pools"
+    HostedTournament ||--o{ Stage : "stages"
+    HostedTournament ||--o{ TournamentApplication : "sign-ups"
+    HostedTournament ||--o{ Team : "teams"
+    HostedTournament ||--o{ LeagueMatchup : "matchups"
+    HostedTournament |o--o| TierList : "drafts from"
+    HostedTournament ||--o{ TournamentLog : "log"
+    HostedTournament ||--o{ TournamentMessage : "chat"
+    HostedTournament ||--o{ RankingBallot : "power rankings"
+    Draft ||--o{ Team : "Team.draftId"
+    TournamentApplication |o--o| Team : "resultingTeamId"
+    Team ||--o{ Coach : "Coach.teamId (virtual Team.coaches)"
+    Team |o--o| Coach : "primaryCoach"
+    Team }o--o| TeamIdentity : "identityId"
     Stage ||--o{ LeagueMatchup : "owns"
-    Stage }o--o{ Team : "seeds (Stage.teamIds[], in seed order)"
-    Team ||--|| Coach : "head coach (bidirectional: Team.coach + Coach.teamId)"
-    Team }o--o{ LeagueMatchup : "side1/side2 (not a DB-enforced ref)"
-    TierList ||--o| TierList : "copiedFrom"
+    Stage }o--o{ Team : "entrants / teamIds, in seed order"
+    LeagueMatchup }o--o{ Team : "side1.team / side2.team"
 ```
 
-## Reading the round axis
+## Collections
 
-A matchup is located by **two** independent references, and both are needed:
+| Entity | Collection |
+| --- | --- |
+| League | `leagues` |
+| LeagueOrganizerInvite | `leagueorganizerinvites` |
+| HostedTournament | `leaguetournaments` |
+| Draft (a pool) | `leaguedrafts` |
+| Team | `leagueteams` |
+| Coach | `leaguecoaches` |
+| TournamentApplication | `tournamentapplications` |
+| Stage | `leaguestages` |
+| LeagueMatchup | `leaguematchups` |
+| TierList / revisions | `leaguetierlists` / `tierlistrevisions` |
+| TournamentLog | `tournamentlogs` |
+| TournamentMessage | `tournamentmessages` |
+| RankingBallot / grade events | `rankingballots` / `rankinggradeevents` |
+| TeamIdentity | `teamidentities` |
 
-- `LeagueMatchup.stage` — which competition it belongs to.
-- `LeagueMatchup.round` — **when** it is played, pointing at a round subdocument:
-  `LeagueTournament.rounds[]._id` on a migrated tournament, `Stage.rounds[]._id` before
-  (see the migration section below). The migration mints fresh ids for the merged axis and
-  repoints every matchup through an old-id → new-id map, so this reference is rewritten
-  rather than carried over.
+## People: application → coach → team
 
-Once rounds are tournament-wide, several stages running concurrently share a round and its
-deadlines — so a round id alone does **not** identify one stage's matchups.
-`findByRoundsInStage(stageId, roundIds)` filters on both; filtering on round alone would
-sweep in every other stage's matches.
+- A sign-up is a `TournamentApplication` (one per account per tournament). Approving and
+  seating one creates a `Team` and a `Coach` and records both on the application.
+- A `Coach` is one account's seat on one team. A team can have several (`Team.coaches`
+  virtual over `Coach.teamId`); `Team.primaryCoach` is the one shown. Replacing a coach
+  sets the old seat's `leftAt` rather than deleting it.
+- Coach profile fields are copies taken at seating. `display-name-sync` and
+  `discord-name-sync` push account changes into running coaches and open applications.
+- **Coach↔team links are fragile:** deleting a coach orphans its team and 500s every page
+  in that tournament. Swap coaches through `replaceCoach`.
 
-Slot advancement (`side1.slot`/`side2.slot` = `{type: "seed"|"winner"|"loser", seed,
-matchId}`) is deliberately **not** stage-scoped: `slot.matchId` is a matchup `_id`, which
-is already unique, and a playoff stage's slots are fed by matches in the group stage
-before it.
+## Rosters are derived
+
+A team's roster is never stored. `getRosterByRound()` (`stage/domain/roster.ts`) folds
+`Team.pickLog` (the draft, edited in place by removals) with the tournament's approved
+`trades`, applied by the round each became active. `getLatestRoster()` is that fold at the
+last round. `Team.picks` is the auto-pick queue, not the roster.
+
+## Draft order
+
+`getDraftOrder()` (`draft/domain/pick-order.ts`) is the only reader. With
+`useRandomSeeding` it shuffles the pool's teams (unsorted query order) with a seed taken
+from the pool's `_id`, recomputed on every read; nothing is drawn or stored. Without it,
+`teamOrder` gives the order and any team missing from it is appended.
+
+## The round axis
+
+A matchup is located by **two** references, and both are needed:
+
+- `LeagueMatchup.stage`: which competition it belongs to.
+- `LeagueMatchup.round`: **when** it is played, a `HostedTournament.rounds[]._id`.
+
+Rounds are tournament-wide, so concurrent stages share a round and its deadlines; a round
+id alone does **not** identify one stage's matchups. `findByRoundsInStage(stageId,
+roundIds)` filters on both.
+
+Slot advancement (`side.slot = {type: "seed"|"winner"|"loser", seed, matchId}`) is
+deliberately **not** stage-scoped: `slot.matchId` is a matchup `_id`, and a playoff stage's
+slots are fed by matches in the stage before it.
 
 ## Where a stage's teams live
 
-`Stage.teamIds` is an ordered list — **seed N is `teamIds[N - 1]`** — and that positional
-meaning is load-bearing. `buildBracketView` numbers seeds by position, so reordering the
-array renumbers the whole bracket.
+`seedTeamsOf()` (`stage/domain/entrants.ts`) reads `Stage.entrants` when present, else the
+older `Stage.teamIds`. Either way the list is positional: **seed N is entry N - 1**, and
+reordering renumbers the bracket. An entrant is a team, a place from an earlier stage
+(`place` of `sourceStage`), or open.
 
-Team membership is stage-scoped and never mirrored onto `Team`: the same reasoning that
-removed `Coach.teamName`/`.logo`/`.status` in an earlier migration, since two copies of
-one fact drift apart. `Team.draftId` remains the one permanently-fixed grouping (which
-draft pool a team came from).
+Stage membership is never mirrored onto `Team`; `Team.draftId` is the one fixed grouping
+(which pool the team drafted in). A team can appear in several stages.
 
-A team may appear in **several** stages, and more than once in a tournament's seed order
-overall — each appearance is a separate positional seed.
+## Results
 
-## Migration in progress: sections → stages
+A coach report lands in `LeagueMatchup.report` with `status: "pending"` when it needs
+approval. Approving copies its games into `results`, sets each side's `score`, `winner` and
+`forfeit`, sets `status: "approved"`, clears `report`, and runs bracket advancement.
+Organizer reports apply directly. Standings, outcomes, achievements and power-ranking
+metrics are all computed from matchups on read; completion snapshots `Team.outcome` and
+`finalOrganizers`.
 
-The `Stage` fields marked DEPRECATED above are mid-migration, not dead. A stage used to
-own a round axis that its `sections[]` shared; each section owned its own teams, seeding
-and standings — all of a stage's responsibilities. So sections became stages, and the axis
-they were sharing moved up to the tournament, along with trades (whose `activeRound`
-indexes it).
+## Account ids
 
-**The data migration was applied to production on 2026-08-01** — every tournament that had
-stages (`s3-singles`, `s3-vgc`, `cup-1`) is on the new shape, verified matchup-by-matchup
-with `scripts/verify-sections-to-stages.ts`. The legacy fields are still populated and still
-read, because the compatibility layer is what makes the rollback meaningful and because
-nothing has confirmed the new shape over a full season yet.
+Every reference to a person is the Auth0 `sub` as a plain string (`owner`, `auth0Id`,
+`actor`, `author`, `account`, `createdBy`, `decidedBy`, `seededBy`, ...). Names are
+resolved on read (`UserService.displayNamesFor`); only `Coach.name`,
+`TournamentApplication.name` and the chat report snapshot still store one. A tier list's
+byline is its owner's display name, or the league's name. Account merges rewrite them with the generic sweep in
+`user/account-id-rewriter.ts`.
 
-Every read therefore still goes through `src/modules/stage/domain/stage-axis.ts` rather than
-reaching for one shape or the other:
+## Legacy still in the data
 
-| Concept | Pre-migration | Post-migration | Resolver |
-| --- | --- | --- | --- |
-| Round axis | `Stage.rounds` | `LeagueTournament.rounds` | `stageRounds()` |
-| Current round | `Stage.currentRoundIndex` | `LeagueTournament.currentRoundIndex` | `currentRoundIndex()` |
-| Teams | `Stage.pools[].teamIds` | `Stage.teamIds` | `stageTeamIds()` |
-| Trades | `Stage.trades` | `LeagueTournament.trades` | `stageTrades()` |
+- `Stage.teamIds`: what a `seedGroups` save stores; `entrants` stages read `entrants`.
+- `HostedTournament.currentStageIndex`: in the schema, read nowhere.
 
-The tournament wins whenever it has rounds — a stage split out by the migration has none
-of its own, and a single-section stage keeps its `_id` and therefore its stale copies.
-`usesTournamentAxis()` is the single "has this tournament been converted" signal.
+## History
 
-Stage-scoped **writes** to any of the above are refused on a converted tournament
-(`STG-007`): the bracket endpoints replace the round list wholesale, so writing from one
-stage would renumber every other stage's rounds and orphan their matchups, while a trade
-or round advance would silently vanish — the read path prefers the tournament's copy and
-would never look at what was just written. Their replacements are tournament-level:
-`GET/PATCH /tournaments/:slug/bracket`, `PATCH .../bracket/current-round`,
-`GET/POST/PATCH /tournaments/:slug/trades`, and `GET /tournaments/:slug/schedule`.
+Completed migrations; scripts in `scripts/complete/`.
 
-Scripts (dry-run by default, `--apply` to write), in `scripts/` — note that directory is
-gitignored, so these exist only in a working tree:
-
-- `migrate-sections-to-stages.ts` — unions each tournament's stages' rounds into one axis
-  (matching by name so concurrent stages share a row), repoints every matchup's `round`,
-  splits each stage into one stage per section, and moves trades up remapping
-  `activeRound`. Deletes nothing: originals keep `rounds`/`pools`/`sections`/`trades`, and
-  a stage split into several is archived (`tournamentId` removed so it stops appearing as
-  a phantom stage, `migratedTournamentId` added) rather than dropped.
-- `rollback-sections-to-stages.ts` — restores from those retained fields.
-
-## History: Division → Draft + Stage
-
-Completed; scripts live in `scripts/complete/`. Kept here because the shape above only
-makes sense against what it replaced.
-
-- **`Division` was split into `Draft` and `Stage`.** One `Division` conflated a fixed pool
-  of teams drafting together (counter, snake/linear order, skip timer) with post-draft
-  scheduling (`stages[]`, `currentStage`, `trades[]`). Because both lived on one document,
-  a team's pool membership was fixed for its _entire_ tournament life — pools could not be
-  redrawn between the draft, a round-robin phase, and a later bracket.
-- **`Draft` is a near-1:1 rename of "Division, scoped to draft concerns."** Same
-  cardinality: one `Draft` is one pool, and a tournament can have several. The draft state
-  machine fields are now top-level. `Team.draftId` replaced `Team.divisionId`.
-- **`Stage` was the new concept**: an ordered, typed phase per tournament.
-  `LeagueTournament.stages` — previously a typed-but-disconnected embedded array — became
-  the real ordered list of `Stage` refs.
-- **Bracket scheduling already worked before that migration**, on
-  `LeagueTournament.stages`/`.playoffs`, with real advancement via `side1.slot`/`side2.slot`.
-  That mechanism was preserved exactly; brackets just became one more `Stage`.
-  `LeagueTournament.playoffs` was removed.
-- **`Team.draft` was renamed `Team.pickLog`**, to stop colliding with the new top-level
-  `Draft` collection.
-- **`*Key` fields became `slug`** (`leagueKey`/`tournamentKey`/`draftKey` → `slug`).
-  A document's own identifier is a bare `slug`; references to another document keep a
-  prefix (`leagueSlug`, `tournamentSlug`). ObjectIds were untouched.
-- **Format/ruleset/draftCount/pointTotal/tierRequirements moved off `TierList` onto
-  `LeagueTournament`**, so several tournaments can share one tier list without sharing its
-  competition settings.
+- **Sections → stages (applied 2026-08-01).** A stage used to own a round axis shared by
+  its `sections[]`. Each section became its own stage, and the round axis and trades moved
+  up to the tournament. The stage-level `rounds`, `pools`, `sections`, `trades` and
+  `currentRoundIndex` are gone from the schema, along with the compatibility layer that
+  read both shapes.
+- **Division → Draft + Stage.** `Division` conflated a draft pool with post-draft
+  scheduling. `Draft` is the pool (`Team.draftId` replaced `Team.divisionId`); `Stage` is
+  an ordered, typed phase. `Team.draft` was renamed `Team.pickLog`.
+- **Keys → slugs.** A document's own id is a bare `slug`; references keep a prefix
+  (`leagueSlug`, `tournamentSlug`). ObjectIds were untouched.
+- **Competition settings off `TierList`.** Format, ruleset, draft count, points and tier
+  requirements moved onto the tournament so tournaments can share a tier list.
+- **Coach↔team.** `Team.coach` and the one-coach-per-team rule were replaced by
+  `Coach.teamId` seats plus `Team.primaryCoach`; `Coach.teamName`, `.logo` and `.status`
+  were removed earlier.

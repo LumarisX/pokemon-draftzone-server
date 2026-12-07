@@ -58,9 +58,6 @@ export class TournamentLogEntity {
   @Prop({ required: true })
   actor!: string;
 
-  @Prop()
-  actorName?: string;
-
   @Prop({ type: String, enum: TOURNAMENT_LOG_TYPES, required: true })
   type!: TournamentLogType;
 

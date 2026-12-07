@@ -78,9 +78,6 @@ export class MatchupReportEntity {
   @Prop({ required: true })
   submittedBy!: string;
 
-  @Prop()
-  submittedByName?: string;
-
   @Prop({ default: () => new Date() })
   submittedAt!: Date;
 
@@ -164,15 +161,6 @@ export class LeagueMatchupEntity {
 
   @Prop({ type: SchemaTypes.ObjectId, ref: "StageEntity", index: true })
   stage?: Types.ObjectId;
-
-  @Prop()
-  pool?: string;
-
-  @Prop()
-  section?: string;
-
-  @Prop()
-  bracketRound?: number;
 
   @Prop()
   position?: number;

@@ -24,6 +24,7 @@ export interface MatchupDetailOptions extends ScheduleViewOptions {
   round: { name: string; matchDeadline?: Date } | null;
   viewer: MatchupViewer;
   viewerSeated?: boolean;
+  reporterName?: string;
 }
 
 function resultsView(results: MatchResultEntity[]) {
@@ -55,9 +56,9 @@ function contactFor(
   };
 }
 
-function reportView(report: MatchupReportEntity) {
+function reportView(report: MatchupReportEntity, reporterName?: string) {
   return {
-    submittedByName: report.submittedByName ?? "A coach",
+    submittedByName: reporterName ?? "A coach",
     submittedAt: report.submittedAt,
     teamId: report.team?.toString(),
     score: {
@@ -106,7 +107,7 @@ export function toMatchupDetail(
     viewer,
     report:
       matchup.report && (viewer.isOrganizer || viewer.side !== null)
-        ? reportView(matchup.report)
+        ? reportView(matchup.report, options.reporterName)
         : undefined,
   };
 }

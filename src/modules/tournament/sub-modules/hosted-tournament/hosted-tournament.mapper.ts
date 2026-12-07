@@ -16,9 +16,8 @@ export type TournamentLeague = {
   owner: string;
   slug: string;
   name: string;
-  ownerName?: string | null;
   logo?: string | null;
-  organizers?: readonly { sub: string; name: string }[];
+  organizers?: readonly { sub: string }[];
 };
 
 export function tournamentLeague(league: TournamentLeague): TournamentLeague {
@@ -26,12 +25,8 @@ export function tournamentLeague(league: TournamentLeague): TournamentLeague {
     owner: league.owner,
     slug: league.slug,
     name: league.name,
-    ownerName: league.ownerName ?? null,
     logo: league.logo ?? null,
-    organizers: (league.organizers ?? []).map(({ sub, name }) => ({
-      sub,
-      name,
-    })),
+    organizers: (league.organizers ?? []).map(({ sub }) => ({ sub })),
   };
 }
 
@@ -73,11 +68,9 @@ export class HostedTournamentMapper {
       completedAt: HostedTournamentMapper.completedAt(doc),
       staff: (league.organizers ?? [])
         .filter(({ sub }) => sub !== league.owner)
-        .map(({ sub, name }) => ({ sub, name, role: "organizer" as const })),
-      ownerName: league.ownerName ?? undefined,
-      finalOrganizers: doc.finalOrganizers?.map(({ sub, name, owner }) => ({
+        .map(({ sub }) => ({ sub, role: "organizer" as const })),
+      finalOrganizers: doc.finalOrganizers?.map(({ sub, owner }) => ({
         sub,
-        name: name ?? null,
         owner: owner === true,
       })),
       tierListId: doc.tierList?.toString() ?? "",

@@ -114,7 +114,6 @@ function buildDraft(overrides: Record<string, unknown> = {}) {
     useRandomSeeding: false,
     counter: 0,
     teams: [],
-    eventLog: [],
     timerLength: 120,
     save: jest.fn().mockResolvedValue(undefined),
     toObject: jest.fn(),
@@ -1401,7 +1400,7 @@ describe("DraftEngineService", () => {
       expect(draftEvents.emitDraftSkip).toHaveBeenCalled();
     });
 
-    it("increments the picking team's skipCount and logs a SKIP event", async () => {
+    it("increments the picking team's skipCount and announces the skip", async () => {
       const { tournament, draft, team } = onTheClock();
 
       const result = await engine.skipCurrentPick(tournament, draft);
@@ -1409,12 +1408,6 @@ describe("DraftEngineService", () => {
       expect(result).toBe("skipped");
       expect(team.skipCount).toBe(1);
       expect(team.save).toHaveBeenCalled();
-      expect(draft.eventLog).toEqual([
-        expect.objectContaining({
-          eventType: "SKIP",
-          details: "Team Rocket was skipped",
-        }),
-      ]);
       expect(draftEvents.emitDraftSkip).toHaveBeenCalledWith(
         expect.objectContaining({ teamName: "Team Rocket", skipCount: 1 }),
       );
@@ -1634,20 +1627,13 @@ describe("DraftEngineService", () => {
       expect(draftEvents.emitDraftCompleted).toHaveBeenCalled();
     });
 
-    it("finish: completes the draft and records who was left short", async () => {
+    it("finish: completes the draft with picks still owed", async () => {
       const { tournament, draft } = lastTurnSkipped();
       await engine.skipCurrentPick(tournament, draft);
 
       await engine.setDraftState(tournament, draft, "finish");
 
       expect(draft.status).toBe("COMPLETED");
-      expect(draft.eventLog).toContainEqual(
-        expect.objectContaining({
-          eventType: "FINISH",
-          details:
-            "An organizer finished the draft with picks still owed by A (1), B (1)",
-        }),
-      );
     });
 
     it("finish: refuses a draft that has not started", async () => {
@@ -1959,9 +1945,6 @@ describe("DraftEngineService", () => {
       expect(draft.status).toBe("PAUSED");
       expect(draft.skipTime).toBeUndefined();
       expect(draft.remainingTime).toBeUndefined();
-      expect(draft.eventLog).toEqual([
-        expect.objectContaining({ eventType: "REOPEN" }),
-      ]);
       expect(agendaService.resumeSkipPick).not.toHaveBeenCalled();
       expect(draftEvents.emitDraftStatus).toHaveBeenCalledWith(
         expect.objectContaining({ status: "PAUSED" }),
@@ -2076,11 +2059,11 @@ describe("DraftEngineService", () => {
       expect(draft.save).toHaveBeenCalled();
     });
 
-    it("allows turn-order changes while pre-draft (including legacy NOT_STARTED)", async () => {
+    it("allows turn-order changes while pre-draft", async () => {
       const tournament = buildTournament();
       const draft = buildDraft({
         teams: [],
-        status: "NOT_STARTED",
+        status: "PRE_DRAFT",
         orderProgression: "snake",
         sequentialTurns: true,
       });
@@ -2145,26 +2128,6 @@ describe("DraftEngineService", () => {
         engine.setDraftOrder(tournament, draft, { useRandomSeeding: true }),
       ).rejects.toThrow();
       expect(draft.save).not.toHaveBeenCalled();
-    });
-
-    it("accepts changes on a legacy draft whose status is NOT_STARTED rather than PRE_DRAFT", async () => {
-      const teamA = buildTeam();
-      const teamB = buildTeam();
-      const tournament = buildTournament();
-      const draft = buildDraft({
-        teams: [teamA, teamB],
-        status: "NOT_STARTED",
-        useRandomSeeding: true,
-      });
-      const order = [teamB._id.toString(), teamA._id.toString()];
-
-      await engine.setDraftOrder(tournament, draft, {
-        useRandomSeeding: false,
-        order,
-      });
-
-      expect(draft.useRandomSeeding).toBe(false);
-      expect(draft.save).toHaveBeenCalled();
     });
 
     it("switches to random seeding without requiring an order", async () => {

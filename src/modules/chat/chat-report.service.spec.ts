@@ -25,7 +25,6 @@ function buildMessage(overrides: Record<string, unknown> = {}) {
     channel: "tournament",
     target: "",
     author: AUTHOR,
-    authorName: "Author Ann",
     authorRole: "coach",
     text: "something rude",
     createdAt: new Date("2026-11-01"),
@@ -97,6 +96,12 @@ describe("ChatReportService", () => {
     } as unknown as jest.Mocked<HostedTournamentRepository>;
     userService = {
       namesFor: jest.fn().mockResolvedValue(new Map()),
+      displayNamesFor: jest.fn().mockResolvedValue(
+        new Map([
+          [COACH, "Reporter Rae"],
+          [AUTHOR, "Author Ann"],
+        ]),
+      ),
     } as unknown as jest.Mocked<UserService>;
     service = new ChatReportService(
       chatService,
@@ -112,7 +117,7 @@ describe("ChatReportService", () => {
       chatService.resolveReadableMessage.mockResolvedValue({
         tournament,
         message,
-        viewer: { authorName: "Reporter Rae" },
+        viewer: {},
       } as never);
       return message;
     }

@@ -103,10 +103,10 @@ function initialCollections(): Collections {
     [
       "leaguetierlists",
       [
-        { _id: "tl-free", createdBy: ACC, authorName: "Ash" },
-        { _id: "tl-used", createdBy: ACC, authorName: "Ash" },
-        { _id: "tl-copy", createdBy: ACC, authorName: "Ash", tournament: "tour-1" },
-        { _id: "tl-other", createdBy: OTHER, authorName: "Misty" },
+        { _id: "tl-free", createdBy: ACC },
+        { _id: "tl-used", createdBy: ACC },
+        { _id: "tl-copy", createdBy: ACC, tournament: "tour-1" },
+        { _id: "tl-other", createdBy: OTHER },
       ],
     ],
     ["leaguetournaments", [{ _id: "tour-2", tierList: "tl-used", staff: [] }]],
@@ -235,9 +235,6 @@ function setup(options: Options = {}) {
         "leaguetierlists",
         (list) => list.createdBy === ACC && !list.tournament && !used.has(list._id),
       );
-      for (const list of docs("leaguetierlists")) {
-        if (list.createdBy === ACC) delete list.authorName;
-      }
     }),
     scrubSharedRecords: jest.fn(async () => {
       for (const name of ["leaguecoaches", "tournamentapplications"]) {
@@ -508,7 +505,6 @@ describe("AccountDeletionService purge", () => {
     const tombstone = find(ctx.collections, "tournamentmessages", "m1")!.author;
     expect(used.createdBy).toBe(tombstone);
     expect(copy.createdBy).toBe(tombstone);
-    expect(used).not.toHaveProperty("authorName");
   });
 
   it("leaves other people's tier lists alone and removes the account from league admins", async () => {
@@ -516,7 +512,6 @@ describe("AccountDeletionService purge", () => {
 
     expect(find(ctx.collections, "leaguetierlists", "tl-other")).toMatchObject({
       createdBy: OTHER,
-      authorName: "Misty",
     });
     expect(find(ctx.collections, "leagues", "lg1")!.admins).toEqual([{ sub: OTHER }]);
   });

@@ -32,7 +32,6 @@ export const ROLE_ACTIONS: Record<TournamentRole, readonly TournamentAction[]> =
 
 export interface StaffMember {
   sub: string;
-  name?: string;
   role: StaffRole;
 }
 

@@ -4,6 +4,7 @@ import { MatchupReportEntity } from "@modules/matchup/sub-modules/league-matchup
 import { TeamRepository } from "@modules/team/team.repository";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { can } from "@modules/tournament/tournament-policy";
+import { UserService } from "@modules/user/user.service";
 import { Injectable } from "@nestjs/common";
 import { BracketAdvancementService } from "./bracket-advancement.service";
 import { buildMatchLabels } from "./domain/match-labels";
@@ -13,10 +14,15 @@ import { rosterContext } from "./domain/stage-axis";
 import { PopulatedStageMatchup } from "./domain/standings";
 import { StageRepository } from "./stage.repository";
 
-function reportSummary(report?: MatchupReportEntity) {
+function reportSummary(
+  reporterNames: ReadonlyMap<string, string>,
+  report?: MatchupReportEntity,
+) {
   if (!report) return undefined;
   return {
-    submittedByName: report.submittedByName ?? "A coach",
+    submittedByName:
+      (report.submittedBy && reporterNames.get(report.submittedBy)) ??
+      "A coach",
     submittedAt: report.submittedAt,
     score: { team1: report.side1Score ?? 0, team2: report.side2Score ?? 0 },
     winner: report.winner,
@@ -34,6 +40,7 @@ export class TournamentScheduleService {
     private readonly teamRepo: TeamRepository,
     private readonly advancement: BracketAdvancementService,
     private readonly draftRepo: DraftRepository,
+    private readonly userService: UserService,
   ) {}
 
   async getSchedule(
@@ -115,6 +122,12 @@ export class TournamentScheduleService {
       options.sub,
     );
 
+    const reporterNames: ReadonlyMap<string, string> = canReviewResults
+      ? await this.userService.displayNamesFor(
+          matchups.map((matchup) => matchup.report?.submittedBy),
+        )
+      : new Map();
+
     const view = axis
       .map((round, roundIndex) => ({ round, roundIndex }))
       .filter(({ round }) => rounds.some((r) => r._id.equals(round._id)))
@@ -167,7 +180,7 @@ export class TournamentScheduleService {
                   return {
                     ...matchup,
                     status: doc?.status,
-                    report: reportSummary(doc?.report),
+                    report: reportSummary(reporterNames, doc?.report),
                   };
                 }),
               };

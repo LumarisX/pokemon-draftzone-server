@@ -26,7 +26,12 @@ import {
   calculateTeamStandings,
   PopulatedStageMatchup,
 } from "../stage/domain/standings";
-import { getDraftOrder, isPreDraftStatus } from "./domain/pick-order";
+import {
+  getCurrentPickingTeam,
+  getDraftOrder,
+  isPreDraftStatus,
+} from "./domain/pick-order";
+import { owedPicks } from "./domain/tier-cost";
 import { canSeeTeamPicks } from "./domain/pick-visibility";
 import { summarizePool } from "./domain/pool-overview";
 import {
@@ -403,7 +408,31 @@ export class DraftService {
     );
     assertCan(tournament, sub, "manageDrafts");
 
+    const before = draft.status;
+    const owed =
+      dto.state === "finish" ? owedPicks(tournament, draft) : [];
     await this.draftEngine.setDraftState(tournament, draft, dto.state);
+    const after = draft.status;
+    if (before !== after && (after === "COMPLETED" || before === "COMPLETED"))
+      await this.logWriter.record(tournament, sub, {
+        type: "pool.changed",
+        summary:
+          after === "COMPLETED"
+            ? `Finished the draft in ${draft.name}${
+                owed.length
+                  ? ` with picks still owed by ${owed
+                      .map(({ team, count }) => `${team.teamName} (${count})`)
+                      .join(", ")}`
+                  : ""
+              }`
+            : `Reopened the draft in ${draft.name}`,
+        target: { kind: "pool", id: draft.slug, name: draft.name },
+        details: {
+          changes: [
+            { field: "status", label: "Draft", before, after },
+          ],
+        },
+      });
     return { message: "Timer set successfully." };
   }
 
@@ -725,12 +754,22 @@ export class DraftService {
     );
     assertCan(tournament, sub, "manageDrafts");
 
+    const onClock = draft.sequentialTurns
+      ? getCurrentPickingTeam(draft, tournament.draftCount.max)?.teamName
+      : undefined;
     const outcome = await this.draftEngine.skipCurrentPick(tournament, draft);
     if (outcome === "busy") throw new PDZError(ErrorCodes.DRAFT.CHANGED);
     if (outcome === "stale")
       throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
         reason: "There is no turn to skip.",
       });
+    await this.logWriter.record(tournament, sub, {
+      type: "pool.changed",
+      summary: onClock
+        ? `Skipped ${onClock}'s pick in ${draft.name}`
+        : `Skipped a pick in ${draft.name}`,
+      target: { kind: "pool", id: draft.slug, name: draft.name },
+    });
     return { message: "Skip successful." };
   }
 

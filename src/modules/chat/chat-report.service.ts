@@ -1,5 +1,6 @@
 import { PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
+import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { assertCan, isStaff } from "@modules/tournament/tournament-policy";
 import { UserService } from "@modules/user/user.service";
@@ -8,6 +9,7 @@ import { ChatReportRepository } from "./chat-report.repository";
 import { ChatReportDocument } from "./chat-report.schema";
 import { ChatReportAction, ReportChatMessageDto } from "./chat.dto";
 import { ChatRepository } from "./chat.repository";
+import { TournamentMessageDocument } from "./chat.schema";
 import { ChatService } from "./chat.service";
 
 @Injectable()
@@ -27,7 +29,7 @@ export class ChatReportService {
     sub: string,
     dto: ReportChatMessageDto,
   ) {
-    const { tournament, message, viewer } =
+    const { tournament, message } =
       await this.chatService.resolveReadableMessage(
         leagueSlug,
         tournamentSlug,
@@ -37,28 +39,43 @@ export class ChatReportService {
     if (message.author === sub)
       throw new PDZError(ErrorCodes.CHAT.CANNOT_REPORT_OWN, { messageId });
 
-    const existing = await this.reportRepo.findOpen(message._id, sub);
     const report =
-      existing ??
-      (await this.reportRepo.createOrGetOpen({
-        message: message._id,
-        tournament: message.tournament,
-        channel: message.channel,
-        target: message.target,
-        reporter: sub,
-        reporterName: viewer.authorName,
-        reason: dto.reason,
-        messageText: message.text,
-        messageAuthor: message.author,
-        messageAuthorName: message.authorName,
-        escalated: isStaff(tournament, message.author),
-      }));
+      (await this.reportRepo.findOpen(message._id, sub)) ??
+      (await this.createReport(tournament, message, sub, dto));
 
     return {
       id: report._id.toString(),
       status: report.status,
       createdAt: report.createdAt,
     };
+  }
+
+  private async createReport(
+    tournament: HostedTournament,
+    message: TournamentMessageDocument,
+    sub: string,
+    dto: ReportChatMessageDto,
+  ) {
+    const names = await this.userService.displayNamesFor([
+      sub,
+      message.author,
+    ]);
+    return this.reportRepo.createOrGetOpen({
+      message: message._id,
+      tournament: message.tournament,
+      channel: message.channel,
+      target: message.target,
+      reporter: sub,
+      reporterName: names.get(sub)!,
+      reason: dto.reason,
+      messageText: message.text,
+      messageAuthor: message.author,
+      messageAuthorName:
+        message.authorRole === "spectator"
+          ? "Spectator"
+          : names.get(message.author)!,
+      escalated: isStaff(tournament, message.author),
+    });
   }
 
   async listForTournament(

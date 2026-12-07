@@ -35,7 +35,6 @@ import {
   ValidateIf,
   ValidateNested,
 } from "class-validator";
-import { applyDecorators } from "@nestjs/common";
 
 const trimString = ({ value }: { value: unknown }) =>
   typeof value === "string" ? value.trim() : value;
@@ -611,36 +610,6 @@ export class UpdateHostedTournamentSettingsDto {
   reason?: string;
 }
 
-export const ORGANIZER_NAME_MIN = 3;
-export const ORGANIZER_NAME_MAX = 24;
-export const ORGANIZER_NAME_PATTERN = /^[\p{L}\p{N}](?:[^\p{C}]*[\p{L}\p{N}])?$/u;
-
-export const IsOrganizerName = () =>
-  applyDecorators(
-    Transform(trimString),
-    IsString(),
-    Length(ORGANIZER_NAME_MIN, ORGANIZER_NAME_MAX),
-    Matches(ORGANIZER_NAME_PATTERN, {
-      message: "name must start and end with a letter or number",
-    }),
-  );
-
-export const IsNickname = () =>
-  applyDecorators(
-    Transform(blankToUndefined),
-    IsOptional(),
-    IsString(),
-    Length(ORGANIZER_NAME_MIN, ORGANIZER_NAME_MAX),
-    Matches(ORGANIZER_NAME_PATTERN, {
-      message: "name must start and end with a letter or number",
-    }),
-  );
-
-export class OrganizerNameDto {
-  @IsNickname()
-  name?: string;
-}
-
 export class CreateTournamentDto {
   @Transform(trimString)
   @IsString()
@@ -681,19 +650,9 @@ export class CreateTournamentDto {
   tierListSlug?: string;
 }
 
-export class CreateOrganizerInviteDto {
-  @IsOrganizerName()
-  name!: string;
-}
-
 export class OrganizerInviteTokenDto {
   @IsString()
   @MinLength(1)
   @MaxLength(64)
   token!: string;
-}
-
-export class AcceptOrganizerInviteDto extends OrganizerInviteTokenDto {
-  @IsNickname()
-  name?: string;
 }

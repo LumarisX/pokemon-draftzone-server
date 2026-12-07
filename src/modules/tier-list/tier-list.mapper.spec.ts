@@ -128,13 +128,12 @@ describe("TierListMapper.fromDatabase", () => {
 describe("TierListMapper.toSettingsPayload", () => {
   it("exposes the editable settings", () => {
     const tierList = TierListMapper.fromDatabase(
-      buildDoc({ authorName: "Brock", tags: ["singles"] }),
+      buildDoc({ tags: ["singles"] }),
     );
 
     expect(TierListMapper.toSettingsPayload(tierList)).toEqual({
       name: "Spring Tier List",
       description: "A spring tier list",
-      authorName: "Brock",
       visibility: "public",
       tags: ["singles"],
       format: "Singles",

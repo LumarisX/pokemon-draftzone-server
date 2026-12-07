@@ -9,7 +9,6 @@ import { HostingAccessService } from "@modules/tournament/sub-modules/hosted-tou
 import { TournamentApplicationRepository } from "@modules/tournament-application/tournament-application.repository";
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
 import { UploadsService } from "@modules/upload/upload.service";
-import { UserService } from "@modules/user/user.service";
 import { Types } from "mongoose";
 import { LeagueRepository } from "./league.repository";
 import { LeagueService } from "./league.service";
@@ -26,7 +25,6 @@ function buildService(deps: {
   matchupRepo?: LeagueMatchupRepository;
   hosting?: HostingAccessService;
   uploads?: UploadsService;
-  userService?: UserService;
   applicationRepo?: TournamentApplicationRepository;
   externalRepo?: ExternalTournamentRepository;
 }) {
@@ -49,10 +47,6 @@ function buildService(deps: {
       new SeasonRanksService(matchupRepo),
     ),
     draftRepo,
-    deps.userService ??
-      ({
-        displayNameOf: jest.fn().mockResolvedValue(null),
-      } as unknown as UserService),
     deps.coachRepo ??
       ({
         findRunningByAuth0Id: jest.fn().mockResolvedValue([]),
@@ -483,7 +477,6 @@ describe("LeagueService.getLeagueSummary", () => {
       buildTournament({
         slug: "new",
         name: "New Cup",
-        ownerName: { sub: "auth0|owner", name: "Host" },
       }),
     ]);
 

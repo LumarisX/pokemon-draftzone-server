@@ -15,11 +15,11 @@ import {
 } from "@modules/matchup/sub-modules/league-matchup/league-matchup.schema";
 import { PDZPokemon } from "@modules/pokemon/pokemon.domain";
 import { isCoachedBy } from "@modules/team/team.domain";
-import { actingCoach } from "@modules/tournament/membership";
 import { PopulatedTeam, TeamRepository } from "@modules/team/team.repository";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { assertCan, can } from "@modules/tournament/tournament-policy";
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
+import { UserService } from "@modules/user/user.service";
 import { Injectable } from "@nestjs/common";
 import { DraftRepository } from "@modules/draft/draft.repository";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
@@ -58,6 +58,7 @@ export class StageService {
     private readonly draftRepo: DraftRepository,
     private readonly transactions: TransactionRunner,
     private readonly teamRepo: TeamRepository,
+    private readonly userService: UserService,
   ) {}
 
   private async rosterVisibility(
@@ -282,9 +283,14 @@ export class StageService {
       );
 
     const { roundIndex, roundDoc } = this.matchupRound(tournament, matchupDoc);
+    const reporterId = matchupDoc.report?.submittedBy;
+    const reporterName = reporterId
+      ? (await this.userService.displayNamesFor([reporterId])).get(reporterId)
+      : undefined;
 
     return toMatchupDetail(matchupDoc, {
       viewerSeated: seated,
+      reporterName,
       roster: rosterContext(tournament),
       canSeeRoster: await this.rosterVisibility(tournament, sub),
       roundIndex,
@@ -408,13 +414,10 @@ export class StageService {
     const reportingSide =
       viewer.side === "side1" ? matchupDoc.side1 : matchupDoc.side2;
     const reportingTeam = reportingSide.team!;
-    const reporter =
-      actingCoach(reportingTeam, sub, "report") ?? reportingTeam.primaryCoach;
 
     matchupDoc.report = {
       team: reportingTeam._id,
       submittedBy: sub,
-      submittedByName: reporter.name,
       submittedAt,
       results,
       side1Score: score.team1,

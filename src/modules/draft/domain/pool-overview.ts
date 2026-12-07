@@ -12,7 +12,6 @@ import {
   getDocumentId,
   getDraftOrder,
   getPokemonIdFromDraft,
-  isPreDraftStatus,
 } from "./pick-order";
 import { canSeeAllPicks } from "./pick-visibility";
 import { owedPicks, stuckTeams } from "./tier-cost";
@@ -70,9 +69,6 @@ function teamRef(team: PopulatedTeam): PoolTeamRef {
   };
 }
 
-function poolStatus(status: string): PoolStatus {
-  return isPreDraftStatus(status) ? "PRE_DRAFT" : (status as PoolStatus);
-}
 
 function median(values: number[]): number | undefined {
   if (!values.length) return undefined;
@@ -155,7 +151,7 @@ export function summarizePool(
   draft: PopulatedDraft,
   sub: string | undefined,
 ): PoolOverview {
-  const status = poolStatus(draft.status);
+  const status: PoolStatus = draft.status;
   const rounds = tournament.draftCount.max;
   const teamCount = draft.teams.length;
   const live = status === "IN_PROGRESS" || status === "PAUSED";

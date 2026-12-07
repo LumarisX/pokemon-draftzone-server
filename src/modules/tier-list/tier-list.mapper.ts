@@ -46,7 +46,6 @@ export class TierListMapper {
       description: doc.description,
       createdBy: doc.createdBy,
       owner: TierListMapper.ownerOf(doc),
-      authorName: doc.authorName,
       copiedFrom: doc.copiedFrom?.toString(),
       copiedFromVersion: doc.copiedFromVersion,
       tournamentId: doc.tournament?.toString(),
@@ -70,6 +69,7 @@ export class TierListMapper {
       visibility: TierListMapper.visibilityOf(doc),
       tags: [...(doc.tags ?? [])],
       featured: doc.featured ?? false,
+      official: doc.official ?? false,
       version: doc.version ?? 0,
       forkCount: doc.forkCount ?? 0,
       useCount: doc.useCount ?? 0,
@@ -99,7 +99,6 @@ export class TierListMapper {
     return {
       name: tierList.name,
       description: tierList.description,
-      authorName: tierList.authorName,
       visibility: tierList.visibility,
       tags: tierList.tags,
       format: tierList.format.name,

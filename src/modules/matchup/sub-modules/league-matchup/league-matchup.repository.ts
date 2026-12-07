@@ -90,7 +90,7 @@ export class LeagueMatchupRepository {
   async findStructureByStage(stageId: Types.ObjectId | string) {
     return this.matchupModel
       .find({ stage: stageId })
-      .select("round section bracketRound position label side1 side2 results")
+      .select("round position label side1 side2 results")
       .sort({ _id: 1 })
       .lean();
   }
@@ -100,7 +100,7 @@ export class LeagueMatchupRepository {
     return this.matchupModel
       .find({ stage: { $in: stageIds } })
       .select(
-        "stage slug round section bracketRound position label side1 side2 results",
+        "stage slug round position label side1 side2 results",
       )
       .sort({ _id: 1 })
       .lean();

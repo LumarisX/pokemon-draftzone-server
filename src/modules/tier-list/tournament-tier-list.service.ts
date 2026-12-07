@@ -214,7 +214,7 @@ export class TournamentTierListService {
       incoming: {
         slug: incoming.slug,
         name: incoming.name,
-        authorName: incoming.authorName ?? null,
+        authorName: await this.access.bylineOf(incoming),
         format: incoming.format.name,
         ruleset: incoming.ruleset.name,
         tierCount: incoming.tiers.length,
@@ -283,7 +283,6 @@ export class TournamentTierListService {
       await this.history.recordCreated({
         tierList: created,
         actor: sub,
-        actorName: tournament.staffName(sub) ?? undefined,
         kind: "copy",
         summary: source ? `Copied from ${source.name}` : "Started blank",
       });
@@ -351,7 +350,7 @@ export class TournamentTierListService {
       source: {
         slug: source.slug,
         name: source.name,
-        authorName: source.authorName ?? null,
+        authorName: await this.access.bylineOf(source),
         version: source.version,
       },
       copiedFromVersion: current.copiedFromVersion ?? null,
@@ -452,7 +451,6 @@ export class TournamentTierListService {
       await this.history.recordCreated({
         tierList: created,
         actor: sub,
-        actorName: this.access.actorName({ tierList: created, league }, sub),
         kind: "fork",
         summary: `Saved from ${tournament.name}`,
       });

@@ -2,6 +2,7 @@ import { DraftRepository } from "@modules/draft/draft.repository";
 import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-matchup/league-matchup.repository";
 import { TeamRepository } from "@modules/team/team.repository";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
+import { UserService } from "@modules/user/user.service";
 import { Test } from "@nestjs/testing";
 import { Types } from "mongoose";
 import { BracketAdvancementService } from "./bracket-advancement.service";
@@ -116,6 +117,10 @@ describe("TournamentScheduleService", () => {
         { provide: TeamRepository, useValue: teamRepo },
         { provide: BracketAdvancementService, useValue: advancement },
         { provide: DraftRepository, useValue: draftRepo },
+        {
+          provide: UserService,
+          useValue: { displayNamesFor: jest.fn(async () => new Map()) },
+        },
       ],
     }).compile();
 
