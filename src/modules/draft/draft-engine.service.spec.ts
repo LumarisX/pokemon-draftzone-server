@@ -18,6 +18,7 @@ import { DraftEventsService } from "./draft-events.service";
 import { TeamRepository } from "../team/team.repository";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
+import { DiscordTagService } from "@modules/user/discord-tag.service";
 
 const draftsById = new Map<
   string,
@@ -109,7 +110,7 @@ function buildTeam(overrides: Record<string, unknown> = {}) {
     teamName: "Team Rocket",
     coach: {
       _id: new Types.ObjectId(),
-      name: "Ash",
+      auth0Id: "auth0|ash",
       discordName: "ash#1234",
     },
     pickLog: [],
@@ -159,9 +160,24 @@ describe("DraftEngineService", () => {
   let fakeDraftModel: ReturnType<typeof buildFakeDraftModel>;
   let tournamentRepo: jest.Mocked<HostedTournamentRepository>;
   let logWriter: jest.Mocked<TournamentLogWriter>;
+  let tagTable: Map<string, string>;
+  let discordTags: jest.Mocked<DiscordTagService>;
 
   beforeEach(() => {
     draftsById.clear();
+    tagTable = new Map([["auth0|ash", "Ash"]]);
+    discordTags = {
+      tagOf: jest.fn(async (id?: string | null) => (id ? (tagTable.get(id) ?? null) : null)),
+      tagsFor: jest.fn(
+        async (ids: ReadonlyArray<string | null | undefined>) =>
+          new Map(
+            ids.flatMap((id) => {
+              const tag = id ? tagTable.get(id) : undefined;
+              return id && tag ? [[id, tag] as [string, string]] : [];
+            }),
+          ),
+      ),
+    } as unknown as jest.Mocked<DiscordTagService>;
     tournamentRepo = {
       advancePhase: jest.fn().mockResolvedValue(true),
     } as unknown as jest.Mocked<HostedTournamentRepository>;
@@ -208,6 +224,7 @@ describe("DraftEngineService", () => {
       configService,
       tournamentRepo,
       logWriter,
+      discordTags,
     );
 
     fakeSession = buildFakeSession();
@@ -594,7 +611,8 @@ describe("DraftEngineService", () => {
       );
     });
 
-    it("names an unconnected coach in plain text without a mention or a lookup", async () => {
+    it("names the coach's account as the tag service resolves it", async () => {
+      tagTable.set("auth0|ash", "<@123456789012345678>");
       const tierList = buildTierList();
       const team = buildTeam();
       const tournament = buildTournament({
@@ -607,35 +625,13 @@ describe("DraftEngineService", () => {
         pokemonId: "pikachu",
       });
 
-      expect(discordService.mention).toHaveBeenCalledWith(undefined);
+      expect(discordTags.tagOf).toHaveBeenCalledWith("auth0|ash");
       expect(discordService.sendMessage).toHaveBeenCalledWith(
         "channel-1",
         expect.objectContaining({
-          content: "Pikachu was drafted by Ash.",
+          content: "Pikachu was drafted by <@123456789012345678>.",
         }),
       );
-    });
-
-    it("pings by Discord id when the coach connected Discord", async () => {
-      const tierList = buildTierList();
-      const team = buildTeam({
-        primaryCoach: {
-          _id: new Types.ObjectId(),
-          discordName: "ash#1234",
-          discordId: "123456789012345678",
-        },
-      });
-      const tournament = buildTournament({
-        tierList,
-        draftCount: new DraftCount({ min: 1, max: 2 }),
-      });
-      const draft = buildDraft({ teams: [team], channelId: "channel-1" });
-
-      await engine.draftPokemon(tournament, draft, team, {
-        pokemonId: "pikachu",
-      });
-
-      expect(discordService.mention).toHaveBeenCalledWith("123456789012345678");
     });
 
     it("links the pick embed to this draft's own league, tournament, and draft", async () => {
@@ -1645,7 +1641,7 @@ describe("DraftEngineService", () => {
         ([, sent]) => "embeds" in (sent as object),
       ) as [string, { embeds: { data: { description: string } }[] }];
       expect(payload.embeds[0].data.description).toBe(
-        "A can make up 1 pick any time.\nB can make up 1 pick any time.",
+        "A (Ash) can make up 1 pick any time.\nB (Ash) can make up 1 pick any time.",
       );
     });
 
@@ -1978,7 +1974,7 @@ describe("DraftEngineService", () => {
     });
 
     it("play: pings the coach who is on the clock so the draft opens with a turn call", async () => {
-      discordService.mention.mockReturnValue("<@ash>");
+      tagTable.set("auth0|ash", "<@ash>");
       const team = buildTeam();
       const tournament = buildTournament({
         tierList: buildTierList(),
@@ -1998,7 +1994,8 @@ describe("DraftEngineService", () => {
       });
     });
 
-    it("play: names the team when the coach has no resolvable Discord mention", async () => {
+    it("play: names the team when the coach has no account to tag", async () => {
+      tagTable.clear();
       const team = buildTeam();
       const tournament = buildTournament({
         tierList: buildTierList(),
@@ -2414,12 +2411,11 @@ describe("DraftEngineService", () => {
       expect(draftEvents.emitDraftOrder).toHaveBeenCalledWith(
         expect.objectContaining({ poolSlug: "spring-draft", teamOrder: drawn }),
       );
-      expect(discordService.sendMessage).toHaveBeenCalledWith(
-        "123456789012345678",
-        expect.objectContaining({
-          content: expect.stringContaining("**Draft order for Spring Draft**"),
-        }),
-      );
+      const posted = discordService.sendMessage.mock.calls.find(
+        ([channel]) => channel === "123456789012345678",
+      )?.[1].content;
+      expect(posted).toContain("**Draft order for Spring Draft**");
+      expect(posted).toMatch(/^1\. Team [ABC] \(Ash\)$/m);
       expect(logWriter.record).toHaveBeenCalledWith(
         tournament,
         "auth0|organizer",

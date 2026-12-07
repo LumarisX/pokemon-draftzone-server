@@ -170,7 +170,7 @@ describe("UserRepository account ids", () => {
 
     expect(userModel.find).toHaveBeenCalledWith(
       { _id: { $in: [new Types.ObjectId(ACCOUNT)] } },
-      { auth0Sub: 1, username: 1, displayName: 1, deletion: 1 },
+      { auth0Sub: 1, username: 1, displayName: 1, deletion: 1, discord: 1 },
     );
   });
 
@@ -193,14 +193,41 @@ describe("UserRepository account ids", () => {
       profileId: ACCOUNT,
       displayName: "Ash",
       username: "Ash",
+      discordId: null,
       deletionScheduled: false,
     });
     expect(names.get("65f0c0ffee0000000000abce")).toEqual({
       profileId: "65f0c0ffee0000000000abce",
       displayName: null,
       username: null,
+      discordId: null,
       deletionScheduled: false,
     });
+  });
+
+  it("prefers a connected Discord account over the sign-in", async () => {
+    userModel.find.mockReturnValue(
+      execResult([
+        row({
+          auth0Sub: "google-oauth2|7",
+          discord: { id: "1234", username: "ash" },
+        }),
+      ]),
+    );
+
+    const names = await repo.findNamesByAccounts([ACCOUNT]);
+
+    expect(names.get(ACCOUNT)?.discordId).toBe("1234");
+  });
+
+  it("reads the Discord id of a Discord sign-in", async () => {
+    userModel.find.mockReturnValue(
+      execResult([row({ auth0Sub: "oauth2|discord|123456789012345678" })]),
+    );
+
+    const names = await repo.findNamesByAccounts([ACCOUNT]);
+
+    expect(names.get(ACCOUNT)?.discordId).toBe("123456789012345678");
   });
 
   it("always upserts the webhook row by auth0Sub", async () => {

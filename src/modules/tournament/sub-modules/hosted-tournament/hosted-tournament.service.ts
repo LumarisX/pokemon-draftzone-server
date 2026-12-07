@@ -982,7 +982,7 @@ export class HostedTournamentService {
 
     this.events.emit(TOURNAMENT_EVENTS.applicationSubmitted, {
       tournament,
-      signUp: { ...dto, name, discordName, teamName, logo },
+      signUp: { ...dto, name, discordName, discordId, teamName, logo },
       answers,
     } satisfies ApplicationSubmittedEvent);
 

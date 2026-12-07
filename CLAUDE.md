@@ -89,5 +89,9 @@ Palafin-Hero (162 stored picks) and Aegislash-Blade are deliberately drafted: ne
 - **Chat** is one `tournamentmessages` collection, four channels governed by a policy table,
   REST-polled by design.
 - `displayName` overrides the Auth0 `username` default and is optional (no migration).
+- **Naming a person in Discord** goes through `DiscordTagService` (`@modules/user`): an @
+  when their account has Discord connected (or signed in with it), else their display name.
+  Never the copies on `Coach` (`name`, `discordId`). The bot pings users only, never
+  @everyone or roles (`allowedMentions` on the client).
 - Tier lists never match a tier by name; Banned and Untiered are built-in groups (see
   `src/modules/tier-list/CLAUDE.md`).

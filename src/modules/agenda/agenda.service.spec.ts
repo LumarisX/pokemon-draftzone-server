@@ -99,6 +99,7 @@ function buildService(
     configService,
     draftEngine as any,
     {} as any,
+    { tagOf: jest.fn(async () => null) } as any,
   );
 
   return { service, agenda, draftRepo, draftEngine, stored };

@@ -15,6 +15,7 @@ import { HostedTournamentRepository } from "@modules/tournament/sub-modules/host
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
 import { UploadsService } from "@modules/upload/upload.service";
 import { AccountDeletionService } from "@modules/user/account-deletion.service";
+import { DiscordTagService } from "@modules/user/discord-tag.service";
 import {
   forwardRef,
   Inject,
@@ -72,6 +73,7 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     @Inject(forwardRef(() => DraftEngineService))
     private readonly draftEngine: DraftEngineService,
     private readonly accountDeletion: AccountDeletionService,
+    private readonly discordTags: DiscordTagService,
   ) {}
 
   async onModuleInit() {
@@ -314,10 +316,9 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
       : null;
     if (!currentTeam || !draft.channelId) return;
 
-    const coach = currentTeam.primaryCoach;
     const teamName = currentTeam.teamName ?? "Unknown Team";
     const coachLabel =
-      this.discordService.mention(coach?.discordId) ?? coach?.name ?? "coach";
+      (await this.discordTags.tagOf(currentTeam.primaryCoach?.auth0Id)) ?? "coach";
     await this.discordService.sendMessage(draft.channelId, {
       content: `${teamName} (${coachLabel}) has 1 hour remaining!`,
     });

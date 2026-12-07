@@ -29,6 +29,7 @@ import {
 } from "./draft.dto";
 import { DraftDocument, DraftEntity, OrderDrawTrigger } from "./draft.schema";
 import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
+import { DiscordTagService } from "@modules/user/discord-tag.service";
 import { draftAudience, DraftEventsService } from "./draft-events.service";
 import { duplicatesAllowed, picksAreBlind } from "./domain/pick-visibility";
 import type { DraftPickUpdatedEvent } from "./draft-events.service";
@@ -176,7 +177,12 @@ export class DraftEngineService {
     private readonly configService: ConfigService,
     private readonly tournamentRepo: HostedTournamentRepository,
     private readonly logWriter: TournamentLogWriter,
+    private readonly discordTags: DiscordTagService,
   ) {}
+
+  private coachTag(team: PopulatedTeam | null | undefined) {
+    return this.discordTags.tagOf(team?.primaryCoach?.auth0Id);
+  }
 
   private async advanceTournamentPhase(
     tournament: PopulatedTournament,
@@ -301,9 +307,7 @@ export class DraftEngineService {
       "primaryCoach",
       "coaches",
     ]);
-    const coachMention =
-      this.discordService.mention(team.primaryCoach?.discordId) ??
-      team.primaryCoach?.name;
+    const coachMention = await this.coachTag(team);
 
     const title = pokemon
       ? previous
@@ -728,9 +732,7 @@ export class DraftEngineService {
       "coaches",
     ]);
 
-    const coachMention =
-      this.discordService.mention(team.primaryCoach?.discordId) ??
-      team.primaryCoach?.name;
+    const coachMention = await this.coachTag(team);
     const messageContent = `${pokemonName} was drafted by ${coachMention ?? "a coach"}.`;
 
     const color = pokemonSpecie?.types[0]
@@ -939,11 +941,9 @@ export class DraftEngineService {
 
   private async announceTurn(draft: PopulatedDraft, team: PopulatedTeam) {
     if (!draft.channelId) return;
-    const mention = this.discordService.mention(team.primaryCoach?.discordId);
+    const tag = await this.coachTag(team);
     await this.discordService.sendMessage(draft.channelId, {
-      content: mention
-        ? `${mention}, it is now your turn!`
-        : `${team.teamName}, it is now your turn!`,
+      content: `${tag ?? team.teamName}, it is now your turn!`,
     });
   }
 
@@ -954,16 +954,11 @@ export class DraftEngineService {
   ) {
     if (draft.status === "COMPLETED") return;
 
-    const leftovers = [
-      ...owedPicks(tournament, draft).map(
-        ({ team, count }) =>
-          `${team.teamName} can make up ${count} ${count === 1 ? "pick" : "picks"} any time.`,
-      ),
-      ...stuckTeams(tournament, draft).map(
-        ({ team, reason }) =>
-          `${team.teamName} can't finish a legal roster (${reason}). An organizer needs to fix it.`,
-      ),
-    ];
+    const owed = owedPicks(tournament, draft);
+    const stuck = stuckTeams(tournament, draft).map(
+      ({ team, reason }) =>
+        `${team.teamName} can't finish a legal roster (${reason}). An organizer needs to fix it.`,
+    );
     draft.status = "COMPLETED";
     queueSideEffect(session, async () => {
       await this.agendaService.cancelSkipPick(draft);
@@ -974,7 +969,7 @@ export class DraftEngineService {
     await draft.save({ session });
     if (session) await this.advanceTournamentPhase(tournament, session);
 
-    queueSideEffect(session, () => {
+    queueSideEffect(session, async () => {
       this.draftEvents.emitDraftCompleted({
         tournamentSlug: tournament.slug,
         poolSlug: draft.slug,
@@ -984,6 +979,16 @@ export class DraftEngineService {
       });
 
       if (draft.channelId) {
+        const tags = await this.discordTags.tagsFor(
+          owed.map(({ team }) => team.primaryCoach?.auth0Id),
+        );
+        const leftovers = [
+          ...owed.map(({ team, count }) => {
+            const tag = tags.get(team.primaryCoach?.auth0Id ?? "");
+            return `${team.teamName}${tag ? ` (${tag})` : ""} can make up ${count} ${count === 1 ? "pick" : "picks"} any time.`;
+          }),
+          ...stuck,
+        ];
         const embed = new EmbedBuilder()
           .setTitle(`${draft.name} Draft Complete`)
           .setURL(this.draftUrl(tournament, draft))
@@ -1063,9 +1068,7 @@ export class DraftEngineService {
         });
 
         if (draft.channelId) {
-          const coachMention =
-            this.discordService.mention(fullTeam?.primaryCoach?.discordId) ??
-            fullTeam?.primaryCoach?.name;
+          const coachMention = await this.coachTag(fullTeam);
           await this.discordService.sendMessage(draft.channelId, {
             content: `${teamName} (${coachMention ?? "coach"}) was skipped!`,
           });
@@ -1312,9 +1315,7 @@ export class DraftEngineService {
       primaryCoach: CoachDocument;
       coaches: CoachDocument[];
     }>(["primaryCoach", "coaches"]);
-    const coachMention =
-      this.discordService.mention(currentTeam.primaryCoach?.discordId) ??
-      currentTeam.primaryCoach?.name;
+    const coachMention = await this.coachTag(currentTeam);
     const embed = new EmbedBuilder()
       .setTitle(
         movedForward
@@ -1605,10 +1606,8 @@ export class DraftEngineService {
       "primaryCoach",
       "coaches",
     ]);
-    const mention = this.discordService.mention(
-      currentTeam.primaryCoach?.discordId,
-    );
-    return ` ${mention ?? currentTeam.teamName}, it is now your turn!`;
+    const tag = await this.coachTag(currentTeam);
+    return ` ${tag ?? currentTeam.teamName}, it is now your turn!`;
   }
 
   async updateSettings(
@@ -1755,10 +1754,17 @@ export class DraftEngineService {
           ],
         },
       });
-      if (draft.channelId)
-        await this.discordService.sendMessage(draft.channelId, {
-          content: `**Draft order for ${draft.name}**, drawn at random:\n${names.join("\n")}`,
-        });
+      if (!draft.channelId) return;
+      const tags = await this.discordTags.tagsFor(
+        teams.map((team) => team.primaryCoach?.auth0Id),
+      );
+      const lines = teams.map((team, index) => {
+        const tag = tags.get(team.primaryCoach?.auth0Id ?? "");
+        return `${index + 1}. ${team.teamName}${tag ? ` (${tag})` : ""}`;
+      });
+      await this.discordService.sendMessage(draft.channelId, {
+        content: `**Draft order for ${draft.name}**, drawn at random:\n${lines.join("\n")}`,
+      });
     });
   }
 

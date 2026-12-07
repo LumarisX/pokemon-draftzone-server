@@ -13,6 +13,7 @@ export type ApplicationSubmittedEvent = {
     name: string;
     teamName: string;
     discordName?: string;
+    discordId?: string;
   };
   answers: SubmittedAnswer[];
 };

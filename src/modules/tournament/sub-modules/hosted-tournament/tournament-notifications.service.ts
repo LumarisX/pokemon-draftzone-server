@@ -64,7 +64,13 @@ export class TournamentNotificationsService {
         .addFields(
           { name: "Team Name", value: signUp.teamName, inline: true },
           { name: "In-Game Name", value: signUp.gameName, inline: true },
-          { name: "Discord Name", value: signUp.discordName || "Not connected", inline: true },
+          {
+            name: "Discord Name",
+            value:
+              this.discordService.mention(signUp.discordId) ??
+              (signUp.discordName || "Not connected"),
+            inline: true,
+          },
           { name: "Timezone", value: signUp.timezone, inline: true },
           ...answerFields,
         );

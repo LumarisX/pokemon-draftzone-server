@@ -10,6 +10,7 @@ import { DiscordService } from "./discord.service";
       useFactory: () =>
         new Client({
           intents: [GatewayIntentBits.Guilds],
+          allowedMentions: { parse: ["users"] },
         }),
     },
     DiscordService,

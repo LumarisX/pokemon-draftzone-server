@@ -319,6 +319,7 @@ function setup() {
     config,
     draftEngine as never,
     {} as never,
+    { tagOf: jest.fn(async () => null) } as never,
   );
 
   return { agenda, repository, service, draft, skips, draftEngine };

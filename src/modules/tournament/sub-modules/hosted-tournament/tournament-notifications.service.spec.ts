@@ -42,6 +42,7 @@ describe("TournamentNotificationsService", () => {
     } as unknown as jest.Mocked<TournamentApplicationRepository>;
     discord = {
       sendMessage: jest.fn().mockResolvedValue(true),
+      mention: jest.fn((id?: string) => (id ? `<@${id}>` : null)),
       findMember: jest.fn().mockResolvedValue({ id: "member-1", roleIds: [] }),
       grantRole: jest.fn().mockResolvedValue(true),
     } as unknown as jest.Mocked<DiscordService>;
@@ -85,6 +86,21 @@ describe("TournamentNotificationsService", () => {
       expect(embed.fields).toContainEqual({
         name: "Discord Name",
         value: "Not connected",
+        inline: true,
+      });
+    });
+
+    it("tags a connected Discord account", async () => {
+      await service.announceSignUp({
+        tournament: buildTournament(LINKED),
+        signUp: { ...SIGN_UP, discordId: "123456789012345678" },
+        answers: [],
+      });
+
+      const embed = (discord.sendMessage.mock.calls[0][1].embeds![0] as any).toJSON();
+      expect(embed.fields).toContainEqual({
+        name: "Discord Name",
+        value: "<@123456789012345678>",
         inline: true,
       });
     });

@@ -4,7 +4,7 @@ import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model, Types } from "mongoose";
 import { User } from "./user.domain";
-import { defaultDisplayName } from "./user.identity";
+import { defaultDisplayName, discordIdFromSignIn } from "./user.identity";
 import { UserMapper } from "./user.mapper";
 import {
   UserDocument,
@@ -24,6 +24,7 @@ export interface PersonNames {
   profileId: string;
   displayName: string | null;
   username: string | null;
+  discordId?: string | null;
   deletionScheduled?: boolean;
 }
 
@@ -155,7 +156,7 @@ export class UserRepository {
     return this.userModel
       .find(
         { _id: { $in: ids } },
-        { auth0Sub: 1, username: 1, displayName: 1, deletion: 1 },
+        { auth0Sub: 1, username: 1, displayName: 1, deletion: 1, discord: 1 },
       )
       .exec();
   }
@@ -171,6 +172,7 @@ export class UserRepository {
           profileId: String(doc._id),
           displayName: doc.displayName ?? null,
           username: doc.username ?? null,
+          discordId: doc.discord?.id ?? discordIdFromSignIn(doc.auth0Sub),
           deletionScheduled: Boolean(doc.deletion),
         },
       ]),
