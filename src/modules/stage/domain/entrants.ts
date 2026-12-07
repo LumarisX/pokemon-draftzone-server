@@ -23,11 +23,33 @@ interface StoredEntrantLike {
 
 export function seedTeamsOf(stage: {
   entrants?: StoredEntrantLike[];
-  teamIds?: { toString(): string }[];
 }): (string | null)[] {
-  if (stage.entrants?.length)
-    return stage.entrants.map((entrant) => entrant.team?.toString() ?? null);
-  return (stage.teamIds ?? []).map((id) => id.toString());
+  return (stage.entrants ?? []).map((entrant) => entrant.team?.toString() ?? null);
+}
+
+export function stageTeamIds(stage: { entrants?: StoredEntrantLike[] }): string[] {
+  return seedTeamsOf(stage).filter((id): id is string => !!id);
+}
+
+export function isDrawn(stage: {
+  entrants?: StoredEntrantLike[];
+  seedingLog?: unknown[];
+}): boolean {
+  const entrants = stage.entrants ?? [];
+  return (
+    (stage.seedingLog?.length ?? 0) > 0 &&
+    entrants.length > 0 &&
+    entrants.every((entrant) => entrant.kind === "team" && !!entrant.team)
+  );
+}
+
+export function teamEntrants(teamIds: string[]): ResolvedEntrant[] {
+  return teamIds.map((team) => ({
+    kind: "team",
+    team,
+    sourceStage: null,
+    place: null,
+  }));
 }
 
 export function validateEntrants(

@@ -15,8 +15,10 @@ import { summarizeSeeding } from "./domain/bracket-view";
 import {
   carryConfirmedTeams,
   changedPlayedSeeds,
+  isDrawn,
   ResolvedEntrant,
   seedTeamsOf,
+  teamEntrants,
   validateEntrants,
 } from "./domain/entrants";
 import { resolveSeedGroups } from "./domain/seeding";
@@ -28,6 +30,7 @@ import {
 import { validateTournamentBracket } from "./domain/tournament-bracket";
 import { StageRepository } from "./stage.repository";
 import { StageDocument, StageSeedingEntity, StageType } from "./stage.schema";
+import { SeedGroupDto } from "./stage.dto";
 import {
   ConfirmStageSeedsDto,
   TournamentBracketStageDto,
@@ -40,7 +43,7 @@ interface ResolvedStage {
   existing?: StageDocument;
   order: number;
   seedTeams: (string | null)[];
-  entrants: ResolvedEntrant[] | null;
+  entrants: ResolvedEntrant[];
   newSeedingLog: StageSeedingEntity[];
 }
 
@@ -79,10 +82,13 @@ function toStoredEntrants(entrants: ResolvedEntrant[]) {
   }));
 }
 
-function denseTeamIds(seedTeams: (string | null)[]): Types.ObjectId[] {
-  return seedTeams
-    .filter((id): id is string => !!id)
-    .map((id) => new Types.ObjectId(id));
+function storedAsResolved(stage: StageDocument): ResolvedEntrant[] {
+  return (stage.entrants ?? []).map((entrant) => ({
+    kind: entrant.kind,
+    team: entrant.team?.toString() ?? null,
+    sourceStage: entrant.sourceStage?.toString() ?? null,
+    place: entrant.place ?? null,
+  }));
 }
 
 function isDecided(matchup: {
@@ -179,6 +185,7 @@ export class TournamentBracketService {
         order: stage.order,
         public: stage.public !== false,
         seeding: summarizeSeeding(stage.seedingLog),
+        drawn: isDrawn(stage),
         teams: (seedTeamsByStage.get(stage._id.toString()) ?? [])
           .map((teamId, index) => {
             const team = teamId ? teamById.get(teamId) : undefined;
@@ -511,8 +518,7 @@ export class TournamentBracketService {
             name: stage.dto.name,
             type: stage.dto.type as StageType,
             public: stage.dto.public !== false,
-            teamIds: denseTeamIds(stage.seedTeams),
-            entrants: stage.entrants ? toStoredEntrants(stage.entrants) : [],
+            entrants: toStoredEntrants(stage.entrants),
             seedingLog: stage.newSeedingLog,
           })),
         updates: stages
@@ -526,10 +532,7 @@ export class TournamentBracketService {
               ...(stage.dto.public === undefined
                 ? {}
                 : { public: stage.dto.public }),
-              teamIds: denseTeamIds(stage.seedTeams),
-              ...(stage.entrants
-                ? { entrants: toStoredEntrants(stage.entrants) }
-                : {}),
+              entrants: toStoredEntrants(stage.entrants),
               seedingLog: [
                 ...(stage.existing!.seedingLog ?? []),
                 ...stage.newSeedingLog,
@@ -627,6 +630,10 @@ export class TournamentBracketService {
         order,
       };
 
+      const played = existing
+        ? playedSeeds.get(existing._id.toString())
+        : undefined;
+
       if (stageDto.entrants) {
         const seedTeams = await this.resolveEntrants(
           stageDto,
@@ -635,39 +642,37 @@ export class TournamentBracketService {
           stageKeys,
           tournamentId,
           drawIsLive,
-          existing ? playedSeeds.get(existing._id.toString()) : undefined,
+          played,
         );
         resolved.push({ ...base, ...seedTeams, newSeedingLog: [] });
         continue;
       }
 
-      if (existing?.entrants?.length) {
+      if (stageDto.seedGroups?.length) {
+        const { seedOrder, newSeedingLog } = await this.resolveStageSeedOrder(
+          stageDto,
+          stageDto.seedGroups,
+          existing,
+          sub,
+          drawIsLive,
+          tournamentId,
+          played,
+        );
         resolved.push({
           ...base,
-          seedTeams: seedTeamsOf(existing),
-          entrants: existing.entrants.map((entrant) => ({
-            kind: entrant.kind,
-            team: entrant.team?.toString() ?? null,
-            sourceStage: entrant.sourceStage?.toString() ?? null,
-            place: entrant.place ?? null,
-          })),
-          newSeedingLog: [],
+          seedTeams: seedOrder,
+          entrants: teamEntrants(seedOrder),
+          newSeedingLog,
         });
         continue;
       }
 
-      const { seedOrder, newSeedingLog } = await this.resolveStageSeedOrder(
-        stageDto,
-        existing,
-        sub,
-        drawIsLive,
-        tournamentId,
-      );
+      const kept = existing ? storedAsResolved(existing) : [];
       resolved.push({
         ...base,
-        seedTeams: seedOrder,
-        entrants: null,
-        newSeedingLog,
+        seedTeams: kept.map((entrant) => entrant.team),
+        entrants: kept,
+        newSeedingLog: [],
       });
     }
     return resolved;
@@ -715,27 +720,42 @@ export class TournamentBracketService {
     );
     const seedTeams = entrants.map((entrant) => entrant.team);
 
-    if (existing && !existing.entrants?.length && drawIsLive) {
-      const drawn = existing.teamIds.map((id) => id.toString());
-      if (!drawn.every((id, index) => seedTeams[index] === id))
-        throw new PDZError(ErrorCodes.STAGE.SEEDING_LOCKED, {
-          stageId: existing._id.toString(),
-        });
-    }
-
-    if (existing && playedSeeds?.size) {
-      const changed = changedPlayedSeeds(
-        seedTeamsOf(existing),
-        seedTeams,
-        playedSeeds,
-      );
-      if (changed.length > 0)
-        throw new PDZError(ErrorCodes.STAGE.INVALID_BRACKET, {
-          reason: `Seed(s) ${changed.join(", ")} of ${stageDto.name} already have results, so their teams can't change.`,
-        });
-    }
+    this.assertDrawKept(stageDto, existing, drawIsLive, seedTeams);
+    this.assertPlayedSeedsKept(stageDto, existing, playedSeeds, seedTeams);
 
     return { seedTeams, entrants };
+  }
+
+  private assertDrawKept(
+    stageDto: TournamentBracketStageDto,
+    existing: StageDocument | undefined,
+    drawIsLive: boolean,
+    seedTeams: (string | null)[],
+  ): void {
+    if (!existing || !drawIsLive || !isDrawn(existing)) return;
+    const drawn = seedTeamsOf(existing);
+    if (!drawn.every((id, index) => seedTeams[index] === id))
+      throw new PDZError(ErrorCodes.STAGE.SEEDING_LOCKED, {
+        stageId: existing._id.toString(),
+      });
+  }
+
+  private assertPlayedSeedsKept(
+    stageDto: TournamentBracketStageDto,
+    existing: StageDocument | undefined,
+    playedSeeds: Set<number> | undefined,
+    seedTeams: (string | null)[],
+  ): void {
+    if (!existing || !playedSeeds?.size) return;
+    const changed = changedPlayedSeeds(
+      seedTeamsOf(existing),
+      seedTeams,
+      playedSeeds,
+    );
+    if (changed.length > 0)
+      throw new PDZError(ErrorCodes.STAGE.INVALID_BRACKET, {
+        reason: `Seed(s) ${changed.join(", ")} of ${stageDto.name} already have results, so their teams can't change.`,
+      });
   }
 
   private async assertTournamentTeams(
@@ -759,26 +779,19 @@ export class TournamentBracketService {
 
   private async resolveStageSeedOrder(
     stageDto: TournamentBracketStageDto,
+    seedGroups: SeedGroupDto[],
     existing: StageDocument | undefined,
     sub: string,
     drawIsLive: boolean,
     tournamentId: string,
+    playedSeeds: Set<number> | undefined,
   ): Promise<{ seedOrder: string[]; newSeedingLog: StageSeedingEntity[] }> {
     const existingSeedOrder =
-      existing && drawIsLive
-        ? existing.teamIds.map((id) => id.toString())
+      existing && drawIsLive && isDrawn(existing)
+        ? seedTeamsOf(existing).filter((id): id is string => !!id)
         : [];
 
-    if (!stageDto.seedGroups?.length) {
-      if (existingSeedOrder.length === 0 && existing)
-        return {
-          seedOrder: existing.teamIds.map((id) => id.toString()),
-          newSeedingLog: [],
-        };
-      return { seedOrder: existingSeedOrder, newSeedingLog: [] };
-    }
-
-    const requested = stageDto.seedGroups.flatMap((group) => group.teamIds);
+    const requested = seedGroups.flatMap((group) => group.teamIds);
 
     const preservesDraw = existingSeedOrder.every(
       (teamId, index) => requested[index] === teamId,
@@ -811,10 +824,8 @@ export class TournamentBracketService {
     );
 
     if (existingSeedOrder.length === 0) {
-      const { seedOrder, logEntries } = resolveSeedGroups(
-        stageDto.seedGroups,
-        sub,
-      );
+      const { seedOrder, logEntries } = resolveSeedGroups(seedGroups, sub);
+      this.assertPlayedSeedsKept(stageDto, existing, playedSeeds, seedOrder);
       return { seedOrder, newSeedingLog: logEntries };
     }
 
@@ -919,7 +930,7 @@ export class TournamentBracketService {
         updates: [
           {
             _id: stage._id,
-            set: { entrants, teamIds: denseTeamIds(next) },
+            set: { entrants },
           },
         ],
         deletes: [],

@@ -126,8 +126,7 @@ erDiagram
         number order "position among the tournament's stages"
         string type "round-robin | single/double/triple-elimination | swiss | custom"
         boolean public "only an explicit false hides"
-        object_array entrants "kind team|place|open; team, or place N of sourceStage"
-        ObjectId_array teamIds "-> Team[]; older seed list, read when entrants is empty"
+        object_array entrants "seed order; kind team|place|open; team, or place N of sourceStage"
         object_array seedingLog "method certified-random|manual, seededBy, inputTeamsHash"
     }
 
@@ -210,7 +209,7 @@ erDiagram
     Team |o--o| Coach : "primaryCoach"
     Team }o--o| TeamIdentity : "identityId"
     Stage ||--o{ LeagueMatchup : "owns"
-    Stage }o--o{ Team : "entrants / teamIds, in seed order"
+    Stage }o--o{ Team : "entrants, in seed order"
     LeagueMatchup }o--o{ Team : "side1.team / side2.team"
 ```
 
@@ -276,10 +275,16 @@ slots are fed by matches in the stage before it.
 
 ## Where a stage's teams live
 
-`seedTeamsOf()` (`stage/domain/entrants.ts`) reads `Stage.entrants` when present, else the
-older `Stage.teamIds`. Either way the list is positional: **seed N is entry N - 1**, and
-reordering renumbers the bracket. An entrant is a team, a place from an earlier stage
-(`place` of `sourceStage`), or open.
+`Stage.entrants` is the only store (`seedTeamsOf()` in `stage/domain/entrants.ts`). The
+list is positional: **seed N is entry N - 1**, and reordering renumbers the bracket. An
+entrant is a team, a place from an earlier stage (`place` of `sourceStage`), or open.
+
+A bracket save sends one of two inputs per stage: `seedGroups` (all teams; resolved by
+`resolveSeedGroups`, logged in `seedingLog`, certified-random when asked) or `entrants`
+(any mix); neither keeps what is stored. Both write `entrants`. A stage is **drawn**
+(`isDrawn()`) when its seeds came from `seedGroups` and are all teams; once it has matchups
+its order is locked (`STG-006`) and teams can only be appended. Other stages lock only the
+seeds that already have results.
 
 Stage membership is never mirrored onto `Team`; `Team.draftId` is the one fixed grouping
 (which pool the team drafted in). A team can appear in several stages.
@@ -304,7 +309,8 @@ byline is its owner's display name, or the league's name. Account merges rewrite
 
 ## Legacy still in the data
 
-- `Stage.teamIds`: what a `seedGroups` save stores; `entrants` stages read `entrants`.
+- `Stage.teamIds`: nothing reads it; `scripts/migrate-stage-entrants.ts` copies it into
+  `entrants` and, with `--drop`, unsets it.
 - `HostedTournament.currentStageIndex`: in the schema, read nowhere.
 
 ## History

@@ -872,8 +872,8 @@ describe("DraftService", () => {
       const tournament = buildTournament();
       const draft = buildDraft({ teams: [team] });
       const stages = [
-        { _id: new Types.ObjectId(), rounds: [], pools: [], teamIds: [] },
-        { _id: new Types.ObjectId(), rounds: [], pools: [], teamIds: [] },
+        { _id: new Types.ObjectId(), rounds: [], pools: [], entrants: [] },
+        { _id: new Types.ObjectId(), rounds: [], pools: [], entrants: [] },
       ] as any[];
       draftRepo.findTournament.mockResolvedValue(tournament);
       draftRepo.findDraft.mockResolvedValue(draft);

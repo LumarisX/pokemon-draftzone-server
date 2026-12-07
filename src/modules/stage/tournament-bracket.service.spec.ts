@@ -51,7 +51,7 @@ function buildStage(overrides: Record<string, unknown> = {}) {
     type: "round-robin",
     order: 0,
     public: true,
-    teamIds: [],
+    entrants: [],
     pools: [],
     rounds: [],
     trades: [],
@@ -60,6 +60,33 @@ function buildStage(overrides: Record<string, unknown> = {}) {
     ...overrides,
   } as any;
 }
+
+const asEntrants = (teams: Types.ObjectId[]) =>
+  teams.map((team) => ({ kind: "team", team }));
+
+function buildDrawnStage(
+  teams: Types.ObjectId[],
+  overrides: Record<string, unknown> = {},
+) {
+  return buildStage({
+    entrants: asEntrants(teams),
+    seedingLog: [
+      {
+        method: "manual",
+        seededAt: new Date(),
+        seededBy: "auth0|owner",
+        seedFrom: 1,
+        seedTo: teams.length,
+      },
+    ],
+    ...overrides,
+  });
+}
+
+const entrantTeams = (entrants: unknown) =>
+  (entrants as { team?: Types.ObjectId }[]).map((entrant) =>
+    entrant.team?.toString(),
+  );
 
 const seedSlot = (seed: number) => ({ type: "seed" as const, seed });
 
@@ -175,7 +202,11 @@ describe("TournamentBracketService", () => {
       const diff = stageRepo.applyStageDiff.mock.calls[0][0];
       expect(diff.creates).toHaveLength(1);
       expect(diff.creates[0].name).toBe("Group A");
-      expect(diff.creates[0].teamIds).toHaveLength(2);
+      expect(diff.creates[0].entrants).toEqual([
+        expect.objectContaining({ kind: "team" }),
+        expect.objectContaining({ kind: "team" }),
+      ]);
+      expect(diff.creates[0].seedingLog).toHaveLength(1);
 
       expect(tournamentRepo.setSchedule).toHaveBeenCalledWith(
         TOURNAMENT_ID.toString(),
@@ -606,9 +637,7 @@ describe("TournamentBracketService", () => {
 
   describe("seeding", () => {
     it("refuses to re-draw a live stage's seeding", async () => {
-      const stage = buildStage({
-        teamIds: [new Types.ObjectId(), new Types.ObjectId()],
-      });
+      const stage = buildDrawnStage([new Types.ObjectId(), new Types.ObjectId()]);
       stageRepo.findAllByTournament.mockResolvedValue([stage]);
       matchupRepo.countByStage.mockResolvedValue(4);
 
@@ -638,7 +667,7 @@ describe("TournamentBracketService", () => {
     it("lets teams be appended to a live stage's seeding", async () => {
       const seeded = [new Types.ObjectId(), new Types.ObjectId()];
       const added = new Types.ObjectId().toString();
-      const stage = buildStage({ teamIds: seeded });
+      const stage = buildDrawnStage(seeded);
       stageRepo.findAllByTournament.mockResolvedValue([stage]);
       matchupRepo.countByStage.mockResolvedValue(4);
 
@@ -678,15 +707,70 @@ describe("TournamentBracketService", () => {
       await update(dto);
 
       const stageUpdate = stageRepo.applyStageDiff.mock.calls[0][0].updates[0];
-      expect(
-        (stageUpdate.set.teamIds as Types.ObjectId[]).map(String),
-      ).toEqual([...seeded.map(String), added]);
-      expect(stageUpdate.set.seedingLog).toHaveLength(1);
+      expect(entrantTeams(stageUpdate.set.entrants)).toEqual([
+        ...seeded.map(String),
+        added,
+      ]);
+      expect(stageUpdate.set.seedingLog).toHaveLength(2);
+    });
+
+    it("keeps a live draw when the stage is saved as entrants", async () => {
+      const seeded = [new Types.ObjectId(), new Types.ObjectId()];
+      const stage = buildDrawnStage(seeded);
+      stageRepo.findAllByTournament.mockResolvedValue([stage]);
+      matchupRepo.countByStage.mockResolvedValue(4);
+
+      const dto = buildDto({
+        stages: [
+          {
+            _id: stage._id.toString(),
+            key: "groups",
+            name: "Group A",
+            type: "round-robin",
+            entrants: [
+              { kind: "team", teamId: seeded[1].toString() },
+              { kind: "team", teamId: seeded[0].toString() },
+            ],
+          },
+        ],
+      } as Partial<UpdateTournamentBracketDto>);
+
+      await expect(update(dto)).rejects.toMatchObject({ code: "STG-006" });
+    });
+
+    it("re-seeds a live stage that was never drawn when no played seed moves", async () => {
+      const first = new Types.ObjectId();
+      const second = new Types.ObjectId();
+      const stage = buildStage({ entrants: asEntrants([first, second]) });
+      stageRepo.findAllByTournament.mockResolvedValue([stage]);
+      matchupRepo.countByStage.mockResolvedValue(1);
+
+      const dto = buildDto({
+        stages: [
+          {
+            _id: stage._id.toString(),
+            key: "groups",
+            name: "Group A",
+            type: "round-robin",
+            seedGroups: [
+              { teamIds: [second.toString(), first.toString()], method: "manual" },
+            ],
+          },
+        ],
+      } as Partial<UpdateTournamentBracketDto>);
+
+      await update(dto);
+
+      const stageUpdate = stageRepo.applyStageDiff.mock.calls[0][0].updates[0];
+      expect(entrantTeams(stageUpdate.set.entrants)).toEqual([
+        second.toString(),
+        first.toString(),
+      ]);
     });
 
     it("keeps a stage's teams when the payload omits seedGroups", async () => {
       const seeded = [new Types.ObjectId(), new Types.ObjectId()];
-      const stage = buildStage({ teamIds: seeded });
+      const stage = buildDrawnStage(seeded);
       stageRepo.findAllByTournament.mockResolvedValue([stage]);
 
       const dto = buildDto({
@@ -703,15 +787,13 @@ describe("TournamentBracketService", () => {
       await update(dto);
 
       const stageUpdate = stageRepo.applyStageDiff.mock.calls[0][0].updates[0];
-      expect(
-        (stageUpdate.set.teamIds as Types.ObjectId[]).map(String),
-      ).toEqual(seeded.map(String));
+      expect(entrantTeams(stageUpdate.set.entrants)).toEqual(seeded.map(String));
+      expect(stageUpdate.set.seedingLog).toHaveLength(1);
     });
 
     it("leaves a hidden stage hidden when the payload omits `public`", async () => {
-      const stage = buildStage({
+      const stage = buildDrawnStage([new Types.ObjectId(), new Types.ObjectId()], {
         public: false,
-        teamIds: [new Types.ObjectId(), new Types.ObjectId()],
       });
       stageRepo.findAllByTournament.mockResolvedValue([stage]);
 
@@ -826,7 +908,7 @@ describe("TournamentBracketService", () => {
     it("returns rounds, stages with seeded teams, and matches", async () => {
       const round = buildRound("Week 1");
       const team = buildTeam({ teamName: "Rockets" });
-      const stage = buildStage({ teamIds: [team._id] });
+      const stage = buildDrawnStage([team._id]);
       tournamentRepo.findBySlug.mockResolvedValue(
         buildTournament({ rounds: [round], currentRoundIndex: 0 }),
       );
@@ -851,6 +933,7 @@ describe("TournamentBracketService", () => {
       expect(result.stages[0].teams).toEqual([
         expect.objectContaining({ seed: 1, teamName: "Rockets" }),
       ]);
+      expect(result.stages[0].drawn).toBe(true);
       expect(result.matches[0].a).toEqual({ type: "seed", seed: 1 });
       expect(result.matches[0].b).toEqual({ type: "winner", from: "abc" });
     });
@@ -936,7 +1019,6 @@ describe("TournamentBracketService", () => {
       );
 
       const playoffs = stageRepo.applyStageDiff.mock.calls[0][0].creates[1];
-      expect(playoffs.teamIds).toEqual([]);
       expect(
         (playoffs.entrants as any[]).map((e) => [
           e.kind,
@@ -966,7 +1048,7 @@ describe("TournamentBracketService", () => {
       );
 
       const playoffs = stageRepo.applyStageDiff.mock.calls[0][0].creates[1];
-      expect(playoffs.teamIds.map(String)).toEqual([team]);
+      expect(entrantTeams(playoffs.entrants)).toEqual([team, undefined]);
     });
 
     it("refuses a stage that takes places from itself", async () => {
@@ -981,14 +1063,13 @@ describe("TournamentBracketService", () => {
     });
 
     it("keeps a confirmed place's team when the stage is saved again", async () => {
-      const groups = buildStage({
-        teamIds: groupTeams.map((id) => new Types.ObjectId(id)),
-      });
+      const groups = buildDrawnStage(
+        groupTeams.map((id) => new Types.ObjectId(id)),
+      );
       const confirmed = new Types.ObjectId();
       const playoffs = buildStage({
         name: "Playoffs",
         type: "single-elimination",
-        teamIds: [confirmed],
         entrants: [
           { kind: "place", sourceStage: groups._id, place: 1, team: confirmed },
           { kind: "place", sourceStage: groups._id, place: 2 },
@@ -1050,7 +1131,8 @@ describe("TournamentBracketService", () => {
         ]);
 
         const set = stageRepo.applyStageDiff.mock.calls[0][0].updates[0].set;
-        expect((set.teamIds as any[]).map(String)).toEqual([first, second]);
+        expect(entrantTeams(set.entrants)).toEqual([first, second]);
+        expect(set).not.toHaveProperty("teamIds");
         const [matchUpdate] =
           matchupRepo.applyStructureDiff.mock.calls[0][0].updates;
         expect(matchUpdate.set["side1.team"]!.toString()).toBe(first);

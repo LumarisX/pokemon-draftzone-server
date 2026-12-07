@@ -96,9 +96,6 @@ export class StageEntity {
   @Prop({ default: true })
   public!: boolean;
 
-  @Prop({ type: [SchemaTypes.ObjectId], ref: "TeamEntity", default: [] })
-  teamIds!: Types.ObjectId[];
-
   @Prop({ type: [StageEntrantSchema], default: [] })
   entrants!: StageEntrantEntity[];
 

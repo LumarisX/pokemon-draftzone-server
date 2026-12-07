@@ -28,7 +28,7 @@ function buildStage(overrides: Record<string, unknown> = {}) {
     type: "round-robin",
     order: 0,
     public: true,
-    teamIds: [],
+    entrants: [],
     pools: [],
     rounds: [],
     trades: [],

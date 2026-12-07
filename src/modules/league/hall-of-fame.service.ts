@@ -1,6 +1,7 @@
 import { achievementCatalog } from "@modules/achievement/domain/catalog";
 import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-matchup/league-matchup.repository";
 import { PreseasonService } from "@modules/power-ranking/preseason.service";
+import { stageTeamIds } from "@modules/stage/domain/entrants";
 import { StageRepository } from "@modules/stage/stage.repository";
 import { PopulatedTeam, TeamRepository } from "@modules/team/team.repository";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
@@ -60,7 +61,7 @@ export function achievementsFingerprint(
       .map((stage) => [
         stage._id.toString(),
         stage.type,
-        (stage.teamIds ?? []).map(String),
+        stageTeamIds(stage),
       ]),
   });
 }

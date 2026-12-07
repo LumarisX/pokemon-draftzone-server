@@ -5,7 +5,7 @@ describe("HallOfFameService", () => {
   const stage = {
     _id: new Types.ObjectId(),
     type: "round-robin",
-    teamIds: [],
+    entrants: [],
   };
 
   function build() {

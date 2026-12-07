@@ -93,8 +93,7 @@ export class StageRepository {
       name: string;
       type: StageType;
       public: boolean;
-      teamIds: Types.ObjectId[];
-      entrants?: unknown[];
+      entrants: unknown[];
       seedingLog: unknown[];
     }[];
     updates: { _id: Types.ObjectId; set: Record<string, unknown> }[];
@@ -120,6 +119,8 @@ export class StageRepository {
   }
 
   teamIdsInSeedOrder(stage: StageDocument): Types.ObjectId[] {
-    return stage.teamIds ?? [];
+    return (stage.entrants ?? []).flatMap((entrant) =>
+      entrant.team ? [entrant.team] : [],
+    );
   }
 }
