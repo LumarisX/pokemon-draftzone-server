@@ -21,6 +21,7 @@ import { Throttle } from "@nestjs/throttler";
 import {
   AssignTeamsDto,
   DecideApplicationDto,
+  PhaseTransitionDto,
   ReplaceCoachDto,
   SeatAtRandomDto,
   SignUpDto,
@@ -30,14 +31,15 @@ import {
   UpdateRulesDto,
 } from "./hosted-tournament.dto";
 import { HostedTournamentService } from "./hosted-tournament.service";
-import {
-  AllowWhileCompleted,
-  reopensTournament,
-} from "./tournament-open.guard";
+import { TournamentLifecycleService } from "./tournament-lifecycle.service";
+import { AllowWhileCompleted } from "./tournament-open.guard";
 
 @Controller("leagues/:leagueSlug/tournaments")
 export class HostedTournamentController {
-  constructor(private readonly tournamentService: HostedTournamentService) {}
+  constructor(
+    private readonly tournamentService: HostedTournamentService,
+    private readonly lifecycle: TournamentLifecycleService,
+  ) {}
 
   @Get(":tournamentSlug")
   async getTournament(
@@ -395,9 +397,26 @@ export class HostedTournamentController {
     );
   }
 
+  @Post(":tournamentSlug/phase")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async transitionPhase(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @User() sub: string,
+    @Body() body: PhaseTransitionDto,
+  ) {
+    return this.lifecycle.transition(
+      leagueSlug,
+      tournamentSlug,
+      sub,
+      body.action,
+      body.reason,
+    );
+  }
+
   @Patch(":tournamentSlug/settings")
   @UseGuards(JwtAuthGuard)
-  @AllowWhileCompleted(reopensTournament)
   async updateTournamentSettings(
     @Param("leagueSlug") leagueSlug: string,
     @Param("tournamentSlug") tournamentSlug: string,

@@ -18,6 +18,8 @@ import { toID, TypeName } from "@pkmn/data";
 import { EmbedBuilder, EmbedField } from "discord.js";
 import { ClientSession, Connection, Types } from "mongoose";
 import { actingCoach, activeCoaches } from "@modules/tournament/membership";
+import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
+import { assertWhen, phaseForPools } from "@modules/tournament/tournament-phase";
 import {
   DraftDto,
   DraftStateAction,
@@ -47,6 +49,7 @@ import {
   getPickCost,
   isDraftComplete,
   isTeamDoneDrafting,
+  makeupPicksOwed,
   newTeamProblem,
   owedPicks,
   stuckTeams,
@@ -160,7 +163,23 @@ export class DraftEngineService {
     @Inject(forwardRef(() => AgendaService))
     private readonly agendaService: AgendaService,
     private readonly configService: ConfigService,
+    private readonly tournamentRepo: HostedTournamentRepository,
   ) {}
+
+  private async advanceTournamentPhase(
+    tournament: PopulatedTournament,
+    session: ClientSession,
+  ) {
+    const pools = await this.connection
+      .model<DraftDocument>(DraftEntity.name)
+      .find({ tournamentId: tournament.id }, { status: 1 })
+      .session(session)
+      .lean()
+      .exec();
+    const target = phaseForPools(pools.map((pool) => pool.status));
+    if (target)
+      await this.tournamentRepo.advancePhase(tournament.id, target, session);
+  }
 
   private draftUrl(tournament: PopulatedTournament, draft: PopulatedDraft) {
     const baseUrl = (
@@ -400,21 +419,22 @@ export class DraftEngineService {
       }
       currentTeam = dbTeam;
 
-      if (!isOrganizerOverride && currentDraft.status !== "IN_PROGRESS") {
-        throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
-          reason: `Draft is currently ${currentDraft.status.toLowerCase().replace("_", " ")}.`,
-        });
-      }
-
-      if (
-        !isOrganizerOverride &&
-        !(await canTeamDraft(
-          currentDraft,
-          currentTeam,
-          tournament.draftCount.max,
-        ))
-      ) {
-        throw new PDZError(ErrorCodes.DRAFT.NOT_YOUR_TURN);
+      const makeup = !isOrganizerOverride && currentDraft.status === "COMPLETED";
+      if (makeup) this.assertMakeupPick(tournament, currentDraft, currentTeam);
+      else if (!isOrganizerOverride) {
+        assertWhen(tournament, "draft-picks", [currentDraft]);
+        if (currentDraft.status !== "IN_PROGRESS")
+          throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
+            reason: `Draft is currently ${currentDraft.status.toLowerCase().replace("_", " ")}.`,
+          });
+        if (
+          !(await canTeamDraft(
+            currentDraft,
+            currentTeam,
+            tournament.draftCount.max,
+          ))
+        )
+          throw new PDZError(ErrorCodes.DRAFT.NOT_YOUR_TURN);
       }
 
       const draftCheck = await canBeDraftedWithReason(
@@ -427,6 +447,10 @@ export class DraftEngineService {
         throw new PDZError(ErrorCodes.DRAFT.INVALID_POKEMON, {
           reason: draftCheck.reason,
         });
+
+      const stuckBefore = makeup
+        ? new Set<string>()
+        : this.stuckTeamIds(tournament, currentDraft);
 
       await this.claimPick(
         currentDraft,
@@ -526,6 +550,8 @@ export class DraftEngineService {
         session,
       );
 
+      this.flagNewlyStuck(tournament, currentDraft, stuckBefore, session);
+
       await this.handlePostPickState(
         tournament,
         currentDraft,
@@ -592,6 +618,18 @@ export class DraftEngineService {
     session.endSession();
     await flushSideEffects(session);
     return result;
+  }
+
+  private assertMakeupPick(
+    tournament: PopulatedTournament,
+    draft: PopulatedDraft,
+    team: PopulatedTeam,
+  ) {
+    assertWhen(tournament, "makeup-picks", [draft]);
+    if (!makeupPicksOwed(tournament, draft, team))
+      throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
+        reason: `This draft is complete and ${team.teamName} has no picks to make up.`,
+      });
   }
 
   private async claimPick(
@@ -766,6 +804,36 @@ export class DraftEngineService {
     });
   }
 
+  private stuckTeamIds(tournament: PopulatedTournament, draft: PopulatedDraft) {
+    if (!draft.sequentialTurns) return new Set<string>();
+    return new Set(
+      stuckTeams(tournament, draft).map(({ team }) => team._id.toString()),
+    );
+  }
+
+  private flagNewlyStuck(
+    tournament: PopulatedTournament,
+    draft: PopulatedDraft,
+    before: Set<string>,
+    session: ClientSession,
+  ) {
+    if (!draft.sequentialTurns || !draft.channelId) return;
+    if (draft.status !== "IN_PROGRESS" && draft.status !== "PAUSED") return;
+    const onClockId = this.onClockTeam(tournament, draft)?._id.toString();
+    const fresh = stuckTeams(tournament, draft).filter(({ team }) => {
+      const id = team._id.toString();
+      return !before.has(id) && id !== onClockId;
+    });
+    if (!fresh.length) return;
+    const channelId = draft.channelId;
+    queueSideEffect(session, async () => {
+      for (const { team, reason } of fresh)
+        await this.discordService.sendMessage(channelId, {
+          content: `Heads up: ${team.teamName} can no longer finish a legal roster (${reason}). An organizer should fix it before their turn.`,
+        });
+    });
+  }
+
   private skipToNextActiveTeam(
     tournament: PopulatedTournament,
     draft: PopulatedDraft,
@@ -797,7 +865,7 @@ export class DraftEngineService {
     const counterBefore = draft.counter;
     const nextTeam = this.skipToNextActiveTeam(tournament, draft);
     if (!nextTeam) {
-      await this.holdForOwedPicks(tournament, draft, session);
+      await this.completeDraft(tournament, draft, session);
       return;
     }
 
@@ -859,43 +927,6 @@ export class DraftEngineService {
     });
   }
 
-  private async holdForOwedPicks(
-    tournament: PopulatedTournament,
-    draft: PopulatedDraft,
-    session: ClientSession | undefined,
-  ) {
-    if (isDraftComplete(tournament, draft)) {
-      await this.completeDraft(tournament, draft, session);
-      return;
-    }
-
-    draft.skipTime = undefined;
-    draft.remainingTime = undefined;
-    await draft.save({ session });
-
-    const owed = owedPicks(tournament, draft);
-    const stuck = stuckTeams(tournament, draft);
-    queueSideEffect(session, async () => {
-      await this.agendaService.cancelSkipPick(draft);
-      this.emitCounter(tournament, draft, null);
-      if (!draft.channelId || draft.status !== "IN_PROGRESS") return;
-      const waits = [
-        owed.length
-          ? `owed picks from ${owed
-              .map(({ team, count }) => `${team.teamName} (${count})`)
-              .join(", ")}`
-          : "",
-        stuck.length
-          ? `an organizer to sort out ${stuck.map(({ team }) => team.teamName).join(", ")}`
-          : "",
-      ].filter(Boolean);
-      if (!waits.length) return;
-      await this.discordService.sendMessage(draft.channelId, {
-        content: `Every turn has been taken. Waiting on ${waits.join(" and ")}.`,
-      });
-    });
-  }
-
   private async completeDraft(
     tournament: PopulatedTournament,
     draft: PopulatedDraft,
@@ -903,6 +934,16 @@ export class DraftEngineService {
   ) {
     if (draft.status === "COMPLETED") return;
 
+    const leftovers = [
+      ...owedPicks(tournament, draft).map(
+        ({ team, count }) =>
+          `${team.teamName} can make up ${count} ${count === 1 ? "pick" : "picks"} any time.`,
+      ),
+      ...stuckTeams(tournament, draft).map(
+        ({ team, reason }) =>
+          `${team.teamName} can't finish a legal roster (${reason}). An organizer needs to fix it.`,
+      ),
+    ];
     draft.status = "COMPLETED";
     queueSideEffect(session, async () => {
       await this.agendaService.cancelSkipPick(draft);
@@ -911,6 +952,7 @@ export class DraftEngineService {
     draft.remainingTime = undefined;
 
     await draft.save({ session });
+    if (session) await this.advanceTournamentPhase(tournament, session);
 
     queueSideEffect(session, () => {
       this.draftEvents.emitDraftCompleted({
@@ -918,6 +960,7 @@ export class DraftEngineService {
         poolSlug: draft.slug,
         audience: draftAudience(draft),
         poolName: draft.name,
+        ...turnState(tournament, draft),
       });
 
       if (draft.channelId) {
@@ -925,7 +968,9 @@ export class DraftEngineService {
           .setTitle(`${draft.name} Draft Complete`)
           .setURL(this.draftUrl(tournament, draft))
           .setDescription(
-            "All teams have finished drafting. Good luck in your matches!",
+            leftovers.length
+              ? leftovers.join("\n")
+              : "All teams have finished drafting. Good luck in your matches!",
           )
           .setColor(0x00ff00)
           .setTimestamp();
@@ -1186,7 +1231,7 @@ export class DraftEngineService {
   ) {
     if (draft.status === "COMPLETED")
       throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
-        reason: "This draft is complete. Reopen it before moving the turn.",
+        reason: "This draft is complete.",
       });
 
     const teamCount = draft.teams.length;
@@ -1291,6 +1336,10 @@ export class DraftEngineService {
         teamIndex !== -1 ? (draft.teams[teamIndex] as PopulatedTeam) : team;
 
       if (dto.remove?.length) {
+        if (!isOrganizerOverride && draft.status === "COMPLETED")
+          throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
+            reason: "This draft is complete. Ask an organizer to change picks.",
+          });
         if (draft.sequentialTurns && !draft.allowRemovals)
           throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
             reason: "Draft does not allow removals.",
@@ -1408,11 +1457,10 @@ export class DraftEngineService {
     await this.inDraftTransaction(draft, async (session) => {
       if (state === "play") await this.play(tournament, draft, session);
       else if (state === "pause") this.pause(draft, session);
-      else if (state === "finish")
-        await this.completeDraft(tournament, draft, session);
-      else this.reopen(draft);
+      else await this.completeDraft(tournament, draft, session);
 
       await draft.save({ session });
+      if (state === "play") await this.advanceTournamentPhase(tournament, session);
 
       queueSideEffect(session, async () => {
         this.draftEvents.emitDraftStatus({
@@ -1425,13 +1473,6 @@ export class DraftEngineService {
         });
 
         if (!draft.channelId || state === "finish") return;
-        if (state === "reopen") {
-          await this.discordService.sendMessage(draft.channelId, {
-            content:
-              "An organizer reopened the draft. It is paused until they resume it.",
-          });
-          return;
-        }
         const statusLabel =
           draft.status === "IN_PROGRESS"
             ? "started"
@@ -1482,12 +1523,6 @@ export class DraftEngineService {
     });
   }
 
-  private reopen(draft: PopulatedDraft) {
-    draft.status = "PAUSED";
-    draft.skipTime = undefined;
-    draft.remainingTime = undefined;
-  }
-
   private assertRostersPossible(tournament: PopulatedTournament) {
     const unpriced = tournament.tierList.unpricedTiers();
     if (unpriced.length) {
@@ -1510,7 +1545,7 @@ export class DraftEngineService {
       if (status === "IN_PROGRESS") return false;
       if (status === "COMPLETED")
         throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
-          reason: "This draft is complete. Reopen it before resuming.",
+          reason: "This draft is complete.",
         });
       return true;
     }
@@ -1522,17 +1557,10 @@ export class DraftEngineService {
         });
       return true;
     }
-    if (state === "finish") {
-      if (status === "COMPLETED") return false;
-      if (status !== "IN_PROGRESS" && status !== "PAUSED")
-        throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
-          reason: "Only a draft that has started can be finished.",
-        });
-      return true;
-    }
-    if (status !== "COMPLETED")
+    if (status === "COMPLETED") return false;
+    if (status !== "IN_PROGRESS" && status !== "PAUSED")
       throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
-        reason: "Only a completed draft can be reopened.",
+        reason: "Only a draft that has started can be finished.",
       });
     return true;
   }

@@ -10,7 +10,8 @@ racing each other), an organizer that pauses, skips, moves the turn and edits ro
 server kills mid-draft. A checker reads consistent database snapshots every second and fails
 the run on any broken rule (duplicates, budget, one pick per turn, clock and skip-job state,
 completion, live board vs database, any 5xx, a stuck team's turn holding with no clock until
-the organizer bot skips it). Each coach bot has a spending style (`draft-sim/plan.ts`: stars,
+the organizer bot skips it). Once the pool completes, coaches who owe picks get a short
+window to make them up. Each coach bot has a spending style (`draft-sim/plan.ts`: stars,
 balanced, depth, or a rare careless one) that plans its budget and picks a random Pokémon at
 each target cost; the report's "Spending by style" table shows the outcome. Reports land in
 `reports/draft-sim/<stamp>-seed<n>/`. `--from-db` reads the source from another local

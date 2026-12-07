@@ -2,6 +2,7 @@ import { Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
 import { HydratedDocument, SchemaTypes, Types } from "mongoose";
 
 export const TOURNAMENT_LOG_TYPES = [
+  "tournament.phase",
   "tier-list.attached",
   "tier-list.swapped",
   "tier-list.edited",

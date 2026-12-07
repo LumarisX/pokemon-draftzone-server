@@ -163,9 +163,13 @@ export function summarizePool(
   const onTheClock = sequentialLive
     ? getCurrentPickingTeam(draft, rounds)
     : null;
+  const finished = status === "COMPLETED";
   const owed =
-    sequentialLive && !onTheClock ? owedPicks(tournament, draft) : [];
-  const stuck = live && rounds ? stuckTeams(tournament, draft) : [];
+    (sequentialLive && !onTheClock) || finished
+      ? owedPicks(tournament, draft)
+      : [];
+  const stuck =
+    (live || finished) && rounds ? stuckTeams(tournament, draft) : [];
 
   return {
     poolSlug: draft.slug,

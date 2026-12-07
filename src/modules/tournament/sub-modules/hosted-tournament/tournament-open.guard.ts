@@ -12,20 +12,14 @@ import { HostedTournamentRepository } from "./hosted-tournament.repository";
 type CompletedRequest = {
   method: string;
   params?: Record<string, string | undefined>;
-  body?: unknown;
 };
-
-type CompletedExemption = (request: CompletedRequest) => boolean;
 
 const ALLOW_WHILE_COMPLETED = "tournament:allowWhileCompleted";
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-export const AllowWhileCompleted = (when: CompletedExemption = () => true) =>
-  SetMetadata(ALLOW_WHILE_COMPLETED, when);
-
-export const reopensTournament: CompletedExemption = (request) =>
-  (request.body as { completed?: unknown } | undefined)?.completed === false;
+export const AllowWhileCompleted = () =>
+  SetMetadata(ALLOW_WHILE_COMPLETED, true);
 
 @Injectable()
 export class TournamentOpenGuard implements CanActivate {
@@ -44,10 +38,11 @@ export class TournamentOpenGuard implements CanActivate {
     const tournamentSlug = request.params?.["tournamentSlug"];
     if (!leagueSlug || !tournamentSlug) return true;
 
-    const exemption = this.reflector.getAllAndOverride<
-      CompletedExemption | undefined
-    >(ALLOW_WHILE_COMPLETED, [context.getHandler(), context.getClass()]);
-    if (exemption?.(request)) return true;
+    const exempt = this.reflector.getAllAndOverride<boolean | undefined>(
+      ALLOW_WHILE_COMPLETED,
+      [context.getHandler(), context.getClass()],
+    );
+    if (exempt) return true;
 
     if (!(await this.tournamentRepo.isCompleted(leagueSlug, tournamentSlug)))
       return true;

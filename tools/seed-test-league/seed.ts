@@ -562,6 +562,7 @@ async function main() {
       _id: tournamentId,
       slug: TOURNAMENT_SLUG,
       name: `${drafting ? "Draft Test" : "Power Rankings Test"} (${sourceTournament.name})`,
+      phase: drafting ? "drafting" : "matches",
       league: leagueId,
       tierList: tierListId,
       stages: [],
@@ -701,7 +702,6 @@ async function main() {
             }
           : {}),
         teamOrder,
-        eventLog: [],
         picksVisibleTo: "everyone",
         createdAt: now,
         updatedAt: now,

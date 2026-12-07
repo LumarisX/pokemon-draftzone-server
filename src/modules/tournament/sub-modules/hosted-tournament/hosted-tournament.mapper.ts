@@ -65,6 +65,7 @@ export class HostedTournamentMapper {
       leagueSlug: league.slug,
       leagueName: league.name,
       leagueLogo: league.logo ?? undefined,
+      phase: doc.phase,
       completedAt: HostedTournamentMapper.completedAt(doc),
       staff: (league.organizers ?? [])
         .filter(({ sub }) => sub !== league.owner)
@@ -174,6 +175,7 @@ export class HostedTournamentMapper {
       tierListId: tournament.tierListId,
       format: tournament.format?.name ?? null,
       ruleset: tournament.ruleset?.name ?? null,
+      phase: tournament.phase,
       completedAt: tournament.completedAt ?? null,
     };
   }
@@ -209,6 +211,7 @@ export class HostedTournamentMapper {
       prizeSplit: tournament.prizeSplit,
       adSettings: tournament.adSettings,
       matchSettings: tournament.matchSettings,
+      phase: tournament.phase,
       completed: tournament.completed,
     };
   }

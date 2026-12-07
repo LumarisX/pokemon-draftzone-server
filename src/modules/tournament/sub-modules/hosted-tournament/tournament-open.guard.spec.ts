@@ -4,7 +4,6 @@ import { Reflector } from "@nestjs/core";
 import { HostedTournamentRepository } from "./hosted-tournament.repository";
 import {
   AllowWhileCompleted,
-  reopensTournament,
   TournamentOpenGuard,
 } from "./tournament-open.guard";
 
@@ -13,14 +12,11 @@ class Routes {
 
   @AllowWhileCompleted()
   preview() {}
-
-  @AllowWhileCompleted(reopensTournament)
-  settings() {}
 }
 
 function contextFor(
   handler: keyof Routes,
-  request: { method: string; params?: Record<string, string>; body?: unknown },
+  request: { method: string; params?: Record<string, string> },
 ): ExecutionContext {
   return {
     getType: () => "http",
@@ -78,27 +74,5 @@ describe("TournamentOpenGuard", () => {
     await expect(
       guard.canActivate(contextFor("preview", { method: "POST", params })),
     ).resolves.toBe(true);
-  });
-
-  it("lets a settings save through only when it reopens", async () => {
-    await expect(
-      guard.canActivate(
-        contextFor("settings", {
-          method: "PATCH",
-          params,
-          body: { completed: false },
-        }),
-      ),
-    ).resolves.toBe(true);
-
-    await expect(
-      guard.canActivate(
-        contextFor("settings", {
-          method: "PATCH",
-          params,
-          body: { name: "Renamed" },
-        }),
-      ),
-    ).rejects.toMatchObject({ code: ErrorCodes.TOURNAMENT.COMPLETED.code });
   });
 });

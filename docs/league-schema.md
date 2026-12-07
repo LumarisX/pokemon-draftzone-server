@@ -55,6 +55,7 @@ erDiagram
         object discordSettings "optional; guild link, coach role, sign-up channel"
         object matchSettings "chat/coachReporting; read as !== false"
         Date firstResultAt "optional; closes preseason power rankings"
+        string phase "setup|signups|roster-locked|drafting|matches|completed"
         Date completedAt "optional; set with the outcome snapshot"
         object_array finalOrganizers "snapshot at completion"
         number logSeq "next TournamentLog seq"
@@ -297,6 +298,23 @@ approval. Approving copies its games into `results`, sets each side's `score`, `
 Organizer reports apply directly. Standings, outcomes, achievements and power-ranking
 metrics are all computed from matchups on read; completion snapshots `Team.outcome` and
 `finalOrganizers`.
+
+## Phase
+
+`HostedTournament.phase` is stored, never derived on write. Organizers move it with
+`POST …/phase` (Open Sign-Ups, Return to Setup, Lock Roster, Unlock Roster, Complete
+Tournament); the draft engine moves it to `drafting` when a pool starts and `matches` when every
+pool is done, in the same transaction, forward only. Nothing moves it back once drafting
+starts, and `completed` is final. Rules per phase live in `PHASE_RULES`
+(`src/modules/tournament/tournament-phase.ts`).
+
+Pools have their own state, derived from `LeagueDraft.status` plus `playingAt`: Forming,
+Drafting, Done, Playing. `playingAt` is set when the first result or coach report involving
+one of the pool's teams is recorded, in the same transaction, and never cleared. A rule
+that names `pools` checks every pool involved (the drafting pool, both teams' pools for a
+match, every team's pool for a trade). A pool never leaves Done: it completes when its turn
+order runs out, and a team still short makes up its picks while the pool is Done or Playing
+(`makeup-picks`).
 
 ## Account ids
 

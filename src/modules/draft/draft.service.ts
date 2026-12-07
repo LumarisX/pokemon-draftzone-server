@@ -413,19 +413,16 @@ export class DraftService {
       dto.state === "finish" ? owedPicks(tournament, draft) : [];
     await this.draftEngine.setDraftState(tournament, draft, dto.state);
     const after = draft.status;
-    if (before !== after && (after === "COMPLETED" || before === "COMPLETED"))
+    if (before !== after && after === "COMPLETED")
       await this.logWriter.record(tournament, sub, {
         type: "pool.changed",
-        summary:
-          after === "COMPLETED"
-            ? `Finished the draft in ${draft.name}${
-                owed.length
-                  ? ` with picks still owed by ${owed
-                      .map(({ team, count }) => `${team.teamName} (${count})`)
-                      .join(", ")}`
-                  : ""
-              }`
-            : `Reopened the draft in ${draft.name}`,
+        summary: `Finished the draft in ${draft.name}${
+          owed.length
+            ? ` with picks still owed by ${owed
+                .map(({ team, count }) => `${team.teamName} (${count})`)
+                .join(", ")}`
+            : ""
+        }`,
         target: { kind: "pool", id: draft.slug, name: draft.name },
         details: {
           changes: [

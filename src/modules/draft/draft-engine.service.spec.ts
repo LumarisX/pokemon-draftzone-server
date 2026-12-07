@@ -16,6 +16,7 @@ import mongoose, { ClientSession, Connection, Types } from "mongoose";
 import { DraftEngineService } from "./draft-engine.service";
 import { DraftEventsService } from "./draft-events.service";
 import { TeamRepository } from "../team/team.repository";
+import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 
 const draftsById = new Map<string, { counter: number; status: string }>();
 
@@ -29,6 +30,14 @@ function buildFakeDraftModel() {
       return { lean: () => ({ exec: async () => state }) };
     }),
     updateOne: jest.fn(() => ({ exec: async () => undefined })),
+    find: jest.fn(() => ({
+      session: () => ({
+        lean: () => ({
+          exec: async () =>
+            [...draftsById.values()].map(({ status }) => ({ status })),
+        }),
+      }),
+    })),
   };
 }
 
@@ -70,8 +79,10 @@ function buildTournament(overrides: Record<string, unknown> = {}) {
   const tierList =
     (overrides.tierList as TierList | undefined) ?? buildTierList();
   return {
+    id: "tournament-1",
     slug: "spring-cup",
     leagueSlug: "spring-league",
+    phase: "drafting",
     tierList,
     draftCount: new DraftCount({ min: 1, max: 1 }),
     pointTotal: undefined,
@@ -134,8 +145,13 @@ describe("DraftEngineService", () => {
   let fakeSession: jest.Mocked<ClientSession>;
   let fakeConnection: jest.Mocked<Connection>;
   let fakeDraftModel: ReturnType<typeof buildFakeDraftModel>;
+  let tournamentRepo: jest.Mocked<HostedTournamentRepository>;
 
   beforeEach(() => {
+    draftsById.clear();
+    tournamentRepo = {
+      advancePhase: jest.fn().mockResolvedValue(true),
+    } as unknown as jest.Mocked<HostedTournamentRepository>;
     teamRepo = {
       findByIdOrNull: jest.fn(),
       isPokemonTakenInDraft: jest.fn().mockResolvedValue(false),
@@ -171,6 +187,7 @@ describe("DraftEngineService", () => {
       draftEvents,
       agendaService,
       configService,
+      tournamentRepo,
     );
 
     fakeSession = buildFakeSession();
@@ -1594,37 +1611,103 @@ describe("DraftEngineService", () => {
       return { a, b, tournament, draft };
     }
 
-    it("waits on owed picks with no clock once every turn has run", async () => {
+    it("ends the pool once every turn has run, leaving owed picks to make up", async () => {
       const { tournament, draft } = lastTurnSkipped();
 
       await engine.skipCurrentPick(tournament, draft);
 
-      expect(draft.status).toBe("IN_PROGRESS");
+      expect(draft.status).toBe("COMPLETED");
       expect(draft.counter).toBe(2);
       expect(draft.skipTime).toBeUndefined();
       expect(agendaService.cancelSkipPick).toHaveBeenCalledWith(draft);
-      expect(discordService.sendMessage).toHaveBeenCalledWith("channel-1", {
-        content: "Every turn has been taken. Waiting on owed picks from A (1), B (1).",
-      });
-      expect(draftEvents.emitDraftCounter).toHaveBeenLastCalledWith(
-        expect.objectContaining({ nextTeam: "" }),
+      expect(draftEvents.emitDraftCompleted).toHaveBeenCalled();
+      const [, payload] = discordService.sendMessage.mock.calls.find(
+        ([, sent]) => "embeds" in (sent as object),
+      ) as [string, { embeds: { data: { description: string } }[] }];
+      expect(payload.embeds[0].data.description).toBe(
+        "A can make up 1 pick any time.\nB can make up 1 pick any time.",
       );
     });
 
-    it("completes the draft when the last owed pick comes in", async () => {
+    it("make-up picks: a coach owing picks drafts in the finished pool", async () => {
       const { a, b, tournament, draft } = lastTurnSkipped();
       await engine.skipCurrentPick(tournament, draft);
 
       await engine.draftPokemon(tournament, draft, a, {
         pokemonId: "pikachu",
       } as any);
-      expect(draft.status).toBe("IN_PROGRESS");
 
-      await engine.draftPokemon(tournament, draft, b, {
-        pokemonId: "charizard",
-      } as any);
       expect(draft.status).toBe("COMPLETED");
-      expect(draftEvents.emitDraftCompleted).toHaveBeenCalled();
+      expect(draft.counter).toBe(2);
+      expect(
+        a.pickLog.map((entry: { pokemon: { id: string } }) => entry.pokemon.id),
+      ).toEqual(["pikachu"]);
+      expect(draftEvents.emitDraftAdded).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          canDraftTeams: [b._id.toString()],
+          canDraftCounts: { [b._id.toString()]: 1 },
+        }),
+      );
+    });
+
+    it("make-up picks: refused once nothing is owed", async () => {
+      const { a, tournament, draft } = lastTurnSkipped();
+      await engine.skipCurrentPick(tournament, draft);
+      await engine.draftPokemon(tournament, draft, a, {
+        pokemonId: "pikachu",
+      } as any);
+
+      await expect(
+        engine.draftPokemon(tournament, draft, a, { pokemonId: "charizard" } as any),
+      ).rejects.toMatchObject({
+        code: ErrorCodes.DRAFT.INVALID_STATE.code,
+        details: expect.objectContaining({
+          reason: "This draft is complete and A has no picks to make up.",
+        }),
+      });
+    });
+
+    it("make-up picks: refused once the tournament is completed", async () => {
+      const a = buildTeam({ teamName: "A" });
+      const draft = buildDraft({ teams: [a], status: "COMPLETED" });
+
+      await expect(
+        engine.draftPokemon(buildTournament({ phase: "completed" }), draft, a, {
+          pokemonId: "pikachu",
+        } as any),
+      ).rejects.toMatchObject({ code: ErrorCodes.TOURNAMENT.WRONG_PHASE.code });
+    });
+
+    it("make-up picks: none in a pool without turn order", async () => {
+      const a = buildTeam({ teamName: "A" });
+      const tournament = wideTournament({
+        draftCount: new DraftCount({ min: 1, max: 2 }),
+      });
+      const draft = buildDraft({
+        teams: [a],
+        status: "COMPLETED",
+        sequentialTurns: false,
+      });
+
+      await expect(
+        engine.draftPokemon(tournament, draft, a, { pokemonId: "pikachu" } as any),
+      ).rejects.toMatchObject({ code: ErrorCodes.DRAFT.INVALID_STATE.code });
+    });
+
+    it("make-up picks: a coach can't remove picks from a finished pool", async () => {
+      const a = buildTeam({ teamName: "A", pickLog: [pick("pikachu")] });
+      const draft = buildDraft({
+        teams: [a],
+        status: "COMPLETED",
+        allowRemovals: true,
+      });
+
+      await expect(
+        engine.batchDraftPokemon(buildTournament(), draft, a, {
+          remove: ["pikachu"],
+        } as any),
+      ).rejects.toMatchObject({ code: ErrorCodes.DRAFT.INVALID_STATE.code });
+      expect(a.pickLog).toHaveLength(1);
     });
 
     it("finish: completes the draft with picks still owed", async () => {
@@ -1703,6 +1786,45 @@ describe("DraftEngineService", () => {
       await engine.setDraftState(tournament, draft, "play");
 
       expect(draft.status).toBe("IN_PROGRESS");
+    });
+
+    it("play: moves the tournament into drafting", async () => {
+      const draft = buildDraft({ teams: [buildTeam()], status: "PRE_DRAFT", counter: 0 });
+      buildDraft({ status: "PRE_DRAFT" });
+
+      await engine.setDraftState(buildTournament(), draft, "play");
+
+      expect(tournamentRepo.advancePhase).toHaveBeenCalledWith(
+        "tournament-1",
+        "drafting",
+        fakeSession,
+      );
+    });
+
+    it("finish: moves the tournament into matches once every pool is done", async () => {
+      const draft = buildDraft({ teams: [buildTeam()], status: "IN_PROGRESS" });
+      buildDraft({ status: "COMPLETED" });
+
+      await engine.setDraftState(buildTournament(), draft, "finish");
+
+      expect(tournamentRepo.advancePhase).toHaveBeenCalledWith(
+        "tournament-1",
+        "matches",
+        fakeSession,
+      );
+    });
+
+    it("finish: stays in drafting while another pool is still picking", async () => {
+      const draft = buildDraft({ teams: [buildTeam()], status: "IN_PROGRESS" });
+      buildDraft({ status: "IN_PROGRESS" });
+
+      await engine.setDraftState(buildTournament(), draft, "finish");
+
+      expect(tournamentRepo.advancePhase).toHaveBeenCalledWith(
+        "tournament-1",
+        "drafting",
+        fakeSession,
+      );
     });
 
     it("play: refuses when no legal roster fits the budget", async () => {
@@ -1790,6 +1912,27 @@ describe("DraftEngineService", () => {
           engine.skipCurrentPick(tournament, draft, { counter: 0, skipTime: new Date() }),
         ).resolves.toBe("stale");
         await expect(engine.skipCurrentPick(tournament, draft)).resolves.toBe("skipped");
+      });
+
+      it("is flagged as soon as another team's pick leaves it stuck", async () => {
+        const { tournament, stuck } = stuckSetup();
+        const rival = buildTeam({ teamName: "Team Rival" });
+        const draft = buildDraft({
+          teams: [rival, stuck],
+          orderProgression: "linear",
+          counter: 0,
+          channelId: "channel-1",
+          skipTime: new Date(Date.now() + 60_000),
+        });
+
+        await engine.draftPokemon(tournament, draft, rival, {
+          pokemonId: "charizard",
+        } as any);
+
+        expect(discordService.sendMessage).toHaveBeenCalledWith("channel-1", {
+          content:
+            "Heads up: Team Stuck can no longer finish a legal roster (The team has 10 points for 2 more picks; the cheapest 2 left cost 15). An organizer should fix it before their turn.",
+        });
       });
     });
 
@@ -1933,34 +2076,15 @@ describe("DraftEngineService", () => {
       expect(draft.status).toBe("PRE_DRAFT");
     });
 
-    it("reopen: a completed draft comes back paused with no clock", async () => {
-      const draft = buildDraft({
-        status: "COMPLETED",
-        channelId: "channel-1",
-        remainingTime: 10,
-      });
-
-      await engine.setDraftState(buildTournament(), draft, "reopen");
-
-      expect(draft.status).toBe("PAUSED");
-      expect(draft.skipTime).toBeUndefined();
-      expect(draft.remainingTime).toBeUndefined();
-      expect(agendaService.resumeSkipPick).not.toHaveBeenCalled();
-      expect(draftEvents.emitDraftStatus).toHaveBeenCalledWith(
-        expect.objectContaining({ status: "PAUSED" }),
-      );
-      expect(discordService.sendMessage).toHaveBeenCalledWith("channel-1", {
-        content:
-          "An organizer reopened the draft. It is paused until they resume it.",
-      });
-    });
-
-    it("refuses to reopen a draft that is not complete", async () => {
-      const draft = buildDraft({ status: "IN_PROGRESS" });
+    it("picks: refused before the tournament reaches drafting", async () => {
+      const team = buildTeam();
+      const draft = buildDraft({ teams: [team], status: "IN_PROGRESS" });
 
       await expect(
-        engine.setDraftState(buildTournament(), draft, "reopen"),
-      ).rejects.toMatchObject({ code: ErrorCodes.DRAFT.INVALID_STATE.code });
+        engine.draftPokemon(buildTournament({ phase: "roster-locked" }), draft, team, {
+          pokemonId: "pikachu",
+        } as any),
+      ).rejects.toMatchObject({ code: ErrorCodes.TOURNAMENT.WRONG_PHASE.code });
     });
 
     it("does nothing for an unrecognized state", async () => {

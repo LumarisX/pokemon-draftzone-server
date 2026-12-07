@@ -2,6 +2,10 @@ import { generateSlug } from "@core/slug";
 import { LeagueEntity } from "@modules/league/league.schema";
 import { TIEBREAKERS, Tiebreaker } from "@modules/stage/domain/scoring";
 import {
+  TOURNAMENT_PHASES,
+  TournamentPhase,
+} from "@modules/tournament/tournament-phase";
+import {
   DraftCountEntity,
   DraftCountSchema,
 } from "@modules/tier-list/tier-list.schema";
@@ -429,6 +433,14 @@ export class HostedTournamentEntity {
 
   @Prop()
   archived?: boolean;
+
+  @Prop({
+    type: String,
+    enum: TOURNAMENT_PHASES,
+    required: true,
+    default: "setup",
+  })
+  phase!: TournamentPhase;
 
   @Prop()
   completedAt?: Date;

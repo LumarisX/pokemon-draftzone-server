@@ -179,7 +179,11 @@ export class CoachBot {
       add: [pick],
     });
     if (result.networkError) return result;
-    if (result.ok) bump(this.context, "picks.accepted");
+    if (result.ok)
+      bump(
+        this.context,
+        this.context.view()?.status === "COMPLETED" ? "picks.made-up" : "picks.accepted",
+      );
     else {
       const reason = reasonOf(result);
       if (RACE_REASONS.some((pattern) => pattern.test(reason))) bump(this.context, "picks.raced");
@@ -197,10 +201,12 @@ export class CoachBot {
     const view = this.context.view();
     if (!view || this.busy || !this.context.serverUp()) return;
     if (this.personality === "queuer") this.maintainQueue(view);
-    if (view.status !== "IN_PROGRESS") return;
+    if (view.status !== "IN_PROGRESS" && view.status !== "COMPLETED") return;
 
     const mine = view.canDraft.includes(this.team.id);
-    const key = `${view.counter}:${this.roster(view).length}`;
+    const key = `${view.counter}:${this.roster(view).length}${
+      view.status === "COMPLETED" ? `:${Math.floor(Date.now() / 5000)}` : ""
+    }`;
 
     if (!mine) {
       if (this.personality === "chaotic" && this.rng.chance(0.01)) void this.run(() => this.outOfTurn(view));
@@ -437,7 +443,6 @@ export type OrganizerAction =
 export class OrganizerBot {
   private nextAt = 0;
   private busy = false;
-  finishedCycle = false;
 
   constructor(
     private readonly actor: Actor,
@@ -637,23 +642,6 @@ export class OrganizerBot {
         this.context.markFinished();
         await this.state("finish");
       }
-    } finally {
-      this.busy = false;
-    }
-  }
-
-  async reopenCycle(): Promise<void> {
-    this.busy = true;
-    try {
-      this.context.recorder.note("organizer", { action: "reopen-cycle" });
-      const reopened = await this.state("reopen");
-      await delay(1000);
-      const paused = this.context.snapshot();
-      if (reopened.ok && paused && paused.status !== "PAUSED")
-        this.context.checker.flagExternal("reopen", `reopen left the draft ${paused.status}`);
-      await this.state("play");
-      await delay(2000);
-      this.finishedCycle = true;
     } finally {
       this.busy = false;
     }

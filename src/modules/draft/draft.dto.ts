@@ -72,12 +72,7 @@ export class SetRoundPickDto {
   addons?: string[];
 }
 
-export const DRAFT_STATE_ACTIONS = [
-  "play",
-  "pause",
-  "reopen",
-  "finish",
-] as const;
+export const DRAFT_STATE_ACTIONS = ["play", "pause", "finish"] as const;
 export type DraftStateAction = (typeof DRAFT_STATE_ACTIONS)[number];
 
 export function isDraftStateAction(value: string): value is DraftStateAction {

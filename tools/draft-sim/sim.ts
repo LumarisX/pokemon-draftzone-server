@@ -323,7 +323,7 @@ async function main(): Promise<void> {
       before.skipTime < upAt &&
       after.skipTime !== null &&
       after.skipTime - upAt > 3000 &&
-      after.eventSkips > before.eventSkips &&
+      after.skips > before.skips &&
       after.counter !== before.counter
     )
       checker.flagExternal(
@@ -341,8 +341,10 @@ async function main(): Promise<void> {
         const next = await takeSnapshot(client, world);
         snapshot = next;
         if (next.skipTime) noteDeadline(next.skipTime);
-        if (order.length && (next.status === "IN_PROGRESS" || next.status === "PAUSED")) {
-          const turns = turnsThrough(order, Math.min(next.counter + 1, totalSlots));
+        if (order.length && next.status !== "PRE_DRAFT") {
+          const through =
+            next.status === "COMPLETED" ? totalSlots : Math.min(next.counter + 1, totalSlots);
+          const turns = turnsThrough(order, through);
           for (const [teamId, count] of turns)
             highWater.set(teamId, Math.max(highWater.get(teamId) ?? 0, count));
         }
@@ -384,6 +386,7 @@ async function main(): Promise<void> {
   });
 
   let lastLog = 0;
+  let makeupUntil: number | undefined;
   while (!done) {
     await delay(200);
     if (!restarting) {
@@ -398,7 +401,7 @@ async function main(): Promise<void> {
     if (Date.now() - lastLog > 15_000) {
       lastLog = Date.now();
       log(
-        `status ${current.status}, counter ${current.counter}/${totalSlots}, ${picks} picks, ${current.eventSkips} skips, ${recorder.calls.length} calls, ${checker.violations.length} violations`,
+        `status ${current.status}, counter ${current.counter}/${totalSlots}, ${picks} picks, ${current.skips} skips, ${recorder.calls.length} calls, ${checker.violations.length} violations`,
       );
     }
 
@@ -406,11 +409,10 @@ async function main(): Promise<void> {
       void restartServer();
 
     if (current.status === "COMPLETED" && !restarting) {
-      if (options.chaos > 0 && !organizerBot.finishedCycle) {
-        await organizerBot.reopenCycle();
-        await delay(3000);
-        continue;
-      }
+      makeupUntil ??= Date.now() + Math.max(20_000, turnSeconds * 4000);
+      const owed = (view as View | null)?.canDraft.length ?? 0;
+      if (owed && Date.now() < makeupUntil) continue;
+      if (owed) stats.set("makeup.left-owed", owed);
       done = true;
       doneReason = "completed";
       break;
@@ -494,7 +496,7 @@ async function main(): Promise<void> {
   lines.push("## Outcome", "");
   lines.push(
     `- Ended: ${doneReason}, status ${final.status}${finishedByOrganizer ? " (finished by the organizer)" : ""}`,
-    `- ${totalPicks} picks, ${final.eventSkips} skips, counter ${final.counter}/${totalSlots}`,
+    `- ${totalPicks} picks, ${final.skips} skips, counter ${final.counter}/${totalSlots}`,
     `- ${Math.round((Date.now() - runStart) / 1000)}s run, ${recorder.calls.length} API calls, ${recorder.networkErrors} refused while the API was down`,
     `- Skip lateness after the deadline: p50 ${(percentile(skipLateness, 50) / 1000).toFixed(1)}s, p95 ${(percentile(skipLateness, 95) / 1000).toFixed(1)}s, max ${(percentile(skipLateness, 100) / 1000).toFixed(1)}s (${skipLateness.length} skips seen live)`,
     "",

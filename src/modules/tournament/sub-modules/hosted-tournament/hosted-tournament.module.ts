@@ -26,6 +26,7 @@ import {
   TournamentDiscordController,
 } from "./tournament-discord.controller";
 import { TournamentDiscordService } from "./tournament-discord.service";
+import { TournamentLifecycleService } from "./tournament-lifecycle.service";
 import { TournamentNotificationsService } from "./tournament-notifications.service";
 import { TournamentOpenGuard } from "./tournament-open.guard";
 
@@ -57,6 +58,7 @@ import { TournamentOpenGuard } from "./tournament-open.guard";
   ],
   providers: [
     HostedTournamentService,
+    TournamentLifecycleService,
     TournamentCreationService,
     TournamentDiscordService,
     TournamentNotificationsService,

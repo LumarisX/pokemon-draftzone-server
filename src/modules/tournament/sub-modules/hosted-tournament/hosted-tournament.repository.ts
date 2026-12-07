@@ -10,9 +10,13 @@ import {
   TierListDocument,
   TierListEntity,
 } from "@modules/tier-list/tier-list.schema";
+import {
+  phasesBefore,
+  TournamentPhase,
+} from "@modules/tournament/tournament-phase";
 import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
-import { Model, Types } from "mongoose";
+import { ClientSession, Model, Types } from "mongoose";
 import { HostedTournament, TournamentRule } from "./hosted-tournament.domain";
 import {
   HostedTournamentMapper,
@@ -24,6 +28,12 @@ import {
   HostedTournamentEntity,
 } from "./hosted-tournament.schema";
 import { tournamentReadCache } from "./tournament-read-cache";
+
+function phaseIn(phases: readonly TournamentPhase[]) {
+  return phases.includes("setup")
+    ? { $or: [{ phase: { $in: phases } }, { phase: null }] }
+    : { phase: { $in: phases } };
+}
 
 @Injectable()
 export class HostedTournamentRepository {
@@ -427,6 +437,36 @@ export class HostedTournamentRepository {
       throw new PDZError(ErrorCodes.TOURNAMENT.NOT_FOUND, {
         tournamentId: tournamentId.toString(),
       });
+  }
+
+  async transitionPhase(
+    tournamentId: Types.ObjectId | string,
+    from: TournamentPhase,
+    to: TournamentPhase,
+    set: Record<string, unknown> = {},
+  ): Promise<boolean> {
+    const result = await this.hostedTournamentModel
+      .updateOne(
+        { _id: tournamentId, ...phaseIn([from]) },
+        { $set: { ...set, phase: to } },
+      )
+      .exec();
+    return result.modifiedCount > 0;
+  }
+
+  async advancePhase(
+    tournamentId: Types.ObjectId | string,
+    to: TournamentPhase,
+    session?: ClientSession,
+  ): Promise<boolean> {
+    const result = await this.hostedTournamentModel
+      .updateOne(
+        { _id: tournamentId, ...phaseIn(phasesBefore(to)) },
+        { $set: { phase: to } },
+        { session },
+      )
+      .exec();
+    return result.modifiedCount > 0;
   }
 
   async setSchedule(

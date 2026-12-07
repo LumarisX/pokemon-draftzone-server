@@ -11,6 +11,7 @@ import {
   StoredStandingsRules,
 } from "@modules/stage/domain/scoring";
 import { StageDocument } from "@modules/stage/stage.schema";
+import { TournamentPhase } from "@modules/tournament/tournament-phase";
 import { DraftCount } from "@modules/tier-list/tier-list.domain";
 import {
   rolesOf,
@@ -203,6 +204,7 @@ export class HostedTournament {
   leagueSlug: string;
   leagueName: string;
   leagueLogo?: string;
+  phase: TournamentPhase;
   completedAt?: Date;
   staff: StaffMember[];
   finalOrganizers?: FinalOrganizer[];
@@ -249,6 +251,7 @@ export class HostedTournament {
     leagueSlug: string;
     leagueName: string;
     leagueLogo?: string;
+    phase?: TournamentPhase;
     completedAt?: Date;
     staff?: StaffMember[];
     finalOrganizers?: FinalOrganizer[];
@@ -294,6 +297,7 @@ export class HostedTournament {
     this.leagueSlug = props.leagueSlug;
     this.leagueName = props.leagueName;
     this.leagueLogo = props.leagueLogo;
+    this.phase = props.phase ?? (props.completedAt ? "completed" : "setup");
     this.completedAt = props.completedAt;
     this.staff = props.staff ?? [];
     this.finalOrganizers = props.finalOrganizers;

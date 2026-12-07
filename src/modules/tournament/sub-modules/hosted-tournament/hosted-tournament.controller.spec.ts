@@ -1,5 +1,6 @@
 import { HostedTournamentController } from "./hosted-tournament.controller";
 import { HostedTournamentService } from "./hosted-tournament.service";
+import { TournamentLifecycleService } from "./tournament-lifecycle.service";
 
 describe("HostedTournamentController signup routes", () => {
   let service: jest.Mocked<HostedTournamentService>;
@@ -10,7 +11,10 @@ describe("HostedTournamentController signup routes", () => {
       getSignup: jest.fn(),
       createSignup: jest.fn(),
     } as unknown as jest.Mocked<HostedTournamentService>;
-    controller = new HostedTournamentController(service);
+    controller = new HostedTournamentController(
+      service,
+      {} as TournamentLifecycleService,
+    );
   });
 
   it("getTournamentSignup forwards the league key, tournament key, and authenticated sub", async () => {

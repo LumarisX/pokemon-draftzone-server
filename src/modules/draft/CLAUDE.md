@@ -5,8 +5,19 @@ roster (minimum picks, tier minimums and maximums, budget) from Pokémon nobody 
 (`planAfterPick` in `domain/tier-cost.ts`). A team short of a legal roster with no legal pick
 is `stuck` (`teamDraftState`): its turn holds with no clock and no skip job, the board, Draft
 Control and pool overview show why (`stuckTeams`), and only an organizer skips it or edits
-rosters (`reconcileTurn` restarts the clock once it can pick). Play refuses when a new team
-couldn't afford a legal roster (`newTeamProblem`).
+rosters (`reconcileTurn` restarts the clock once it can pick). A team that has reached its
+minimum but can't afford another pick is `done`, not stuck, and its turns pass. A team can't
+pick itself into being stuck, so it only gets there when others take what it needed; the
+pick that does it posts a Discord heads-up (`flagNewlyStuck`) so organizers can fix it
+before the turn arrives (owner, 12-07). Play refuses when a new team couldn't afford a legal
+roster (`newTeamProblem`).
+
+**Make-up picks** (2026-12-07): the pool completes when its turn order runs out (or an
+organizer finishes it), even with picks owed. No pool is ever reopened. In a completed
+sequential pool a team owes `draftCount.max - pickLog.length` picks while it can still pick
+(`makeupPicksOwed`); its coach makes them whenever they like, with no clock or turn, while
+the pool is Done or Playing (`makeup-picks` in `PHASE_RULES`). `turnState` lists those teams
+in `canDraftTeams`/`canDraftCounts`. Coaches can't remove picks from a completed pool.
 
 **Snipes** (2026-12-04): a drafted Pokémon stays in other teams' queues (the client marks
 it taken; auto-pick skips it). The pick stores how many queues held it (`pickLog.snipes`),

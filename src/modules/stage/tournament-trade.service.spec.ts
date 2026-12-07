@@ -49,6 +49,7 @@ function buildTournament(overrides: Record<string, unknown> = {}) {
     id: TOURNAMENT_ID.toString(),
     owner: "auth0|owner",
     staff: [],
+    phase: "matches",
     rounds: [buildRound("Week 1"), buildRound("Week 2")],
     currentRoundIndex: 0,
     trades: [],
@@ -90,6 +91,7 @@ describe("TournamentTradeService", () => {
 
     draftRepo = {
       findAllByTournament: jest.fn().mockResolvedValue([]),
+      findPoolsOfTeams: jest.fn().mockResolvedValue([]),
     } as unknown as jest.Mocked<DraftRepository>;
 
     const moduleRef = await Test.createTestingModule({
@@ -124,6 +126,50 @@ describe("TournamentTradeService", () => {
     }) as any;
 
   describe("createTrade", () => {
+    it("refuses a trade while one of its teams' pools is still drafting", async () => {
+      const team = withRoster("pikachu");
+      draftRepo.findPoolsOfTeams.mockResolvedValue([
+        { name: "Pool B", status: "IN_PROGRESS" },
+      ] as never);
+
+      await expect(
+        service.createTrade(
+          "league-1",
+          "tournament-1",
+          "auth0|owner",
+          tradeDto({
+            side1: {
+              team: team._id.toString(),
+              pokemon: [{ id: "pikachu", tera: false }],
+              tradePoints: 0,
+            },
+          }),
+        ),
+      ).rejects.toMatchObject({
+        code: ErrorCodes.TOURNAMENT.WRONG_PHASE.code,
+        details: expect.objectContaining({ reason: "Pool B is still drafting." }),
+      });
+      expect(tournamentRepo.pushTrade).not.toHaveBeenCalled();
+    });
+
+    it("refuses a trade once the tournament is completed", async () => {
+      const team = withRoster("pikachu");
+      tournamentRepo.findBySlug.mockResolvedValue(
+        buildTournament({ phase: "completed" }),
+      );
+
+      await expect(
+        service.createTrade(
+          "league-1",
+          "tournament-1",
+          "auth0|owner",
+          tradeDto({
+            side1: { team: team._id.toString(), pokemon: [], tradePoints: 0 },
+          }),
+        ),
+      ).rejects.toMatchObject({ code: ErrorCodes.TOURNAMENT.WRONG_PHASE.code });
+    });
+
     it("approves an organizer's trade immediately, pinned to the round's id", async () => {
       const team = withRoster("pikachu");
       const tournament = buildTournament();
@@ -631,6 +677,32 @@ describe("TournamentTradeService", () => {
       );
 
       expect(result).toMatchObject({ status: "APPROVED", activeRound: 1 });
+    });
+
+    it("won't approve while a pool in the trade is still drafting", async () => {
+      const team = withRoster("pikachu");
+      const trade = buildTrade({
+        status: "PENDING",
+        side1: { team: team._id, pokemon: [{ id: "pikachu" }], tradePoints: 0 },
+        side2: { team: undefined, pokemon: [], tradePoints: 0 },
+      });
+      tournamentRepo.findBySlug.mockResolvedValue(
+        buildTournament({ phase: "drafting", trades: [trade] }),
+      );
+      draftRepo.findPoolsOfTeams.mockResolvedValue([
+        { name: "Pool A", status: "PAUSED" },
+      ] as never);
+
+      await expect(
+        service.updateTrade(
+          "league-1",
+          "tournament-1",
+          trade._id.toString(),
+          "auth0|owner",
+          { status: "APPROVED" },
+        ),
+      ).rejects.toMatchObject({ code: ErrorCodes.TOURNAMENT.WRONG_PHASE.code });
+      expect(tournamentRepo.resolvePendingTrade).not.toHaveBeenCalled();
     });
 
     it("approves a pending trade whose roster still holds up", async () => {

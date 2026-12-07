@@ -74,6 +74,9 @@ export type DraftPickUpdatedEvent = AudiencedEvent & {
 
 export type DraftCompletedEvent = AudiencedEvent & {
   poolName: string;
+  canDraftTeams: string[];
+  canDraftCounts: Record<string, number>;
+  stuckTeams: StuckTeam[];
 };
 
 export type DraftSkipEvent = AudiencedEvent & {

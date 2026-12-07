@@ -501,10 +501,21 @@ export function owedPicks(
   tournament: PopulatedTournament,
   draft: PopulatedDraft,
 ): { team: PopulatedTeam; count: number }[] {
+  if (!draft.sequentialTurns) return [];
   return draft.teams
     .filter((team) => canStillPick(tournament, draft, team))
     .map((team) => ({
       team,
       count: tournament.draftCount.max - team.pickLog.length,
     }));
+}
+
+export function makeupPicksOwed(
+  tournament: PopulatedTournament,
+  draft: PopulatedDraft,
+  team: PopulatedTeam,
+): number {
+  if (draft.status !== "COMPLETED" || !draft.sequentialTurns) return 0;
+  if (!canStillPick(tournament, draft, team)) return 0;
+  return tournament.draftCount.max - team.pickLog.length;
 }

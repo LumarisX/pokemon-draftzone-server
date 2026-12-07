@@ -712,6 +712,16 @@ export const ErrorCodes = {
       status: 502,
       message: "Could not reach your Discord server. Try again.",
     },
+    WRONG_PHASE: {
+      code: "TRN-029",
+      status: 409,
+      message: "The tournament isn't at the right stage for that",
+    },
+    PHASE_BLOCKED: {
+      code: "TRN-030",
+      status: 409,
+      message: "The tournament isn't ready to move on yet",
+    },
   },
   TEAMBUILDER: {
     TEAM_NOT_FOUND: {

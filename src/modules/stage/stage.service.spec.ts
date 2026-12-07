@@ -23,6 +23,7 @@ function buildTournament(overrides: Record<string, unknown> = {}) {
     id: "tournament-1",
     owner: "auth0|owner",
     staff: [],
+    phase: "matches",
     forfeit: { gameDiff: 3 },
     diffMode: "pokemon",
     ...overrides,
@@ -97,6 +98,10 @@ describe("StageService", () => {
     } as unknown as jest.Mocked<BracketAdvancementService>;
     draftRepo = {
       findAllByTournament: jest.fn().mockResolvedValue([]),
+      findPoolsOfTeams: jest.fn().mockResolvedValue([]),
+      markPlaying: jest.fn(async () => {
+        transactionLog.push("markPlaying");
+      }),
     } as unknown as jest.Mocked<DraftRepository>;
     service = new StageService(
       stageRepo,
@@ -290,7 +295,13 @@ describe("StageService", () => {
         twoNil,
       );
 
-      expect(transactionLog).toEqual(["begin", "save", "advance", "commit"]);
+      expect(transactionLog).toEqual([
+        "begin",
+        "save",
+        "markPlaying",
+        "advance",
+        "commit",
+      ]);
       expect(hostedTournamentRepo.markFirstResult).toHaveBeenCalledWith(
         TOURNAMENT_ID.toString(),
         expect.any(Date),
@@ -334,6 +345,52 @@ describe("StageService", () => {
         });
       }
       expect(advancement.applyToTournament).not.toHaveBeenCalled();
+    });
+
+    it("refuses a result while either team's pool is still drafting", async () => {
+      const matchup = setup();
+      draftRepo.findPoolsOfTeams.mockResolvedValue([
+        { _id: new Types.ObjectId(), name: "Pool A", status: "COMPLETED", playingAt: null },
+        { _id: new Types.ObjectId(), name: "Pool B", status: "IN_PROGRESS" },
+      ] as never);
+
+      await expect(
+        service.submitMatchupReport(
+          "league-1",
+          "tournament-1",
+          matchup.slug,
+          "auth0|owner",
+          twoNil,
+        ),
+      ).rejects.toMatchObject({
+        code: ErrorCodes.TOURNAMENT.WRONG_PHASE.code,
+        details: expect.objectContaining({ reason: "Pool B is still drafting." }),
+      });
+      expect(matchup.save).not.toHaveBeenCalled();
+    });
+
+    it("marks both teams' pools as playing with the report", async () => {
+      const matchup = setup();
+      const poolA = new Types.ObjectId();
+      const poolB = new Types.ObjectId();
+      draftRepo.findPoolsOfTeams.mockResolvedValue([
+        { _id: poolA, name: "Pool A", status: "COMPLETED", playingAt: null },
+        { _id: poolB, name: "Pool B", status: "COMPLETED", playingAt: new Date() },
+      ] as never);
+
+      await service.submitMatchupReport(
+        "league-1",
+        "tournament-1",
+        matchup.slug,
+        "auth0|coach-1",
+        twoNil,
+      );
+
+      expect(draftRepo.markPlaying).toHaveBeenCalledWith(
+        [poolA, poolB],
+        matchup.report.submittedAt,
+      );
+      expect(transactionLog).toEqual(["begin", "markPlaying", "commit"]);
     });
 
     it("holds a coach's report for review", async () => {

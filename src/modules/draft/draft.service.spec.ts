@@ -579,26 +579,6 @@ describe("DraftService", () => {
         }),
       );
     });
-
-    it("logs an organizer reopening a finished draft", async () => {
-      const tournament = buildTournament({ owner: "auth0|owner" });
-      const draft = buildDraft({ name: "Pool A", slug: "pool-a", status: "COMPLETED" });
-      draftRepo.findTournament.mockResolvedValue(tournament);
-      draftRepo.findDraft.mockResolvedValue(draft);
-      draftEngine.setDraftState.mockImplementation(async (_t, d) => {
-        (d as any).status = "PAUSED";
-      });
-
-      await service.setState("league-1", "tournament-1", "draft-1", "auth0|owner", {
-        state: "reopen",
-      });
-
-      expect(logWriter.record).toHaveBeenCalledWith(
-        tournament,
-        "auth0|owner",
-        expect.objectContaining({ summary: "Reopened the draft in Pool A" }),
-      );
-    });
   });
 
   describe("updateSettings", () => {

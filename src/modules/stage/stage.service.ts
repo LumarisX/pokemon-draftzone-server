@@ -18,6 +18,7 @@ import { isCoachedBy } from "@modules/team/team.domain";
 import { PopulatedTeam, TeamRepository } from "@modules/team/team.repository";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { assertCan, can } from "@modules/tournament/tournament-policy";
+import { assertWhen } from "@modules/tournament/tournament-phase";
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
 import { UserService } from "@modules/user/user.service";
 import { Injectable } from "@nestjs/common";
@@ -379,6 +380,7 @@ export class StageService {
       throw new PDZError(ErrorCodes.MATCHUP.REPORTING_DISABLED);
     if (!viewer.isOrganizer)
       await this.assertBothRostersVisible(tournament, matchupDoc, sub);
+    const pools = await this.assertMatchPlayable(tournament, matchupDoc);
 
     const results = this.buildMatchResults(dto.matches);
     this.assertResultsOnRoster(
@@ -403,7 +405,9 @@ export class StageService {
       matchupDoc.forfeit = dto.forfeit ?? false;
       matchupDoc.status = "approved";
       matchupDoc.report = undefined;
-      await this.saveAndAdvance(matchupDoc);
+      await this.saveAndAdvance(matchupDoc, undefined, () =>
+        this.draftRepo.markPlaying(pools, submittedAt),
+      );
       await this.hostedTournamentRepo.markFirstResult(tournament.id, submittedAt);
       return { message: "Result recorded.", status: "approved" as const };
     }
@@ -429,11 +433,14 @@ export class StageService {
       side2Paste,
     };
     matchupDoc.status = "pending";
-    await this.saveIfStill(
-      matchupDoc,
-      { status: { $ne: "approved" } },
-      ErrorCodes.MATCHUP.ALREADY_APPROVED,
-    );
+    await this.transactions.run(async () => {
+      await this.saveIfStill(
+        matchupDoc,
+        { status: { $ne: "approved" } },
+        ErrorCodes.MATCHUP.ALREADY_APPROVED,
+      );
+      await this.draftRepo.markPlaying(pools, submittedAt);
+    });
     await this.hostedTournamentRepo.markFirstResult(tournament.id, submittedAt);
 
     return {
@@ -465,6 +472,9 @@ export class StageService {
     const report = matchupDoc.report;
     if (!report)
       throw new PDZError(ErrorCodes.MATCHUP.NO_REPORT, { matchupSlug });
+    const pools = approve
+      ? await this.assertMatchPlayable(tournament, matchupDoc)
+      : [];
     if (
       expectedSubmittedAt !== undefined &&
       new Date(expectedSubmittedAt).getTime() !==
@@ -509,7 +519,9 @@ export class StageService {
     matchupDoc.forfeit = report.forfeit ?? false;
     matchupDoc.status = "approved";
     matchupDoc.report = undefined;
-    await this.saveAndAdvance(matchupDoc, sameReport);
+    await this.saveAndAdvance(matchupDoc, sameReport, () =>
+      this.draftRepo.markPlaying(pools, report.submittedAt),
+    );
 
     return { message: "Report approved.", status: "approved" as const };
   }
@@ -614,9 +626,25 @@ export class StageService {
     }
   }
 
+  private async assertMatchPlayable(
+    tournament: HostedTournament,
+    matchupDoc: {
+      side1: { team?: { draftId?: Types.ObjectId | null } | null };
+      side2: { team?: { draftId?: Types.ObjectId | null } | null };
+    },
+  ): Promise<Types.ObjectId[]> {
+    const pools = await this.draftRepo.findPoolsOfTeams([
+      matchupDoc.side1.team,
+      matchupDoc.side2.team,
+    ]);
+    assertWhen(tournament, "play-matchups", pools);
+    return pools.map((pool) => pool._id);
+  }
+
   private async saveAndAdvance(
     matchup: LeagueMatchupDocument,
     condition?: Record<string, unknown>,
+    alongside?: () => Promise<void>,
   ) {
     await this.transactions.run(async () => {
       if (condition)
@@ -626,6 +654,7 @@ export class StageService {
           ErrorCodes.MATCHUP.REPORT_CHANGED,
         );
       else await matchup.save();
+      if (alongside) await alongside();
       if (!matchup.stage) return;
       const stageDoc = await this.stageRepo.findByIdOrNull(matchup.stage);
       if (stageDoc)

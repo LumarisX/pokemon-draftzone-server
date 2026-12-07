@@ -45,11 +45,40 @@ export type TournamentOutcomes = {
   standings: StandingsRow[];
   bracketMatchups: number;
   results: FinalResult[];
-  unplayed: number;
   pendingReports: number;
 };
 
 export type SeasonMvp = { id: string; name: string; kills: number };
+
+export type UnresolvedMatchup = {
+  slug: string;
+  round: string | null;
+  teams: [string, string];
+};
+
+export async function findUnresolvedMatchups(
+  {
+    stageRepo,
+    matchupRepo,
+  }: Pick<OutcomeRepositories, "stageRepo" | "matchupRepo">,
+  tournament: HostedTournament,
+): Promise<UnresolvedMatchup[]> {
+  const stages = await stageRepo.findAllByTournament(tournament.id);
+  const unresolved = await matchupRepo.findUnresolvedByStages(
+    stages.map((stage) => stage._id),
+  );
+  const rounds = new Map(
+    tournament.rounds.map((round) => [round._id.toString(), round.name]),
+  );
+  return unresolved.map((matchup) => ({
+    slug: matchup.slug,
+    round: matchup.round ? (rounds.get(matchup.round.toString()) ?? null) : null,
+    teams: [
+      matchup.side1.team?.teamName ?? "",
+      matchup.side2.team?.teamName ?? "",
+    ],
+  }));
+}
 
 export type FinalResult = TeamOutcome & {
   achievements: EarnedAchievement[];
@@ -227,7 +256,6 @@ export async function computeTournamentOutcomes(
       achievements,
       options.crowd ?? null,
     ),
-    unplayed: paired.filter((matchup) => !matchup.winner).length,
     pendingReports: paired.filter(
       (matchup) => matchup.report && matchup.status !== "approved",
     ).length,

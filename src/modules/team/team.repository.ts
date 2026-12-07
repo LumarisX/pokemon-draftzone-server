@@ -345,6 +345,30 @@ export class TeamRepository {
     return new Map(rows.map((row) => [row._id.toString(), row.count]));
   }
 
+  async countApprovedByPool(
+    tournamentId: Types.ObjectId | string,
+  ): Promise<{ unassigned: number; byPool: Map<string, number> }> {
+    const rows = await this.teamModel
+      .aggregate<{ _id: Types.ObjectId | null; count: number }>([
+        {
+          $match: {
+            tournamentId: new Types.ObjectId(tournamentId.toString()),
+            status: { $eq: "approved" },
+          },
+        },
+        { $group: { _id: { $ifNull: ["$draftId", null] }, count: { $sum: 1 } } },
+      ])
+      .exec();
+    return {
+      unassigned: rows.find((row) => row._id === null)?.count ?? 0,
+      byPool: new Map(
+        rows
+          .filter((row) => row._id !== null)
+          .map((row) => [row._id!.toString(), row.count]),
+      ),
+    };
+  }
+
   async countUnassignedByTournaments(
     tournamentIds: (Types.ObjectId | string)[],
   ): Promise<Map<string, number>> {

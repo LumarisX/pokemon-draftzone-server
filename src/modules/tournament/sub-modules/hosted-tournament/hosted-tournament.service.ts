@@ -86,7 +86,10 @@ import {
   LockFacts,
   SECTION_LOCKS,
 } from "./settings-locks";
-import { computeTournamentOutcomes } from "./tournament-outcomes";
+import {
+  computeTournamentOutcomes,
+  findUnresolvedMatchups,
+} from "./tournament-outcomes";
 import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
 import { achievementProgress } from "@modules/achievement/domain/achievement";
 import { emptySeason } from "@modules/achievement/domain/team-season";
@@ -506,14 +509,21 @@ export class HostedTournamentService {
       tournamentSlug,
     );
     assertCan(tournament, sub, "manageSettings");
-    const { results, bracketMatchups, unplayed, pendingReports } =
-      await this.computeOutcomes(tournament);
+    const [{ results, bracketMatchups, pendingReports }, unresolved] =
+      await Promise.all([
+        this.computeOutcomes(tournament),
+        findUnresolvedMatchups(
+          { stageRepo: this.stageRepo, matchupRepo: this.matchupRepo },
+          tournament,
+        ),
+      ]);
     return {
       name: tournament.name,
       logo: tournament.logo ?? null,
       completedAt: tournament.completedAt ?? null,
+      phase: tournament.phase,
       hasBracket: bracketMatchups > 0,
-      unplayed,
+      unresolved,
       pendingReports,
       results: results.map(({ teamId: _teamId, ...result }) => result),
     };
@@ -2122,22 +2132,6 @@ export class HostedTournamentService {
       }));
     if (dto.prizeSplit !== undefined) update["prizeSplit"] = dto.prizeSplit;
     if (dto.adSettings !== undefined) update["adSettings"] = dto.adSettings;
-    let outcomeWrite: "record" | "clear" | null = null;
-    let outcomes: Awaited<
-      ReturnType<HostedTournamentService["computeOutcomes"]>
-    >["results"] = [];
-    if (dto.completed === true && !tournament.completed) {
-      outcomes = (await this.computeOutcomes(tournament, { final: true }))
-        .results;
-      outcomeWrite = "record";
-      update["completedAt"] = new Date();
-      update["finalOrganizers"] = tournament.organizersNow();
-    } else if (dto.completed === false && tournament.completed) {
-      outcomeWrite = "clear";
-      update["completedAt"] = null;
-      update["archived"] = null;
-      update["finalOrganizers"] = null;
-    }
     if (dto.matchSettings !== undefined)
       update["matchSettings"] = {
         chat:
@@ -2148,13 +2142,6 @@ export class HostedTournamentService {
       };
 
     await this.transactions.run(async () => {
-      if (outcomeWrite === "record")
-        await this.teamRepo.setOutcomes(
-          tournament.id,
-          new Map(outcomes.map((result) => [result.teamId, result])),
-        );
-      else if (outcomeWrite === "clear")
-        await this.teamRepo.clearOutcomes(tournament.id);
       await this.tournamentRepo.updateSettings(tournament.id, update);
       for (const section of unlockedUsed)
         await this.logWriter.record(tournament, sub, {

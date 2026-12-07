@@ -7,6 +7,7 @@ export type TournamentLogTagView = {
 };
 
 export const TOURNAMENT_LOG_TAGS = {
+  phase: { label: "Phase" },
   "tier-list": { label: "Tier List" },
   settings: { label: "Settings" },
   unlock: { label: "Unlocks", attention: true },
@@ -18,6 +19,7 @@ export const TOURNAMENT_LOG_TAGS = {
 export type TournamentLogTag = keyof typeof TOURNAMENT_LOG_TAGS;
 
 export const TYPE_TAGS: Record<TournamentLogType, readonly TournamentLogTag[]> = {
+  "tournament.phase": ["phase"],
   "tier-list.attached": ["tier-list"],
   "tier-list.swapped": ["tier-list"],
   "tier-list.edited": ["tier-list"],
@@ -42,6 +44,7 @@ export const LOG_AUDIENCES = ["public", "coach", "organizer"] as const;
 export type LogAudience = (typeof LOG_AUDIENCES)[number];
 
 export const TYPE_AUDIENCE: Record<TournamentLogType, LogAudience> = {
+  "tournament.phase": "public",
   "tier-list.attached": "public",
   "tier-list.swapped": "public",
   "tier-list.edited": "public",

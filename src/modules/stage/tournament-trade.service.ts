@@ -6,6 +6,7 @@ import { TeamRepository } from "@modules/team/team.repository";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { assertCan, can } from "@modules/tournament/tournament-policy";
+import { assertWhen } from "@modules/tournament/tournament-phase";
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
 import { Injectable } from "@nestjs/common";
 import { isValidObjectId, Types } from "mongoose";
@@ -235,6 +236,8 @@ export class TournamentTradeService {
       )
         throw new PDZError(ErrorCodes.TEAM.NOT_FOUND);
 
+      await this.assertTradeOpen(tournament, { side1, side2 });
+
       const status = isOrganizer ? "APPROVED" : "PENDING";
       const candidate = {
         side1,
@@ -302,6 +305,7 @@ export class TournamentTradeService {
       const status = dto.status ?? trade.status;
 
       if (status === "APPROVED") {
+        await this.assertTradeOpen(tournament, trade);
         assertTradePointsWithinLimit({
           trades: tournament.trades,
           limit: tournament.tradePointLimit,
@@ -380,6 +384,22 @@ export class TournamentTradeService {
       });
 
     return trade;
+  }
+
+  private async assertTradeOpen(
+    tournament: HostedTournament,
+    trade: { side1: TradeLike["side1"]; side2: TradeLike["side2"] },
+  ) {
+    const teamIds = [
+      this.sideTeamId(trade.side1),
+      this.sideTeamId(trade.side2),
+    ].filter((id): id is string => Boolean(id));
+    const teams = await this.teamRepo.findManyByIds(teamIds);
+    assertWhen(
+      tournament,
+      "trades",
+      await this.draftRepo.findPoolsOfTeams(teams),
+    );
   }
 
   private async assertTradeParticipant(trade: TradeLike, sub: string) {

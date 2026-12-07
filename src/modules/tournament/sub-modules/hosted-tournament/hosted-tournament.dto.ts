@@ -12,6 +12,10 @@ import {
   TournamentApplicationIntent,
   TournamentApplicationStatus,
 } from "@modules/tournament-application/tournament-application.schema";
+import {
+  PHASE_TRANSITIONS,
+  PhaseTransition,
+} from "@modules/tournament/tournament-phase";
 import { Transform, Type } from "class-transformer";
 import { TIEBREAKERS, Tiebreaker } from "@modules/stage/domain/scoring";
 import {
@@ -594,15 +598,21 @@ export class UpdateHostedTournamentSettingsDto {
   @IsOptional()
   matchSettings?: TournamentMatchSettingsDto;
 
-  @IsBoolean()
-  @IsOptional()
-  completed?: boolean;
-
   @IsArray()
   @ArrayMaxSize(200)
   @IsIn(LOCKABLE_SECTIONS, { each: true })
   @IsOptional()
   unlocked?: LockableSection[];
+
+  @IsString()
+  @MaxLength(300)
+  @IsOptional()
+  reason?: string;
+}
+
+export class PhaseTransitionDto {
+  @IsIn(PHASE_TRANSITIONS)
+  action!: PhaseTransition;
 
   @IsString()
   @MaxLength(300)

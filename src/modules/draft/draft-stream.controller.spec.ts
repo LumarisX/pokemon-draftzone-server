@@ -95,6 +95,9 @@ describe("DraftStreamController over HTTP", () => {
           poolSlug: "pool-a",
           audience: {},
           poolName: "Pool A",
+          canDraftTeams: [],
+          canDraftCounts: {},
+          stuckTeams: [],
         }),
       20,
     );
@@ -109,6 +112,9 @@ describe("DraftStreamController over HTTP", () => {
       tournamentSlug: "spring-cup",
       poolSlug: "pool-a",
       poolName: "Pool A",
+      canDraftTeams: [],
+      canDraftCounts: {},
+      stuckTeams: [],
     });
   });
 

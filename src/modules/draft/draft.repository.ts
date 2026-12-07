@@ -112,6 +112,34 @@ export class DraftRepository {
       .exec();
   }
 
+  async findPoolsOfTeams(
+    teams: readonly ({ draftId?: Types.ObjectId | null } | null | undefined)[],
+  ): Promise<DraftDocument[]> {
+    const ids = [
+      ...new Set(
+        teams.flatMap((team) => (team?.draftId ? [team.draftId.toString()] : [])),
+      ),
+    ];
+    if (ids.length === 0) return [];
+    return this.draftModel
+      .find({ _id: { $in: ids } })
+      .select("name status playingAt")
+      .exec();
+  }
+
+  async markPlaying(
+    draftIds: readonly (Types.ObjectId | string)[],
+    at: Date,
+  ): Promise<void> {
+    if (draftIds.length === 0) return;
+    await this.draftModel
+      .updateMany(
+        { _id: { $in: draftIds }, playingAt: null },
+        { $set: { playingAt: at } },
+      )
+      .exec();
+  }
+
   async clearChannelsByTournament(
     tournamentId: Types.ObjectId | string,
   ): Promise<void> {

@@ -131,11 +131,6 @@ const WATCHED: Watched[] = [
     after: (dto) => prizes(dto.prizeSplit),
   },
   {
-    field: "completed",
-    label: "Season complete",
-    before: (t) => t.completed,
-  },
-  {
     field: "draftCount",
     label: "Roster size",
     before: (t) => ({ min: t.draftCount.min, max: t.draftCount.max }),
@@ -253,8 +248,6 @@ export function settingsChanges(
 }
 
 export function describeChanges(changes: SettingChange[]): string {
-  if (changes.length === 1 && changes[0].field === "completed")
-    return changes[0].after ? "Marked the season complete" : "Reopened the season";
   if (changes.length === 1 && changes[0].field === "rules")
     return "Edited the rules";
   const labels = changes.map(

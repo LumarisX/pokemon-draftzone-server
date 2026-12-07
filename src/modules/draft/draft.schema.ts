@@ -32,6 +32,9 @@ export class DraftEntity {
   })
   status!: "PRE_DRAFT" | "IN_PROGRESS" | "PAUSED" | "COMPLETED";
 
+  @Prop({ type: Date, default: null })
+  playingAt?: Date | null;
+
   @Prop({ default: true })
   sequentialTurns!: boolean;
 

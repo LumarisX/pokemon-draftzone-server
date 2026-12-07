@@ -9,7 +9,7 @@ export type Snapshot = {
   skipTime: number | null;
   remainingTime: number | null;
   noTimer: boolean;
-  eventSkips: number;
+  skips: number;
   teams: {
     id: string;
     picks: { pokemonId: string; addons?: string[] }[];
@@ -160,9 +160,10 @@ export async function takeSnapshot(
       remainingTime:
         typeof draft.remainingTime === "number" ? draft.remainingTime : null,
       noTimer: draft.noTimer === true,
-      eventSkips: (draft.eventLog ?? []).filter(
-        (entry: { eventType: string }) => entry.eventType === "SKIP",
-      ).length,
+      skips: teams.reduce<number>(
+        (sum, team) => sum + (typeof team.skipCount === "number" ? team.skipCount : 0),
+        0,
+      ),
       teams: teams.map((team) => ({
         id: team._id.toHexString(),
         picks: (team.pickLog ?? []).map(
@@ -223,7 +224,7 @@ export class Checker {
   private stuckWatch: {
     counter: number;
     teamId: string;
-    eventSkips: number;
+    skips: number;
     organizerSkips: number;
   } | null = null;
 
@@ -316,37 +317,34 @@ export class Checker {
         );
     }
 
-    const skipCounts = snapshot.teams.reduce((sum, team) => sum + team.skipCount, 0);
-    if (skipCounts !== snapshot.eventSkips)
+    const previous = this.previous;
+    if (previous && snapshot.skips < previous.skips)
       this.flag(
         "skip-accounting",
-        `teams' skip counts add to ${skipCounts} but the event log has ${snapshot.eventSkips} skips`,
+        `teams' skip counts fell from ${previous.skips} to ${snapshot.skips}`,
         snapshot,
       );
 
-    const previous = this.previous;
     this.previous = snapshot;
 
     const takenNow = new Set(snapshot.teams.flatMap((team) => team.picks.map((pick) => pick.pokemonId)));
     const ableNow = snapshot.teams.filter((team) => this.rules.canStillPick(team.picks, takenNow));
-    if (snapshot.status === "COMPLETED" && ableNow.length && !context.finishedByOrganizer)
+    if (
+      snapshot.status === "COMPLETED" &&
+      ableNow.length &&
+      !context.finishedByOrganizer &&
+      snapshot.counter < totalSlots
+    )
       this.flag(
         "completes-on-time",
-        `draft completed with ${snapshot.teams.reduce((sum, team) => sum + team.picks.length, 0)} picks while ${ableNow.length} team(s) could still pick, e.g. ${nameOf(ableNow[0].id)} with ${ableNow[0].picks.length} picks and ${this.rules.points(ableNow[0].picks)} points`,
-        snapshot,
-      );
-    const stuckNow = snapshot.teams.filter((team) => this.rules.stuck(team.picks, takenNow));
-    if (snapshot.status === "COMPLETED" && stuckNow.length && !context.finishedByOrganizer)
-      this.flag(
-        "completes-with-stuck",
-        `draft completed on its own while ${stuckNow.map((team) => nameOf(team.id)).join(", ")} could not finish a legal roster`,
+        `draft completed at counter ${snapshot.counter} of ${totalSlots} while ${ableNow.length} team(s) could still pick, e.g. ${nameOf(ableNow[0].id)} with ${ableNow[0].picks.length} picks and ${this.rules.points(ableNow[0].picks)} points`,
         snapshot,
       );
 
     const watch = this.stuckWatch;
     if (watch) {
       const autoSkips =
-        snapshot.eventSkips - watch.eventSkips - (context.organizerSkips - watch.organizerSkips);
+        snapshot.skips - watch.skips - (context.organizerSkips - watch.organizerSkips);
       if (autoSkips > 0)
         this.flag(
           "stuck-keeps-turn",
@@ -394,7 +392,7 @@ export class Checker {
         this.stuckWatch = {
           counter: snapshot.counter,
           teamId: onClockId!,
-          eventSkips: snapshot.eventSkips,
+          skips: snapshot.skips,
           organizerSkips: context.organizerSkips,
         };
     } else if (timed) {

@@ -66,6 +66,9 @@ describe("DraftStreamService", () => {
       poolSlug: "pool-a",
       audience: {},
       poolName: "Pool A",
+      canDraftTeams: [],
+      canDraftCounts: {},
+      stuckTeams: [],
     };
   }
 

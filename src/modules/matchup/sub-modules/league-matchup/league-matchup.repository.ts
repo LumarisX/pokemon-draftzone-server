@@ -115,6 +115,28 @@ export class LeagueMatchupRepository {
       .lean();
   }
 
+  async findUnresolvedByStages(stageIds: (Types.ObjectId | string)[]) {
+    if (stageIds.length === 0) return [];
+    return this.matchupModel
+      .find({
+        stage: { $in: stageIds },
+        "side1.team": { $ne: null },
+        "side2.team": { $ne: null },
+        winner: { $eq: null },
+      })
+      .select("slug round side1.team side2.team")
+      .sort({ _id: 1 })
+      .populate<{
+        side1: { team: { teamName: string } };
+        side2: { team: { teamName: string } };
+      }>([
+        { path: "side1.team", select: "teamName" },
+        { path: "side2.team", select: "teamName" },
+      ])
+      .lean()
+      .exec();
+  }
+
   async findByRoundsAcrossStages(
     stageIds: (Types.ObjectId | string)[],
     roundIds: (Types.ObjectId | string)[],

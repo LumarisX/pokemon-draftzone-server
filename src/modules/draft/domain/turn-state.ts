@@ -10,7 +10,7 @@ import {
   getDocumentId,
   getDraftOrder,
 } from "./pick-order";
-import { canStillPick, stuckTeams } from "./tier-cost";
+import { canStillPick, owedPicks, stuckTeams } from "./tier-cost";
 
 export function turnState(
   tournament: PopulatedTournament,
@@ -29,20 +29,31 @@ export function turnState(
     return !!team && canStillPick(tournament, draft, team);
   };
 
+  const makeup =
+    draft.status === "COMPLETED" ? owedPicks(tournament, draft) : [];
+
   return {
-    canDraftTeams: calculateCanDraft(draft, pickOrder).filter(able),
-    canDraftCounts: Object.fromEntries(
-      Object.entries(calculateCanDraftCounts(draft, pickOrder)).filter(
-        ([teamId]) => able(teamId),
-      ),
-    ),
+    canDraftTeams:
+      draft.status === "COMPLETED"
+        ? makeup.map(({ team }) => getDocumentId(team))
+        : calculateCanDraft(draft, pickOrder).filter(able),
+    canDraftCounts:
+      draft.status === "COMPLETED"
+        ? Object.fromEntries(
+            makeup.map(({ team, count }) => [getDocumentId(team), count]),
+          )
+        : Object.fromEntries(
+            Object.entries(calculateCanDraftCounts(draft, pickOrder)).filter(
+              ([teamId]) => able(teamId),
+            ),
+          ),
     currentPick: calculateCurrentPick(draft),
     stuckTeams:
-      draft.status === "IN_PROGRESS" || draft.status === "PAUSED"
-        ? stuckTeams(tournament, draft).map(({ team, reason }) => ({
+      draft.status === "PRE_DRAFT"
+        ? []
+        : stuckTeams(tournament, draft).map(({ team, reason }) => ({
             teamId: getDocumentId(team),
             reason,
-          }))
-        : [],
+          })),
   };
 }
