@@ -1,5 +1,4 @@
 import { ArchiveRepository } from "@modules/archive/archive.repository";
-import { isPreDraftStatus } from "@modules/draft/domain/pick-order";
 import { DraftRepository } from "@modules/draft/draft.repository";
 import { seasonPhase } from "@modules/league/my-league-entry";
 import { MySeasonsService } from "@modules/league/my-seasons.service";
@@ -22,10 +21,9 @@ import {
   tournamentFacts,
 } from "./dashboard.domain";
 import { byUrgency, OrganizerInput } from "./dashboard.items";
-import { lifecycle, Lifecycle, setupSteps } from "./dashboard.setup";
+import { setupSteps } from "./dashboard.setup";
 
 type TournamentState = {
-  lifecycle: Lifecycle;
   phase: ReturnType<typeof seasonPhase>;
   organizer: OrganizerInput;
 };
@@ -90,7 +88,7 @@ export class DashboardService {
             hostedRow(
               seasons,
               tournament,
-              tournamentFacts(tournament, state.lifecycle, now),
+              tournamentFacts(tournament, now),
               coach,
               staffedIds.has(tournament.id) ? state.organizer : null,
               now,
@@ -108,7 +106,7 @@ export class DashboardService {
         organizerRow(
           tournament,
           state.phase,
-          tournamentFacts(tournament, state.lifecycle, now),
+          tournamentFacts(tournament, now),
           state.organizer,
           now,
         ),
@@ -163,23 +161,10 @@ export class DashboardService {
           },
           { total: 0, played: 0, held: 0 },
         );
-        const phase = lifecycle({
-          completedAt: tournament.completedAt ?? null,
-          seasonStart: tournament.seasonStart ?? null,
-          seasonEnd: tournament.seasonEnd ?? null,
-          draftStart: tournament.draftStart ?? null,
-          signUpAccess: tournament.signUpAccess,
-          anyPoolStarted: own.some((pool) => !isPreDraftStatus(pool.status)),
-          applicationCount: signUps.total,
-        });
         return [
           tournament.id,
           {
-            lifecycle: phase,
-            phase: seasonPhase(
-              tournament.completedAt,
-              own.map((pool) => pool.status),
-            ),
+            phase: seasonPhase(tournament.phase),
             organizer: {
               pendingSignUps: signUps.pending,
               heldReports: matchups.held,
@@ -187,9 +172,9 @@ export class DashboardService {
                 (trade) => trade.status === "PENDING",
               ).length,
               steps: setupSteps({
-                lifecycle: phase,
-                completed: !!tournament.completedAt,
+                phase: tournament.phase,
                 hasTierList: !!tournament.tierListId,
+                pendingSignUps: signUps.pending,
                 poolCount: own.length,
                 unscheduledPools: own.filter((pool) => !pool.draftStart).length,
                 unassignedTeams: unassigned.get(tournament.id) ?? 0,

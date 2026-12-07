@@ -29,7 +29,7 @@ function coach(overrides: Partial<CoachInput> = {}): CoachInput {
 function waiting(overrides: Partial<WaitingInput> = {}): WaitingInput {
   return {
     phase: "season",
-    lifecycle: null,
+    tournamentPhase: null,
     signUpDeadline: null,
     signUpsOpen: false,
     draftStart: null,

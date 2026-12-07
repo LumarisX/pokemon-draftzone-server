@@ -78,6 +78,7 @@ describe("LeagueService.getDirectory", () => {
       slug: "s2",
       name: "Season 2",
       signUpDeadline: new Date(Date.now() + 86_400_000),
+      phase: "signups",
     });
     const running = buildTournament({
       id: "t-running",
@@ -86,6 +87,7 @@ describe("LeagueService.getDirectory", () => {
       slug: "s1",
       name: "Season 1",
       signUpAccess: "closed",
+      phase: "matches",
     });
     const unopened = buildTournament({
       id: "t-unopened",
@@ -326,6 +328,7 @@ function buildTournament(overrides: Record<string, unknown> = {}) {
     logo: "tournament-logo",
     discord: "discord-invite",
     signUpAccess: "open",
+    phase: "setup",
     publicSignUpsOpen(now?: number) {
       return HostedTournament.prototype.publicSignUpsOpen.call(this, now);
     },
@@ -429,18 +432,20 @@ describe("LeagueService.getLeagueSummary", () => {
     expect(result.tournaments[0].ruleset).toBeNull();
   });
 
-  it("reports each tournament's phase from its pools, not from its dates", async () => {
+  it("reports each tournament's stored phase, not one read from its dates", async () => {
     leagueRepo.findBySlug.mockResolvedValue(buildLeague());
     hostedTournamentRepo.findAllByLeague.mockResolvedValue([
       buildTournament({
         id: "t-late",
         slug: "late",
         seasonEnd: new Date("2020-01-01"),
+        phase: "matches",
       }),
       buildTournament({
         id: "t-open",
         slug: "open",
         signUpDeadline: new Date(Date.now() + 86_400_000),
+        phase: "signups",
       }),
       buildTournament({
         id: "t-unopened",
@@ -448,11 +453,13 @@ describe("LeagueService.getLeagueSummary", () => {
         signUpDeadline: new Date(Date.now() + 86_400_000),
         signUpAccess: "closed",
       }),
-      buildTournament({ id: "t-done", slug: "done", completedAt: new Date() }),
+      buildTournament({
+        id: "t-done",
+        slug: "done",
+        completedAt: new Date(),
+        phase: "completed",
+      }),
     ]);
-    draftRepo.findAllByTournaments.mockResolvedValue([
-      { tournamentId: "t-late", status: "COMPLETED" },
-    ] as never);
 
     const result = await service.getLeagueSummary("springleague");
 
@@ -912,11 +919,9 @@ describe("LeagueService.getLeagues", () => {
       owner: "auth0|owner",
       leagueName: "PDBL",
       leagueSlug: "pdbl",
+      phase: "drafting",
     });
     hostedTournamentRepo.findByStaff.mockResolvedValue([tournament]);
-    draftRepo.findAllByTournaments.mockResolvedValue([
-      { tournamentId: new Types.ObjectId(tournament.id), status: "IN_PROGRESS" },
-    ] as never);
 
     const result = await service.getLeagues("auth0|owner");
 

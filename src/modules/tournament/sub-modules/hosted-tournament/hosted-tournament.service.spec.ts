@@ -4079,8 +4079,10 @@ describe("HostedTournamentService getInfo", () => {
   });
 
   it("reports open sign-ups before the deadline", async () => {
-    const info = await service.getInfo(LEAGUE_KEY, TOURNAMENT_KEY, undefined);
-    expect(info).toMatchObject({ phase: "upcoming", signUpOpen: true });
+    const info = await serviceFor(
+      buildTournament({ phase: "signups" }),
+    ).getInfo(LEAGUE_KEY, TOURNAMENT_KEY, undefined);
+    expect(info).toMatchObject({ phase: "signups", signUpOpen: true });
   });
 
   it.each(["closed", "invite"] as const)(
@@ -4093,12 +4095,14 @@ describe("HostedTournamentService getInfo", () => {
     },
   );
 
-  it("reports the draft phase from the pools", async () => {
+  it("reports the stored phase, not one read from the pools", async () => {
     draftRepo.findAllByTournament.mockResolvedValue([
       { slug: "a", name: "A", status: "IN_PROGRESS" },
     ] as never);
-    const info = await service.getInfo(LEAGUE_KEY, TOURNAMENT_KEY, undefined);
-    expect(info.phase).toBe("drafting");
+    const info = await serviceFor(
+      buildTournament({ phase: "roster-locked" }),
+    ).getInfo(LEAGUE_KEY, TOURNAMENT_KEY, undefined);
+    expect(info.phase).toBe("roster-locked");
   });
 
   function serviceFor(tournament: HostedTournament) {

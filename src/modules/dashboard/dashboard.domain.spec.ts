@@ -27,7 +27,6 @@ describe("tournamentFacts", () => {
           { name: "Week 2", matchDeadline: at(48) },
         ],
       }),
-      "season",
       NOW,
     );
     expect(facts.nextRoundDeadline).toEqual({
@@ -37,11 +36,10 @@ describe("tournamentFacts", () => {
   });
 
   it("lets coaches report unless the organizer turned it off", () => {
-    expect(tournamentFacts(hosted(), "season", NOW).coachReporting).toBe(true);
+    expect(tournamentFacts(hosted(), NOW).coachReporting).toBe(true);
     expect(
       tournamentFacts(
         hosted({ matchSettings: { coachReporting: false } }),
-        "season",
         NOW,
       ).coachReporting,
     ).toBe(false);

@@ -1,6 +1,7 @@
 import { TournamentApplicationStatus } from "@modules/tournament-application/tournament-application.schema";
 import { LeagueRole } from "./league-access";
-import { SeasonPhase } from "./my-league-entry";
+import { TournamentPhase } from "@modules/tournament/tournament-phase";
+import { SeasonPhase, seasonPhase } from "./my-league-entry";
 
 export type DirectoryStatus =
   | "signups"
@@ -75,12 +76,12 @@ const STATUS_ORDER: DirectoryStatus[] = [
 ];
 
 export function directoryStatus(
-  phase: SeasonPhase,
+  phase: TournamentPhase,
   signUpsOpen: boolean,
 ): DirectoryStatus {
   if (phase === "completed") return "between";
-  if (phase === "upcoming" && signUpsOpen) return "signups";
-  return phase;
+  if (phase === "signups" && signUpsOpen) return "signups";
+  return seasonPhase(phase) as Exclude<SeasonPhase, "completed">;
 }
 
 export function leagueStatus(tournaments: DirectoryTournament[]): DirectoryStatus {

@@ -101,10 +101,7 @@ export class LeagueService {
     tournaments: HostedTournament[],
     sub?: string,
   ) {
-    const [statusesByTournament, viewer] = await Promise.all([
-      this.poolStatuses(tournaments.map((tournament) => tournament.id)),
-      this.viewer(sub),
-    ]);
+    const viewer = await this.viewer(sub);
 
     return {
       leagues: orderDirectory(
@@ -119,10 +116,7 @@ export class LeagueService {
                 format: tournament.format?.name ?? null,
                 ruleset: tournament.ruleset?.name ?? null,
                 status: directoryStatus(
-                  seasonPhase(
-                    tournament.completedAt,
-                    statusesByTournament.get(tournament.id) ?? [],
-                  ),
+                  tournament.phase,
                   tournament.publicSignUpsOpen(),
                 ),
                 signUpDeadline: tournament.signUpDeadline ?? null,
@@ -157,36 +151,17 @@ export class LeagueService {
     return directoryViewer(teams, applications);
   }
 
-  private async poolStatuses(
-    tournamentIds: string[],
-  ): Promise<Map<string, string[]>> {
-    const pools = await this.draftRepo.findAllByTournaments(tournamentIds);
-    const statuses = new Map<string, string[]>();
-    for (const pool of pools) {
-      const key = pool.tournamentId.toString();
-      statuses.set(key, [...(statuses.get(key) ?? []), pool.status]);
-    }
-    return statuses;
-  }
-
   async getLeagueSummary(leagueSlug: string, sub?: string) {
     const league = await this.leagueRepo.findBySlug(leagueSlug);
     const tournaments = await this.hostedTournamentRepo.findAllByLeague(league);
 
-    const statuses = await this.poolStatuses(
-      tournaments.map((tournament) => tournament.id),
-    );
     const now = Date.now();
 
     const tournamentSummaries = tournaments.map((tournament) => {
-      const phase = seasonPhase(
-        tournament.completedAt,
-        statuses.get(tournament.id) ?? [],
-      );
       return {
-        phase,
+        phase: seasonPhase(tournament.phase),
         signUpOpen:
-          directoryStatus(phase, tournament.publicSignUpsOpen(now)) ===
+          directoryStatus(tournament.phase, tournament.publicSignUpsOpen(now)) ===
           "signups",
         name: tournament.name,
         tournamentSlug: tournament.slug,

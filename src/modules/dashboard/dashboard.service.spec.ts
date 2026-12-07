@@ -254,8 +254,8 @@ describe("DashboardService.getDashboard", () => {
 
   it("gives an organizer-only row for a running tournament you staff", async () => {
     hostedRepo.findByStaff.mockResolvedValue([
-      tournament({ seasonStart: null, signUpAccess: "open" }),
-      tournament({ id: "done", completedAt: new Date() }),
+      tournament({ seasonStart: null, signUpAccess: "open", phase: "signups" }),
+      tournament({ id: "done", completedAt: new Date(), phase: "completed" }),
     ]);
     draftRepo.findAllByTournaments.mockResolvedValue([]);
     applicationRepo.countByTournaments.mockResolvedValue(

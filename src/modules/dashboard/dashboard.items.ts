@@ -1,5 +1,6 @@
 import { SeasonPhase } from "@modules/league/my-league-entry";
-import { Lifecycle, SetupStep, SetupStepId } from "./dashboard.setup";
+import { TournamentPhase } from "@modules/tournament/tournament-phase";
+import { SetupStep, SetupStepId } from "./dashboard.setup";
 
 export type ItemTier = "now" | "soon" | "waiting";
 
@@ -76,7 +77,7 @@ export type OrganizerInput = {
 
 export type WaitingInput = {
   phase: SeasonPhase;
-  lifecycle: Lifecycle | null;
+  tournamentPhase: TournamentPhase | null;
   signUpDeadline: string | null;
   signUpsOpen: boolean;
   draftStart: string | null;
@@ -187,8 +188,9 @@ export function organizerItems(input: OrganizerInput): DashboardItem[] {
 export function waitingItem(input: WaitingInput, now = Date.now()): DashboardItem {
   const upcoming =
     input.phase === "upcoming" ||
-    input.lifecycle === "setup" ||
-    input.lifecycle === "signups";
+    input.tournamentPhase === "setup" ||
+    input.tournamentPhase === "signups" ||
+    input.tournamentPhase === "roster-locked";
   if (upcoming) {
     if (input.signUpsOpen && input.signUpDeadline)
       return { kind: "signUpsClose", tier: "waiting", when: input.signUpDeadline };
@@ -198,7 +200,7 @@ export function waitingItem(input: WaitingInput, now = Date.now()): DashboardIte
       when: time(input.draftStart) > now ? input.draftStart : null,
     };
   }
-  if (input.phase === "drafting" || input.lifecycle === "draft")
+  if (input.phase === "drafting" || input.tournamentPhase === "drafting")
     return { kind: "draftLive", tier: "soon", when: null };
   if (input.nextRoundDeadline)
     return {

@@ -28,6 +28,7 @@ import {
   NextMatch,
   nextMatchFor,
   seasonPhase,
+  teamSeasonPhase,
 } from "./my-league-entry";
 import { publicStageIds, SeasonRanksService } from "./season-ranks.service";
 
@@ -85,7 +86,7 @@ export class MySeasonsService {
     ]);
     const allSeats = await this.seats(coaches);
     const participating = new Set(allSeats.map((seat) => seat.tournament.id));
-    const organizing = await this.organizingView(
+    const organizing = this.organizingView(
       staffed.filter((tournament) => !participating.has(tournament.id)),
       sub,
     );
@@ -164,7 +165,9 @@ export class MySeasonsService {
           ? await this.draftState(pool, team, tournament)
           : null;
         return {
-          phase: seasonPhase(completedAt, pool ? [pool.status] : []),
+          phase: completedAt
+            ? "completed"
+            : teamSeasonPhase(tournament.phase, pool?.status),
           completedAt,
           completedByOrganizer: !!tournament.completedAt,
           startsAt: tournament.draftStart ?? null,
@@ -322,18 +325,7 @@ export class MySeasonsService {
     );
   }
 
-  private async organizingView(tournaments: HostedTournament[], sub: string) {
-    const pools = await this.draftRepo.findAllByTournaments(
-      tournaments.map((tournament) => tournament.id),
-    );
-    const statusesByTournament = new Map<string, string[]>();
-    for (const pool of pools) {
-      const key = pool.tournamentId.toString();
-      statusesByTournament.set(key, [
-        ...(statusesByTournament.get(key) ?? []),
-        pool.status,
-      ]);
-    }
+  private organizingView(tournaments: HostedTournament[], sub: string) {
     return tournaments.map((tournament) => ({
       tournamentName: tournament.name,
       tournamentSlug: tournament.slug,
@@ -341,10 +333,7 @@ export class MySeasonsService {
       leagueSlug: tournament.leagueSlug,
       logo: tournament.logo,
       owner: tournament.owner === sub,
-      phase: seasonPhase(
-        tournament.completedAt,
-        statusesByTournament.get(tournament.id) ?? [],
-      ),
+      phase: seasonPhase(tournament.phase),
       startsAt: tournament.draftStart ?? null,
       completedAt: tournament.completedAt ?? null,
     }));

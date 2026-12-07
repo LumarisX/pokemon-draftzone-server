@@ -94,7 +94,6 @@ import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writ
 import { achievementProgress } from "@modules/achievement/domain/achievement";
 import { emptySeason } from "@modules/achievement/domain/team-season";
 import { PreseasonService } from "@modules/power-ranking/preseason.service";
-import { seasonPhase } from "@modules/league/my-league-entry";
 import {
   ACHIEVEMENTS,
   achievementCatalog,
@@ -565,10 +564,7 @@ export class HostedTournamentService {
       seasonStart: tournament.seasonStart,
       seasonEnd: tournament.seasonEnd,
       completedAt: tournament.completedAt ?? null,
-      phase: seasonPhase(
-        tournament.completedAt,
-        drafts.map((draft) => draft.status),
-      ),
+      phase: tournament.phase,
       signUpOpen: tournament.publicSignUpsOpen(),
       logo: tournament.logo,
       pools: drafts.map((draft) => ({

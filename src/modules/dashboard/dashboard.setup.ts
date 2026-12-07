@@ -1,4 +1,4 @@
-export type Lifecycle = "setup" | "signups" | "draft" | "season" | "complete";
+import { TournamentPhase } from "@modules/tournament/tournament-phase";
 
 export type SetupStepId =
   | "tier-list"
@@ -6,37 +6,17 @@ export type SetupStepId =
   | "pool"
   | "unassigned"
   | "draft-window"
+  | "lock-roster"
   | "schedule"
   | "season-start"
   | "complete";
 
 export type SetupStep = { id: SetupStepId; count?: number };
 
-export type LifecycleInput = {
-  completedAt: Date | null;
-  seasonStart: Date | null;
-  seasonEnd: Date | null;
-  draftStart: Date | null;
-  signUpAccess: string;
-  anyPoolStarted: boolean;
-  applicationCount: number;
-};
-
-export function lifecycle(input: LifecycleInput, now = Date.now()): Lifecycle {
-  if (input.completedAt) return "complete";
-  if (input.seasonEnd && now > input.seasonEnd.getTime()) return "complete";
-  if (input.seasonStart && now >= input.seasonStart.getTime()) return "season";
-  if (input.anyPoolStarted) return "draft";
-  if (input.draftStart && now >= input.draftStart.getTime()) return "draft";
-  if (input.signUpAccess !== "closed" || input.applicationCount > 0)
-    return "signups";
-  return "setup";
-}
-
 export type SetupInput = {
-  lifecycle: Lifecycle;
-  completed: boolean;
+  phase: TournamentPhase;
   hasTierList: boolean;
+  pendingSignUps: number;
   poolCount: number;
   unscheduledPools: number;
   unassignedTeams: number;
@@ -47,7 +27,7 @@ export type SetupInput = {
 
 export function setupSteps(input: SetupInput): SetupStep[] {
   const steps: SetupStep[] = [];
-  const { lifecycle: phase } = input;
+  const { phase } = input;
 
   if (phase === "setup") {
     if (!input.hasTierList) steps.push({ id: "tier-list" });
@@ -65,10 +45,20 @@ export function setupSteps(input: SetupInput): SetupStep[] {
       steps.push({ id: "unassigned", count: input.unassignedTeams });
     if (input.unscheduledPools)
       steps.push({ id: "draft-window", count: input.unscheduledPools });
+    const blocked =
+      !input.hasTierList || input.unassignedTeams > 0 || input.pendingSignUps > 0;
+    if (!blocked) steps.push({ id: "lock-roster" });
     return steps;
   }
 
-  if (phase === "draft") {
+  if (phase === "roster-locked") {
+    if (input.unscheduledPools)
+      steps.push({ id: "draft-window", count: input.unscheduledPools });
+    if (!input.matchupCount) steps.push({ id: "schedule" });
+    return steps;
+  }
+
+  if (phase === "drafting") {
     if (!input.matchupCount) steps.push({ id: "schedule" });
     if (!input.seasonStart) steps.push({ id: "season-start" });
     return steps;
@@ -76,7 +66,6 @@ export function setupSteps(input: SetupInput): SetupStep[] {
 
   const allPlayed =
     input.matchupCount > 0 && input.playedCount >= input.matchupCount;
-  const finished = phase === "complete" || (phase === "season" && allPlayed);
-  if (finished && !input.completed) steps.push({ id: "complete" });
+  if (phase === "matches" && allPlayed) steps.push({ id: "complete" });
   return steps;
 }

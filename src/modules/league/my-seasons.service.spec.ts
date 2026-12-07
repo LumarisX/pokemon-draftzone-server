@@ -5,7 +5,7 @@ import { TeamRepository } from "@modules/team/team.repository";
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { Types } from "mongoose";
-import { seasonPhase } from "./my-league-entry";
+import { seasonPhase, teamSeasonPhase } from "./my-league-entry";
 import { MySeasonsService } from "./my-seasons.service";
 import { SeasonRanksService } from "./season-ranks.service";
 
@@ -74,21 +74,21 @@ function buildMatchup(options: {
 }
 
 describe("seasonPhase", () => {
-  it("is completed whenever a completion date is set", () => {
-    expect(seasonPhase(new Date(), ["IN_PROGRESS"])).toBe("completed");
+  it("reads the stored tournament phase", () => {
+    expect(seasonPhase("setup")).toBe("upcoming");
+    expect(seasonPhase("signups")).toBe("upcoming");
+    expect(seasonPhase("roster-locked")).toBe("upcoming");
+    expect(seasonPhase("drafting")).toBe("drafting");
+    expect(seasonPhase("matches")).toBe("season");
+    expect(seasonPhase("completed")).toBe("completed");
   });
 
-  it("is drafting while any pool is running or paused", () => {
-    expect(seasonPhase(null, ["COMPLETED", "PAUSED"])).toBe("drafting");
-  });
-
-  it("is upcoming with no pools or only pools that have not started", () => {
-    expect(seasonPhase(null, [])).toBe("upcoming");
-    expect(seasonPhase(null, ["PRE_DRAFT"])).toBe("upcoming");
-  });
-
-  it("is in season once a pool has finished drafting", () => {
-    expect(seasonPhase(null, ["COMPLETED"])).toBe("season");
+  it("follows a team's own pool while the tournament is drafting", () => {
+    expect(teamSeasonPhase("drafting", "PRE_DRAFT")).toBe("upcoming");
+    expect(teamSeasonPhase("drafting", "PAUSED")).toBe("drafting");
+    expect(teamSeasonPhase("drafting", "COMPLETED")).toBe("season");
+    expect(teamSeasonPhase("matches", "PRE_DRAFT")).toBe("season");
+    expect(teamSeasonPhase("signups", undefined)).toBe("upcoming");
   });
 });
 

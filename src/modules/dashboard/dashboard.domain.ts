@@ -11,7 +11,7 @@ import {
   sortItems,
   waitingItem,
 } from "./dashboard.items";
-import { Lifecycle } from "./dashboard.setup";
+import { TournamentPhase } from "@modules/tournament/tournament-phase";
 
 export type HostedSeason = Awaited<
   ReturnType<MySeasonsService["hosted"]>
@@ -56,7 +56,7 @@ export type DashboardRow = {
 };
 
 export type TournamentFacts = {
-  lifecycle: Lifecycle;
+  tournamentPhase: TournamentPhase;
   coachReporting: boolean;
   signUpDeadline: string | null;
   signUpsOpen: boolean;
@@ -74,14 +74,13 @@ function iso(value: Date | null | undefined): string | null {
 
 export function tournamentFacts(
   tournament: HostedTournament,
-  lifecycle: Lifecycle,
   now = Date.now(),
 ): TournamentFacts {
   const nextRound = tournament.rounds
     .filter((round) => round.matchDeadline && round.matchDeadline.getTime() > now)
     .sort((a, b) => a.matchDeadline!.getTime() - b.matchDeadline!.getTime())[0];
   return {
-    lifecycle,
+    tournamentPhase: tournament.phase,
     coachReporting: tournament.matchSettings?.coachReporting !== false,
     signUpDeadline: iso(tournament.signUpDeadline),
     signUpsOpen: tournament.publicSignUpsOpen(now),
@@ -103,7 +102,7 @@ function withFallback(
     waitingItem(
       {
         phase,
-        lifecycle: facts?.lifecycle ?? null,
+        tournamentPhase: facts?.tournamentPhase ?? null,
         signUpDeadline: facts?.signUpDeadline ?? null,
         signUpsOpen: facts?.signUpsOpen ?? false,
         draftStart: facts?.draftStart ?? null,

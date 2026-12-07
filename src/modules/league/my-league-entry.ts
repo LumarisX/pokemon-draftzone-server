@@ -1,4 +1,5 @@
 import { StandingResult } from "@modules/stage/domain/standings";
+import { TournamentPhase } from "@modules/tournament/tournament-phase";
 
 export type FormResult = "win" | "loss" | "draw";
 
@@ -51,19 +52,21 @@ export type EntryRound = {
 
 export type SeasonPhase = "upcoming" | "drafting" | "season" | "completed";
 
-const DRAFTING_STATUSES = ["IN_PROGRESS", "PAUSED"];
-const STARTED_STATUSES = [...DRAFTING_STATUSES, "COMPLETED"];
+export function seasonPhase(phase: TournamentPhase): SeasonPhase {
+  if (phase === "completed") return "completed";
+  if (phase === "matches") return "season";
+  if (phase === "drafting") return "drafting";
+  return "upcoming";
+}
 
-export function seasonPhase(
-  completedAt: Date | null | undefined,
-  poolStatuses: string[],
+export function teamSeasonPhase(
+  phase: TournamentPhase,
+  poolStatus: string | undefined,
 ): SeasonPhase {
-  if (completedAt) return "completed";
-  if (poolStatuses.some((status) => DRAFTING_STATUSES.includes(status)))
-    return "drafting";
-  if (poolStatuses.every((status) => !STARTED_STATUSES.includes(status)))
-    return "upcoming";
-  return "season";
+  if (phase !== "drafting" || !poolStatus) return seasonPhase(phase);
+  if (poolStatus === "COMPLETED") return "season";
+  if (poolStatus === "PRE_DRAFT") return "upcoming";
+  return "drafting";
 }
 
 const FORM_LENGTH = 5;
