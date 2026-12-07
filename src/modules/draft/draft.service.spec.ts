@@ -1,6 +1,7 @@
 jest.mock("agenda", () => ({}));
 
 import { TransactionRunner } from "@core/database/transaction-runner";
+import { ErrorCodes } from "@core/pdz-error-codes";
 import {
   DraftCount,
   Tier,
@@ -35,6 +36,7 @@ jest.mock("./domain/pick-order", () => ({
   getDraftOrder: jest.fn(),
   getCurrentPickingTeam: jest.fn(),
   isPreDraftStatus: (status: string) => status === "PRE_DRAFT",
+  orderHidden: jest.requireActual("./domain/pick-order").orderHidden,
 }));
 jest.mock("./domain/tier-cost", () => ({
   ...jest.requireActual("./domain/tier-cost"),
@@ -317,6 +319,67 @@ describe("DraftService", () => {
       expect(result[0][0].pokemon).toEqual({ id: "pikachu", name: "Pikachu" });
       expect(result[1][0].pokemon).toBeUndefined();
     });
+
+    it("names slots Team 1, Team 2 until a random order is drawn", async () => {
+      const teamA = buildTeam({ teamName: "A" });
+      const teamB = buildTeam({ teamName: "B" });
+      const draft = buildDraft({
+        teams: [teamA, teamB],
+        status: "PRE_DRAFT",
+        useRandomSeeding: true,
+        orderDrawnAt: null,
+      });
+      draftRepo.findTournament.mockResolvedValue(buildTournament());
+      draftRepo.findDraft.mockResolvedValue(draft);
+      mockedGetDraftOrder.mockReturnValue([teamA, teamB]);
+
+      const result = await service.getOrder("league-1", "tournament-1", "draft-1", undefined);
+
+      expect(result[0].map((p: any) => p.teamName)).toEqual(["Team 1", "Team 2"]);
+      expect(result[1].map((p: any) => p.teamName)).toEqual(["Team 2", "Team 1"]);
+    });
+  });
+
+  describe("drawOrder", () => {
+    it("refuses before the roster is locked", async () => {
+      draftRepo.findTournament.mockResolvedValue(buildTournament({ phase: "signups" }));
+      draftRepo.findDraft.mockResolvedValue(buildDraft({ status: "PRE_DRAFT", name: "Pool A" }));
+      draftEngine.drawOrder = jest.fn();
+
+      await expect(
+        service.drawOrder("league-1", "tournament-1", "draft-1", "auth0|owner"),
+      ).rejects.toMatchObject({ code: ErrorCodes.TOURNAMENT.WRONG_PHASE.code });
+      expect(draftEngine.drawOrder).not.toHaveBeenCalled();
+    });
+
+    it("refuses anyone who can't run drafts", async () => {
+      draftRepo.findTournament.mockResolvedValue(buildTournament({ phase: "roster-locked" }));
+      draftRepo.findDraft.mockResolvedValue(buildDraft({ status: "PRE_DRAFT", name: "Pool A" }));
+      draftEngine.drawOrder = jest.fn();
+
+      await expect(
+        service.drawOrder("league-1", "tournament-1", "draft-1", "auth0|stranger"),
+      ).rejects.toThrow();
+      expect(draftEngine.drawOrder).not.toHaveBeenCalled();
+    });
+
+    it("draws as the organizer once the roster is locked", async () => {
+      const tournament = buildTournament({ phase: "roster-locked" });
+      const draft = buildDraft({ status: "PRE_DRAFT", name: "Pool A" });
+      draftRepo.findTournament.mockResolvedValue(tournament);
+      draftRepo.findDraft.mockResolvedValue(draft);
+      draftEngine.drawOrder = jest.fn().mockResolvedValue(undefined);
+      mockedGetDraftDetails.mockResolvedValue({});
+
+      await service.drawOrder("league-1", "tournament-1", "draft-1", "auth0|owner");
+
+      expect(draftEngine.drawOrder).toHaveBeenCalledWith(
+        tournament,
+        draft,
+        "organizer",
+        "auth0|owner",
+      );
+    });
   });
 
   describe("blind drafts", () => {
@@ -551,7 +614,12 @@ describe("DraftService", () => {
         "league-1", "tournament-1", "draft-1", "auth0|owner", { state: "play" },
       );
 
-      expect(draftEngine.setDraftState).toHaveBeenCalledWith(tournament, draft, "play");
+      expect(draftEngine.setDraftState).toHaveBeenCalledWith(
+        tournament,
+        draft,
+        "play",
+        "auth0|owner",
+      );
       expect(result).toEqual({ message: "Timer set successfully." });
       expect(logWriter.record).not.toHaveBeenCalled();
     });

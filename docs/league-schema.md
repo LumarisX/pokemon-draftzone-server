@@ -68,8 +68,11 @@ erDiagram
         string status "PRE_DRAFT | IN_PROGRESS | PAUSED | COMPLETED"
         boolean sequentialTurns
         string orderProgression "snake | linear"
-        boolean useRandomSeeding "default true; order is a seeded shuffle recomputed per read"
-        ObjectId_array teamOrder "-> Team[]; only read when useRandomSeeding is false"
+        boolean useRandomSeeding "default true; drawn once, see Draft order"
+        ObjectId_array teamOrder "-> Team[]; the drawn or organizer-set order"
+        date orderDrawnAt "null until a random order is drawn"
+        string orderDrawTrigger "organizer | scheduled | start | legacy"
+        date orderRevealAt "scheduled draw, fires once the roster is locked"
         number counter "picks made so far"
         number pickVersion "optimistic-concurrency counter for picks"
         string picksVisibleTo "everyone | ownTeam"
@@ -254,10 +257,13 @@ last round. `Team.picks` is the auto-pick queue, not the roster.
 
 ## Draft order
 
-`getDraftOrder()` (`draft/domain/pick-order.ts`) is the only reader. With
-`useRandomSeeding` it shuffles the pool's teams (unsorted query order) with a seed taken
-from the pool's `_id`, recomputed on every read; nothing is drawn or stored. Without it,
-`teamOrder` gives the order and any team missing from it is appended.
+`getDraftOrder()` (`draft/domain/pick-order.ts`) is the only reader. A random pool is drawn
+once (`crypto`), stored in `teamOrder` with `orderDrawnAt` and `orderDrawTrigger`
+(organizer, scheduled, start, legacy), and revealed the moment it is drawn. Until then the
+order is hidden (`orderHidden`): the API sends no `teamOrder` and names slots Team 1, Team 2.
+A drawn or manual order reads `teamOrder`, appending any team missing from it. A pool that
+started before draws were stored and was never migrated falls back to the old id-seeded
+shuffle (`legacyShuffle`).
 
 ## The round axis
 

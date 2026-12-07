@@ -91,6 +91,11 @@ export type DraftStatusEvent = AudiencedEvent & {
   currentPick: ReturnType<typeof calculateCurrentPick>;
 };
 
+export type DraftOrderEvent = AudiencedEvent & {
+  teamOrder: string[];
+  orderDrawnAt: Date;
+};
+
 @Injectable()
 export class DraftEventsService {
   constructor(private readonly eventEmitter: EventEmitter2) {}
@@ -117,5 +122,9 @@ export class DraftEventsService {
 
   emitDraftStatus(payload: DraftStatusEvent): void {
     this.eventEmitter.emit("league.draft.status", payload);
+  }
+
+  emitDraftOrder(payload: DraftOrderEvent): void {
+    this.eventEmitter.emit("league.draft.order", payload);
   }
 }

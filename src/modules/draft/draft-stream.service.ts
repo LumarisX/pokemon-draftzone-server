@@ -22,6 +22,7 @@ import {
 import {
   DraftAddedEvent,
   DraftCompletedEvent,
+  DraftOrderEvent,
   DraftCounterEvent,
   DraftEventAudience,
   DraftPickUpdatedEvent,
@@ -177,5 +178,10 @@ export class DraftStreamService {
   @OnEvent("league.draft.completed")
   onDraftCompleted(payload: DraftCompletedEvent) {
     this.publish("league.draft.completed", payload);
+  }
+
+  @OnEvent("league.draft.order")
+  onDraftOrder(payload: DraftOrderEvent) {
+    this.publish("league.draft.order", payload);
   }
 }

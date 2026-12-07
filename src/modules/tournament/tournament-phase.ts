@@ -140,8 +140,14 @@ export const PHASE_RULES = {
     role: "manageDrafts",
   },
   "draft-order": {
+    phases: ["setup", "signups", "roster-locked", "drafting"],
+    role: "manageDrafts",
+    pools: ["forming"],
+  },
+  "draw-order": {
     phases: ["roster-locked", "drafting"],
     role: "manageDrafts",
+    pools: ["forming"],
   },
   "start-pool": { phases: ["roster-locked", "drafting"], role: "manageDrafts" },
   "draft-picks": { phases: ["drafting", "matches"], pools: ["drafting"] },

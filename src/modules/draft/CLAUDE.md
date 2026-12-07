@@ -19,6 +19,17 @@ sequential pool a team owes `draftCount.max - pickLog.length` picks while it can
 the pool is Done or Playing (`makeup-picks` in `PHASE_RULES`). `turnState` lists those teams
 in `canDraftTeams`/`canDraftCounts`. Coaches can't remove picks from a completed pool.
 
+**Order draw** (2026-12-07): a random pool's order is drawn once with `crypto`
+(`drawTeamOrder`) and revealed the same moment, all at once (owner: no paced reveal yet).
+Three triggers: Reveal Now (`POST order/draw`), the pool's `orderRevealAt` (an agenda
+job plus the minute sweep; it fires only while `draw-order` allows, so a reveal time that
+passes before Lock Roster fires once the roster is locked), and Start, which draws first
+if nothing was drawn. All share `applyDraw` inside the draft transaction, which posts the
+order to Discord, emits `league.draft.order` and logs it. Before the draw nobody sees the
+order, organizers included. A drawn order is never redrawn: an organizer can hand-edit it
+(the badge reads Edited by Organizer) but not switch back to random. A team that joins a
+drawn pool later gets a random slot (`seatLateTeams`), logged.
+
 **Snipes** (2026-12-04): a drafted Pokémon stays in other teams' queues (the client marks
 it taken; auto-pick skips it). The pick stores how many queues held it (`pickLog.snipes`),
 and the draft keeps the running `snipeCount`.

@@ -78,6 +78,7 @@ function buildService(
   const draftRepo = {
     findById: jest.fn().mockResolvedValue(null),
     findRunningTimed: jest.fn().mockResolvedValue(runningDrafts),
+    findDueReveals: jest.fn().mockResolvedValue([]),
     findPopulatedById: jest.fn(async (id: string) =>
       runningDrafts.find((draft) => String(draft._id) === id),
     ),

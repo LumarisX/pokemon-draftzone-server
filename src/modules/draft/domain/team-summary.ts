@@ -10,6 +10,7 @@ import { TypeName } from "@pkmn/data";
 import {
   getDocumentId,
   getDraftOrder,
+  orderHidden,
   getPokemonIdFromDraft,
 } from "./pick-order";
 import { turnState } from "./turn-state";
@@ -198,8 +199,12 @@ export async function getDraftDetails(
     picksBlind: picksAreBlind(draft),
     canSeeAllPicks: canSeeAllPicks(tournament, draft, userId),
     allowRemovals: draft.allowRemovals,
-    teamOrder: initialTeamOrder.map((team) => team._id),
+    teamOrder: orderHidden(draft)
+      ? []
+      : initialTeamOrder.map((team) => team._id),
     useRandomSeeding: draft.useRandomSeeding,
+    orderDrawnAt: draft.orderDrawnAt ?? null,
+    orderRevealAt: draft.orderRevealAt ?? null,
     channelId: draft.channelId,
     rounds: numberOfRounds,
     minDraftCount: tournament.draftCount.min,

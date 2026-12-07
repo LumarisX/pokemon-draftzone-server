@@ -282,6 +282,7 @@ function setup() {
       draft.status === "IN_PROGRESS" && !draft.noTimer ? [draft] : [],
     ),
     findById: jest.fn(async () => draft),
+    findDueReveals: jest.fn(async () => []),
     findPopulatedById: jest.fn(async () => draft),
   };
   const hostedTournamentRepo = {

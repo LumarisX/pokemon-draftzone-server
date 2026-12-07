@@ -256,6 +256,16 @@ export class DraftController {
     );
   }
 
+  @Post("order/draw")
+  async drawOrder(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @Param("poolSlug") poolSlug: string,
+    @User() sub: string,
+  ) {
+    return this.draftService.drawOrder(leagueSlug, tournamentSlug, poolSlug, sub);
+  }
+
   @Post("current-pick")
   async setCurrentPick(
     @Param("leagueSlug") leagueSlug: string,

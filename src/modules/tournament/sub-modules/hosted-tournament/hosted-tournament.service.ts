@@ -1177,6 +1177,21 @@ export class HostedTournamentService {
     return decided;
   }
 
+  private async seatInDrawnOrders(
+    tournament: HostedTournament,
+    sub: string,
+    poolIds: Types.ObjectId[],
+  ) {
+    const unique = [...new Set(poolIds.map(String))];
+    const placed = await this.draftRepo.seatLateTeams(unique);
+    for (const { pool, team, position } of placed)
+      await this.logWriter.record(tournament, sub, {
+        type: "pool.changed",
+        summary: `Drew pick ${position + 1} of ${pool.name} for ${team.teamName} at random`,
+        target: { kind: "pool", id: pool.slug, name: pool.name },
+      });
+  }
+
   private async seatTeam(
     tournament: HostedTournament,
     application: TournamentApplicationDocument,
@@ -1213,6 +1228,7 @@ export class HostedTournamentService {
       summary: `Approved ${application.name}'s sign-up as ${shownName}${placement}`,
       target: { kind: "team", id: team.slug, name: shownName },
     });
+    if (pool) await this.seatInDrawnOrders(tournament, sub, [pool._id]);
 
     const coach = await this.coachRepo.create({
       _id: coachId,
@@ -1653,6 +1669,13 @@ export class HostedTournamentService {
       for (const { team, draftId, status } of planned) {
         await this.teamRepo.update(team._id, { draftId, status });
       }
+      await this.seatInDrawnOrders(
+        tournament,
+        sub,
+        planned.flatMap(({ team, draftId }) =>
+          [team.draftId, draftId].filter((id): id is Types.ObjectId => !!id),
+        ),
+      );
       if (changes.length)
         await this.logWriter.record(tournament, sub, {
           type: "teams.assigned",

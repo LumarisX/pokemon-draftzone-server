@@ -6,6 +6,7 @@ import {
   calculateTeamTimer,
   cancelSkipTime,
   canTeamDraft,
+  drawTeamOrder,
   generatePickOrder,
   getCurrentPickingTeam,
   getCurrentPositionInRound,
@@ -15,7 +16,9 @@ import {
   getPokemonIdFromDraft,
   isAlreadyDrafted,
   isPreDraftStatus,
+  orderHidden,
   picksUntilTurn,
+  seatLateTeams,
 } from "./pick-order";
 
 function buildTeam(overrides: Record<string, unknown> = {}) {
@@ -76,6 +79,37 @@ describe("isPreDraftStatus", () => {
   });
 });
 
+describe("drawTeamOrder", () => {
+  it("shuffles with the random source it is given", () => {
+    const picks = [0, 1, 0];
+    const order = drawTeamOrder(["a", "b", "c", "d"], () => picks.shift()!);
+
+    expect(order).toEqual(["c", "d", "b", "a"]);
+  });
+
+  it("keeps every team exactly once", () => {
+    const ids = ["a", "b", "c", "d", "e", "f"];
+
+    expect([...drawTeamOrder(ids)].sort()).toEqual(ids);
+  });
+});
+
+describe("seatLateTeams", () => {
+  it("drops teams that left and seats new ones at a random slot", () => {
+    const result = seatLateTeams(["a", "b", "c"], ["a", "c", "d"], () => 1);
+
+    expect(result.order).toEqual(["a", "d", "c"]);
+    expect(result.seated).toEqual([{ id: "d", position: 1 }]);
+  });
+
+  it("changes nothing when the pool is unchanged", () => {
+    const result = seatLateTeams(["b", "a"], ["a", "b"]);
+
+    expect(result.order).toEqual(["b", "a"]);
+    expect(result.seated).toEqual([]);
+  });
+});
+
 describe("getDraftOrder", () => {
   it("returns the same array reference when there's only one team", () => {
     const teams = [buildTeam()];
@@ -91,7 +125,38 @@ describe("getDraftOrder", () => {
     expect(getDraftOrder(draft)).toBe(teams);
   });
 
-  it("deterministically shuffles teams based on the draft's own id", () => {
+  it("lists an undrawn random pool by name before the draft starts", () => {
+    const teams = [
+      buildTeam({ teamName: "Charlie" }),
+      buildTeam({ teamName: "Alpha" }),
+      buildTeam({ teamName: "Bravo" }),
+    ];
+    const draft = buildDraft({ teams, useRandomSeeding: true, status: "PRE_DRAFT" });
+
+    expect(getDraftOrder(draft).map((t: any) => t.teamName)).toEqual([
+      "Alpha",
+      "Bravo",
+      "Charlie",
+    ]);
+    expect(orderHidden(draft)).toBe(true);
+  });
+
+  it("uses the drawn order once a random pool is drawn", () => {
+    const teamA = buildTeam({ teamName: "A" });
+    const teamB = buildTeam({ teamName: "B" });
+    const draft = buildDraft({
+      teams: [teamA, teamB],
+      useRandomSeeding: true,
+      status: "PRE_DRAFT",
+      orderDrawnAt: new Date(),
+      teamOrder: [teamB._id, teamA._id],
+    });
+
+    expect(getDraftOrder(draft).map((t: any) => t.teamName)).toEqual(["B", "A"]);
+    expect(orderHidden(draft)).toBe(false);
+  });
+
+  it("falls back to the old shuffle for a pool that started before draws were stored", () => {
     const teamA = buildTeam({ _id: new Types.ObjectId("000000000000000000000001"), teamName: "A" });
     const teamB = buildTeam({ _id: new Types.ObjectId("000000000000000000000002"), teamName: "B" });
     const teamC = buildTeam({ _id: new Types.ObjectId("000000000000000000000003"), teamName: "C" });

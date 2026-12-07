@@ -1,6 +1,7 @@
 import { PopulatedDraft, PopulatedTeam } from "@modules/draft/draft.repository";
 import { PickLogEntity } from "@modules/team/team.schema";
 import mongoose from "mongoose";
+import { randomInt } from "node:crypto";
 
 export function getPokemonIdFromDraft(pick: PickLogEntity): string {
   return pick.pokemon.id;
@@ -18,26 +19,83 @@ export function isPreDraftStatus(status: string): boolean {
   return status === "PRE_DRAFT";
 }
 
+export type RandomIndex = (below: number) => number;
+
+const cryptoIndex: RandomIndex = (below) => randomInt(below);
+
+type OrderState = {
+  status: string;
+  useRandomSeeding?: boolean;
+  orderDrawnAt?: Date | null;
+};
+
+export function orderHidden(draft: OrderState): boolean {
+  return (
+    !!draft.useRandomSeeding &&
+    !draft.orderDrawnAt &&
+    isPreDraftStatus(draft.status)
+  );
+}
+
+export function drawTeamOrder(
+  teamIds: readonly string[],
+  pick: RandomIndex = cryptoIndex,
+): string[] {
+  const order = [...teamIds];
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = pick(i + 1);
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  return order;
+}
+
+export function seatLateTeams(
+  order: readonly string[],
+  present: readonly string[],
+  pick: RandomIndex = cryptoIndex,
+): { order: string[]; seated: { id: string; position: number }[] } {
+  const here = new Set(present);
+  const next = order.filter((id) => here.has(id));
+  const late = present.filter((id) => !next.includes(id));
+  for (const id of late) next.splice(pick(next.length + 1), 0, id);
+  return {
+    order: next,
+    seated: late.map((id) => ({ id, position: next.indexOf(id) })),
+  };
+}
+
+function storedOrder(draft: PopulatedDraft): PopulatedTeam[] {
+  if (!draft.teamOrder?.length) return draft.teams;
+
+  const teamsById = new Map(
+    draft.teams.map((team) => [getDocumentId(team), team]),
+  );
+  const ordered = draft.teamOrder
+    .map((id) => teamsById.get(id.toString()))
+    .filter((team): team is PopulatedTeam => !!team);
+  const orderedIds = new Set(ordered.map((team) => getDocumentId(team)));
+  const remaining = draft.teams.filter(
+    (team) => !orderedIds.has(getDocumentId(team)),
+  );
+
+  return [...ordered, ...remaining];
+}
+
+function byName(teams: PopulatedTeam[]): PopulatedTeam[] {
+  return [...teams].sort((a, b) =>
+    (a.teamName ?? "").localeCompare(b.teamName ?? ""),
+  );
+}
+
 export function getDraftOrder(draft: PopulatedDraft): PopulatedTeam[] {
   if (draft.teams.length <= 1) return draft.teams;
+  if (!draft.useRandomSeeding || draft.orderDrawnAt)
+    return storedOrder(draft);
+  if (isPreDraftStatus(draft.status)) return byName(draft.teams);
+  return legacyShuffle(draft);
+}
 
-  if (!draft.useRandomSeeding) {
-    if (!draft.teamOrder?.length) return draft.teams;
-
-    const teamsById = new Map(
-      draft.teams.map((team) => [getDocumentId(team), team]),
-    );
-    const ordered = draft.teamOrder
-      .map((id) => teamsById.get(id.toString()))
-      .filter((team): team is PopulatedTeam => !!team);
-    const orderedIds = new Set(ordered.map((team) => getDocumentId(team)));
-    const remaining = draft.teams.filter(
-      (team) => !orderedIds.has(getDocumentId(team)),
-    );
-
-    return [...ordered, ...remaining];
-  }
-
+export function legacyShuffle(draft: PopulatedDraft): PopulatedTeam[] {
   let seed = 0;
   const draftId = draft._id.toString();
   for (let i = 0; i < draftId.length; i++) {

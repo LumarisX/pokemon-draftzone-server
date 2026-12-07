@@ -27,7 +27,8 @@ import {
   SetDraftOrderDto,
   UpdateDraftSettingsDto,
 } from "./draft.dto";
-import { DraftDocument, DraftEntity } from "./draft.schema";
+import { DraftDocument, DraftEntity, OrderDrawTrigger } from "./draft.schema";
+import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
 import { draftAudience, DraftEventsService } from "./draft-events.service";
 import { duplicatesAllowed, picksAreBlind } from "./domain/pick-visibility";
 import type { DraftPickUpdatedEvent } from "./draft-events.service";
@@ -35,12 +36,15 @@ import {
   calculateTeamTimer,
   cancelSkipTime,
   canTeamDraft,
+  drawTeamOrder,
   getCurrentPickingTeam,
   getCurrentRound,
   getDocumentId,
+  getDraftOrder,
   getPokemonIdFromDraft,
   getTeamPickSlot,
   isPreDraftStatus,
+  orderHidden,
 } from "./domain/pick-order";
 import {
   canBeDrafted,
@@ -82,6 +86,13 @@ const typeColorMap = new Map<TypeName, number>([
 ]);
 
 const DEFAULT_CLIENT_URL = "https://pokemondraftzone.com";
+
+const DRAW_SUMMARY: Record<OrderDrawTrigger, string> = {
+  organizer: "Revealed the draft order for",
+  scheduled: "Revealed the draft order at the scheduled time for",
+  start: "Drew the draft order when the draft started in",
+  legacy: "Recorded the draft order for",
+};
 
 const WRITE_CONFLICT = 112;
 
@@ -164,6 +175,7 @@ export class DraftEngineService {
     private readonly agendaService: AgendaService,
     private readonly configService: ConfigService,
     private readonly tournamentRepo: HostedTournamentRepository,
+    private readonly logWriter: TournamentLogWriter,
   ) {}
 
   private async advanceTournamentPhase(
@@ -586,7 +598,10 @@ export class DraftEngineService {
       .findOneAndUpdate(
         { _id: draft._id },
         { $inc: { pickVersion: 1 } },
-        { session, projection: { counter: 1, status: 1, skipTime: 1 } },
+        {
+          session,
+          projection: { counter: 1, status: 1, skipTime: 1, orderDrawnAt: 1 },
+        },
       )
       .lean()
       .exec();
@@ -603,7 +618,12 @@ export class DraftEngineService {
     let result: T;
     try {
       const fresh = await this.lockDraft(draft, session);
-      if (fresh.counter !== draft.counter || fresh.status !== draft.status)
+      if (
+        fresh.counter !== draft.counter ||
+        fresh.status !== draft.status ||
+        (fresh.orderDrawnAt?.getTime() ?? 0) !==
+          (draft.orderDrawnAt?.getTime() ?? 0)
+      )
         throw new PDZError(ErrorCodes.DRAFT.CHANGED);
       result = await work(session);
       await session.commitTransaction();
@@ -1447,6 +1467,7 @@ export class DraftEngineService {
     tournament: PopulatedTournament,
     draft: PopulatedDraft,
     state: string,
+    actor = "system",
   ) {
     if (!isDraftStateAction(state)) return;
     if (!this.assertTransition(draft, state)) return;
@@ -1455,6 +1476,8 @@ export class DraftEngineService {
     const counterBeforeAction = draft.counter;
 
     await this.inDraftTransaction(draft, async (session) => {
+      if (state === "play" && draft.sequentialTurns && orderHidden(draft))
+        this.applyDraw(tournament, draft, "start", actor, session);
       if (state === "play") await this.play(tournament, draft, session);
       else if (state === "pause") this.pause(draft, session);
       else await this.completeDraft(tournament, draft, session);
@@ -1626,6 +1649,7 @@ export class DraftEngineService {
       draft.draftStart = dto.draftStart ? new Date(dto.draftStart) : undefined;
     if (dto.draftEnd !== undefined)
       draft.draftEnd = dto.draftEnd ? new Date(dto.draftEnd) : undefined;
+    if (dto.orderRevealAt !== undefined) this.setRevealTime(draft, dto.orderRevealAt);
 
     if (
       draft.draftStart &&
@@ -1637,7 +1661,105 @@ export class DraftEngineService {
       });
     }
 
+    if (
+      (dto.orderRevealAt !== undefined || dto.draftStart !== undefined) &&
+      draft.orderRevealAt &&
+      draft.draftStart &&
+      draft.orderRevealAt > draft.draftStart
+    )
+      throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
+        reason: "The order would be revealed after drafting opens. Move one of them.",
+      });
+
     await draft.save();
+    if (dto.orderRevealAt !== undefined)
+      await this.agendaService.syncOrderReveal(tournament, draft);
+  }
+
+  private setRevealTime(draft: PopulatedDraft, value: string | null) {
+    const at = value ? new Date(value) : null;
+    if (at && at.getTime() !== draft.orderRevealAt?.getTime()) {
+      if (!draft.sequentialTurns || !orderHidden(draft))
+        throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
+          reason: "Only a random order that hasn't been drawn can be revealed later.",
+        });
+      if (at.getTime() <= Date.now())
+        throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
+          reason: "Pick a reveal time in the future.",
+        });
+    }
+    draft.orderRevealAt = at;
+  }
+
+  async drawOrder(
+    tournament: PopulatedTournament,
+    draft: PopulatedDraft,
+    trigger: "organizer" | "scheduled",
+    actor: string,
+  ) {
+    assertWhen(tournament, "draw-order", [draft]);
+    if (!draft.sequentialTurns)
+      throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
+        reason: "Teams in this pool don't take turns, so there's no order to draw.",
+      });
+    if (!draft.useRandomSeeding)
+      throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
+        reason: "An organizer sets this pool's order.",
+      });
+    if (draft.orderDrawnAt)
+      throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
+        reason: "This pool's order was already drawn.",
+      });
+    if (draft.teams.length < 2)
+      throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
+        reason: "A pool needs two teams before its order is drawn.",
+      });
+
+    await this.inDraftTransaction(draft, async (session) => {
+      this.applyDraw(tournament, draft, trigger, actor, session);
+      await draft.save({ session });
+    });
+  }
+
+  private applyDraw(
+    tournament: PopulatedTournament,
+    draft: PopulatedDraft,
+    trigger: OrderDrawTrigger,
+    actor: string,
+    session: ClientSession,
+  ) {
+    const order = drawTeamOrder(draft.teams.map((team) => getDocumentId(team)));
+    draft.teamOrder = order.map((id) => new Types.ObjectId(id));
+    draft.orderDrawnAt = new Date();
+    draft.orderDrawTrigger = trigger;
+    draft.orderRevealAt = null;
+
+    const teams = getDraftOrder(draft);
+    const names = teams.map((team, index) => `${index + 1}. ${team.teamName}`);
+    queueSideEffect(session, async () => {
+      await this.agendaService.cancelOrderReveal(draft);
+      this.draftEvents.emitDraftOrder({
+        tournamentSlug: tournament.slug,
+        poolSlug: draft.slug,
+        audience: {},
+        teamOrder: order,
+        orderDrawnAt: draft.orderDrawnAt!,
+      });
+      await this.logWriter.record(tournament, actor, {
+        type: "pool.changed",
+        summary: `${DRAW_SUMMARY[trigger]} ${draft.name}`,
+        target: { kind: "pool", id: draft.slug, name: draft.name },
+        details: {
+          changes: [
+            { field: "teamOrder", label: "Draft order", after: names.join(", ") },
+          ],
+        },
+      });
+      if (draft.channelId)
+        await this.discordService.sendMessage(draft.channelId, {
+          content: `**Draft order for ${draft.name}**, drawn at random:\n${names.join("\n")}`,
+        });
+    });
   }
 
   async cancelScheduledJobs(draft: PopulatedDraft): Promise<void> {
@@ -1658,13 +1780,18 @@ export class DraftEngineService {
     tournament: PopulatedTournament,
     draft: PopulatedDraft,
     dto: SetDraftOrderDto,
-  ) {
+  ): Promise<boolean> {
     if (!isPreDraftStatus(draft.status))
       throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
         reason: "Team order can only be changed before the draft starts.",
       });
 
     if (dto.useRandomSeeding) {
+      if (draft.useRandomSeeding) return false;
+      if (draft.orderDrawnAt)
+        throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
+          reason: "This order was already drawn, so it can't be drawn again.",
+        });
       draft.useRandomSeeding = true;
     } else {
       const validIds = new Set(
@@ -1683,11 +1810,19 @@ export class DraftEngineService {
           reason: "Order must include every team in the draft exactly once.",
         });
 
+      const current = getDraftOrder(draft).map((team) => getDocumentId(team));
+      const unchanged =
+        (!draft.useRandomSeeding || !!draft.orderDrawnAt) &&
+        current.every((id, index) => id === submitted[index]);
+      if (unchanged) return false;
       draft.useRandomSeeding = false;
+      draft.orderRevealAt = null;
       draft.teamOrder = submitted.map((id) => new Types.ObjectId(id));
     }
 
     await draft.save();
+    await this.agendaService.syncOrderReveal(tournament, draft);
+    return true;
   }
 
   async setNoTimer(

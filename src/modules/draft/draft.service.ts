@@ -16,6 +16,7 @@ import { TeamRepository } from "@modules/team/team.repository";
 import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
 import { canOnTeam } from "@modules/tournament/membership";
 import { assertCan, can } from "@modules/tournament/tournament-policy";
+import { assertAllowed } from "@modules/tournament/tournament-phase";
 import { Injectable } from "@nestjs/common";
 import { Types } from "mongoose";
 import { getLatestRoster } from "../stage/domain/roster";
@@ -30,6 +31,7 @@ import {
   getCurrentPickingTeam,
   getDraftOrder,
   isPreDraftStatus,
+  orderHidden,
 } from "./domain/pick-order";
 import { owedPicks } from "./domain/tier-cost";
 import { canSeeTeamPicks } from "./domain/pick-visibility";
@@ -187,6 +189,9 @@ export class DraftService {
     const orderProgression = draft.orderProgression;
     const numberOfRounds = tournament.draftCount.max;
     const initialTeamOrder = getDraftOrder(draft);
+    const hidden = orderHidden(draft);
+    const nameOf = (team: PopulatedTeam) =>
+      hidden ? `Team ${initialTeamOrder.indexOf(team) + 1}` : team.teamName;
 
     type DraftPick = {
       teamName: string;
@@ -206,7 +211,7 @@ export class DraftService {
       }
 
       for (const [index, team] of pickingOrder.entries()) {
-        const draftPick: DraftPick = { teamName: team.teamName };
+        const draftPick: DraftPick = { teamName: nameOf(team) };
         if (team.pickLog[round]) {
           if (canSeeTeamPicks(tournament, draft, team, sub)) {
             const pokemonId = team.pickLog[round].pokemon.id;
@@ -411,7 +416,7 @@ export class DraftService {
     const before = draft.status;
     const owed =
       dto.state === "finish" ? owedPicks(tournament, draft) : [];
-    await this.draftEngine.setDraftState(tournament, draft, dto.state);
+    await this.draftEngine.setDraftState(tournament, draft, dto.state, sub);
     const after = draft.status;
     if (before !== after && after === "COMPLETED")
       await this.logWriter.record(tournament, sub, {
@@ -662,16 +667,39 @@ export class DraftService {
       tournamentSlug,
       poolSlug,
     );
-    assertCan(tournament, sub, "manageDrafts");
+    assertAllowed(tournament, sub, "draft-order", [draft]);
 
-    await this.draftEngine.setDraftOrder(tournament, draft, dto);
-    await this.logWriter.record(tournament, sub, {
-      type: "pool.changed",
-      summary: dto.useRandomSeeding
-        ? `Set the draft order in ${draft.name} to random`
-        : `Set the draft order in ${draft.name}`,
-      target: { kind: "pool", id: draft.slug, name: draft.name },
-    });
+    const changed = await this.draftEngine.setDraftOrder(tournament, draft, dto);
+    if (changed)
+      await this.logWriter.record(tournament, sub, {
+        type: "pool.changed",
+        summary: dto.useRandomSeeding
+          ? `Set the draft order in ${draft.name} to random`
+          : draft.orderDrawnAt
+            ? `Edited the drawn draft order in ${draft.name}`
+            : `Set the draft order in ${draft.name}`,
+        target: { kind: "pool", id: draft.slug, name: draft.name },
+      });
+
+    const { tournament: freshTournament, draft: freshDraft } =
+      await this.loadContext(leagueSlug, tournamentSlug, poolSlug);
+    return getDraftDetails(freshTournament, freshDraft, sub);
+  }
+
+  async drawOrder(
+    leagueSlug: string,
+    tournamentSlug: string,
+    poolSlug: string,
+    sub: string,
+  ) {
+    const { tournament, draft } = await this.loadContext(
+      leagueSlug,
+      tournamentSlug,
+      poolSlug,
+    );
+    assertAllowed(tournament, sub, "draw-order", [draft]);
+
+    await this.draftEngine.drawOrder(tournament, draft, "organizer", sub);
 
     const { tournament: freshTournament, draft: freshDraft } =
       await this.loadContext(leagueSlug, tournamentSlug, poolSlug);

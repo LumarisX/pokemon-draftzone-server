@@ -6,6 +6,14 @@ import { PICKS_VISIBLE_TO, PicksVisibleTo } from "./domain/pick-visibility";
 
 export type DraftDocument = HydratedDocument<DraftEntity>;
 
+export const ORDER_DRAW_TRIGGERS = [
+  "organizer",
+  "scheduled",
+  "start",
+  "legacy",
+] as const;
+export type OrderDrawTrigger = (typeof ORDER_DRAW_TRIGGERS)[number];
+
 @Schema({
   timestamps: true,
   collection: "leaguedrafts",
@@ -76,6 +84,15 @@ export class DraftEntity {
 
   @Prop({ type: [SchemaTypes.ObjectId], default: [] })
   teamOrder!: Types.ObjectId[];
+
+  @Prop({ type: Date, default: null })
+  orderDrawnAt?: Date | null;
+
+  @Prop({ type: String, enum: ORDER_DRAW_TRIGGERS })
+  orderDrawTrigger?: OrderDrawTrigger;
+
+  @Prop({ type: Date, default: null })
+  orderRevealAt?: Date | null;
 
   @Prop({ type: String, enum: PICKS_VISIBLE_TO, default: "everyone" })
   picksVisibleTo!: PicksVisibleTo;

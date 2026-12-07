@@ -9,6 +9,7 @@ import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model, Types } from "mongoose";
 import { DraftDocument, DraftEntity } from "./draft.schema";
+import { seatLateTeams } from "./domain/pick-order";
 
 export type { PopulatedTeam } from "@modules/team/team.repository";
 
@@ -88,6 +89,46 @@ export class DraftRepository {
         noTimer: { $ne: true },
       })
       .exec();
+  }
+
+  async findDueReveals(now: Date): Promise<DraftDocument[]> {
+    return this.draftModel
+      .find({
+        status: "PRE_DRAFT",
+        orderDrawnAt: null,
+        orderRevealAt: { $ne: null, $lte: now },
+      })
+      .select("_id")
+      .exec();
+  }
+
+  async seatLateTeams(
+    draftIds: (Types.ObjectId | string)[],
+  ): Promise<{ pool: DraftDocument; team: PopulatedTeam; position: number }[]> {
+    if (!draftIds.length) return [];
+    const pools = await this.draftModel
+      .find({
+        _id: { $in: draftIds },
+        status: "PRE_DRAFT",
+        orderDrawnAt: { $ne: null },
+      })
+      .exec();
+    const placed: { pool: DraftDocument; team: PopulatedTeam; position: number }[] = [];
+    for (const pool of pools) {
+      const teams = await this.teamRepo.findAllByDraft(pool._id);
+      const before = pool.teamOrder.map(String);
+      const { order, seated } = seatLateTeams(
+        before,
+        teams.map((team) => team._id.toString()),
+      );
+      if (order.join() === before.join()) continue;
+      pool.teamOrder = order.map((id) => new Types.ObjectId(id));
+      await pool.save();
+      const byId = new Map(teams.map((team) => [team._id.toString(), team]));
+      for (const { id, position } of seated)
+        placed.push({ pool, team: byId.get(id)!, position });
+    }
+    return placed;
   }
 
   async findManyByIds(

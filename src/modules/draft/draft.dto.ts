@@ -143,6 +143,10 @@ export class UpdateDraftSettingsDto {
   @IsDateString()
   @IsOptional()
   draftEnd?: string | null;
+
+  @IsDateString()
+  @IsOptional()
+  orderRevealAt?: string | null;
 }
 
 export class CreatePoolDto {

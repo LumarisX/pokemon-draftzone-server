@@ -187,6 +187,7 @@ describe("HostedTournamentService signup", () => {
     draftRepo = {
       findById: jest.fn(),
       findAllByTournament: jest.fn().mockResolvedValue([]),
+      seatLateTeams: jest.fn().mockResolvedValue([]),
     } as unknown as jest.Mocked<DraftRepository>;
     discordService = {
       findMember: jest.fn().mockResolvedValue(null),
@@ -3029,6 +3030,7 @@ describe("HostedTournamentService assignTeams", () => {
   let tournamentRepo: jest.Mocked<HostedTournamentRepository>;
   let teamRepo: jest.Mocked<TeamRepository>;
   let service: HostedTournamentService;
+  let seatLateTeams: jest.Mock;
   const LIVE_POOL_ID = new Types.ObjectId();
 
   let teams: {
@@ -3054,6 +3056,8 @@ describe("HostedTournamentService assignTeams", () => {
   beforeEach(() => {
     tournament = buildTournament({ maxTeams: 2 });
     teams = [];
+    seatLateTeams = jest.fn().mockResolvedValue([]);
+    (logWriter.record as jest.Mock).mockClear();
 
     teamRepo = {
       findAllByTournament: jest.fn(async () => teams),
@@ -3082,6 +3086,7 @@ describe("HostedTournamentService assignTeams", () => {
             status: "IN_PROGRESS",
           },
         ]),
+        seatLateTeams,
       } as unknown as DraftRepository,
       {} as StageRepository,
       {} as LeagueMatchupRepository,
@@ -3108,6 +3113,30 @@ describe("HostedTournamentService assignTeams", () => {
       draftId: POOL_ID,
       status: "approved",
     });
+  });
+
+  it("draws a slot for a team joining a pool whose order is already drawn", async () => {
+    const team = addTeam("approved");
+    seatLateTeams.mockResolvedValue([
+      {
+        pool: { slug: "pool-a", name: "Pool A" },
+        team: { teamName: team.teamName },
+        position: 2,
+      },
+    ]);
+
+    await service.assignTeams(LEAGUE_KEY, TOURNAMENT_KEY, ORGANIZER, [
+      { teamSlug: team.slug, poolSlug: "pool-a", status: "approved" },
+    ]);
+
+    expect(seatLateTeams).toHaveBeenCalledWith([POOL_ID.toString()]);
+    expect(logWriter.record).toHaveBeenCalledWith(
+      tournament,
+      ORGANIZER,
+      expect.objectContaining({
+        summary: `Drew pick 3 of Pool A for ${team.teamName} at random`,
+      }),
+    );
   });
 
   it("looks the teams up once, not once per assignment", async () => {
@@ -3313,6 +3342,7 @@ describe("HostedTournamentService teams", () => {
     const drafts = (overrides.drafts ?? []) as { _id: Types.ObjectId }[];
     const draftRepo = {
       findAllByTournament: jest.fn().mockResolvedValue(drafts),
+      seatLateTeams: jest.fn().mockResolvedValue([]),
       findById: jest.fn(async (id: Types.ObjectId) =>
         drafts.find((draft) => draft._id.equals(id)) ?? null,
       ),
@@ -3991,6 +4021,7 @@ describe("HostedTournamentService getInfo", () => {
     const tournament = buildTournament();
     draftRepo = {
       findAllByTournament: jest.fn().mockResolvedValue([]),
+      seatLateTeams: jest.fn().mockResolvedValue([]),
     } as unknown as jest.Mocked<DraftRepository>;
     teamRepo = {
       findManyByIds: jest.fn(),

@@ -18,6 +18,7 @@ type PoolSettings = {
   timerLength?: number | null;
   draftStart?: Date | string | null;
   draftEnd?: Date | string | null;
+  orderRevealAt?: Date | string | null;
 };
 
 type Field = {
@@ -54,6 +55,7 @@ const FIELDS: Field[] = [
   { key: "timerLength", label: "Pick timer length", show: minutes },
   { key: "draftStart", label: "Draft start", show: instant },
   { key: "draftEnd", label: "Draft end", show: instant },
+  { key: "orderRevealAt", label: "Order reveal", show: instant },
 ];
 
 export function snapshotPool(pool: PoolSettings): PoolSettings {
@@ -68,6 +70,7 @@ export function snapshotPool(pool: PoolSettings): PoolSettings {
     timerLength: pool.timerLength ?? null,
     draftStart: instant(pool.draftStart),
     draftEnd: instant(pool.draftEnd),
+    orderRevealAt: instant(pool.orderRevealAt),
   };
 }
 

@@ -1,5 +1,9 @@
 import { nullIfNotFound } from "@core/pdz-error";
-import { getCurrentPickingTeam } from "@modules/draft/domain/pick-order";
+import {
+  getCurrentPickingTeam,
+  orderHidden,
+} from "@modules/draft/domain/pick-order";
+import { phaseAllows } from "@modules/tournament/tournament-phase";
 import { DraftEngineService } from "@modules/draft/draft-engine.service";
 import {
   DraftRepository,
@@ -33,6 +37,9 @@ const SWEEP_INTERVAL_MS = 60 * 1000;
 const SKIP_PICK_JOB = "skip-draft-pick";
 const SKIP_REMINDER_JOB = "skip-draft-reminder";
 const DRAFT_JOB_NAMES = [SKIP_PICK_JOB, SKIP_REMINDER_JOB] as const;
+const ORDER_REVEAL_JOB = "reveal-draft-order";
+
+type RevealJobData = { tournamentId: string; draftId: string };
 
 type SkipJobData = {
   tournamentId: string;
@@ -74,6 +81,9 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     this.agenda.define(SKIP_REMINDER_JOB, (job: Job) =>
       this.handleSkipDraftReminder(job),
     );
+    this.agenda.define(ORDER_REVEAL_JOB, (job: Job) =>
+      this.handleOrderReveal(job),
+    );
 
     if (!this.isDev()) {
       this.agenda.define("cleanup-file-uploads", () =>
@@ -94,11 +104,12 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     await this.reconcileDraftJobs();
 
     await this.agenda.start();
+    await this.revealDueOrders();
 
-    this.sweepTimer = setInterval(
-      () => void this.ensureDraftJobs(),
-      SWEEP_INTERVAL_MS,
-    );
+    this.sweepTimer = setInterval(() => {
+      void this.ensureDraftJobs();
+      void this.revealDueOrders();
+    }, SWEEP_INTERVAL_MS);
     this.sweepTimer.unref?.();
 
     if (this.isDev()) {
@@ -310,6 +321,67 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     await this.discordService.sendMessage(draft.channelId, {
       content: `${teamName} (${coachLabel}) has 1 hour remaining!`,
     });
+  }
+
+  async syncOrderReveal(
+    tournament: Pick<PopulatedTournament, "id">,
+    draft: DraftDocument,
+  ) {
+    const draftId = this.draftIdOf(draft);
+    if (!draft.orderRevealAt || !orderHidden(draft)) {
+      await this.cancelOrderReveal(draft);
+      return;
+    }
+    const data: RevealJobData = { tournamentId: tournament.id, draftId };
+    await this.agenda
+      .create(ORDER_REVEAL_JOB, data)
+      .unique({ "data.draftId": draftId })
+      .schedule(draft.orderRevealAt)
+      .save();
+  }
+
+  async cancelOrderReveal(draft: DraftDocument) {
+    return this.removeDraftJobs(ORDER_REVEAL_JOB, this.draftIdOf(draft));
+  }
+
+  private async handleOrderReveal(job: Job) {
+    if (!this.draftJobsEnabled()) return;
+    const { draftId } = job.attrs.data as RevealJobData;
+    await this.revealIfDue(draftId);
+  }
+
+  async revealDueOrders(): Promise<number> {
+    if (!this.draftJobsEnabled()) return 0;
+    try {
+      const due = await this.draftRepo.findDueReveals(new Date());
+      let revealed = 0;
+      for (const draft of due)
+        if (await this.revealIfDue(this.draftIdOf(draft))) revealed += 1;
+      return revealed;
+    } catch (error) {
+      this.logger.error("Failed to reveal scheduled draft orders", error);
+      return 0;
+    }
+  }
+
+  private async revealIfDue(draftId: string): Promise<boolean> {
+    const draft = await nullIfNotFound(this.draftRepo.findPopulatedById(draftId));
+    if (!draft?.orderRevealAt || !orderHidden(draft)) return false;
+    if (draft.orderRevealAt.getTime() > Date.now() + SKIP_TIME_TOLERANCE_MS)
+      return false;
+    const tournament = await this.findPopulatedTournament(
+      String(draft.tournamentId),
+    );
+    if (!tournament || !phaseAllows(tournament, "draw-order")) return false;
+    try {
+      await this.draftEngine.drawOrder(tournament, draft, "scheduled", "system");
+      return true;
+    } catch (error) {
+      this.logger.warn(
+        `Could not reveal the scheduled order for draft ${draft.name}: ${error instanceof Error ? error.message : error}`,
+      );
+      return false;
+    }
   }
 
   private async handleCleanupFileUploads() {

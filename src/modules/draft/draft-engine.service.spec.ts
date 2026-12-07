@@ -17,15 +17,27 @@ import { DraftEngineService } from "./draft-engine.service";
 import { DraftEventsService } from "./draft-events.service";
 import { TeamRepository } from "../team/team.repository";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
+import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
 
-const draftsById = new Map<string, { counter: number; status: string }>();
+const draftsById = new Map<
+  string,
+  { counter: number; status: string; orderDrawnAt?: Date | null }
+>();
 
 function buildFakeDraftModel() {
   return {
     findOneAndUpdate: jest.fn((filter: { _id: Types.ObjectId }) => {
       const draft = draftsById.get(filter._id.toString());
-      const state = draft
-        ? { counter: draft.counter, status: draft.status }
+      const state: {
+        counter: number;
+        status: string;
+        orderDrawnAt?: Date | null;
+      } | null = draft
+        ? {
+            counter: draft.counter,
+            status: draft.status,
+            orderDrawnAt: draft.orderDrawnAt,
+          }
         : null;
       return { lean: () => ({ exec: async () => state }) };
     }),
@@ -146,6 +158,7 @@ describe("DraftEngineService", () => {
   let fakeConnection: jest.Mocked<Connection>;
   let fakeDraftModel: ReturnType<typeof buildFakeDraftModel>;
   let tournamentRepo: jest.Mocked<HostedTournamentRepository>;
+  let logWriter: jest.Mocked<TournamentLogWriter>;
 
   beforeEach(() => {
     draftsById.clear();
@@ -167,11 +180,17 @@ describe("DraftEngineService", () => {
       emitDraftCompleted: jest.fn(),
       emitDraftSkip: jest.fn(),
       emitDraftStatus: jest.fn(),
+      emitDraftOrder: jest.fn(),
     } as unknown as jest.Mocked<DraftEventsService>;
     agendaService = {
       cancelSkipPick: jest.fn().mockResolvedValue(undefined),
       resumeSkipPick: jest.fn().mockResolvedValue(undefined),
+      syncOrderReveal: jest.fn().mockResolvedValue(undefined),
+      cancelOrderReveal: jest.fn().mockResolvedValue(0),
     } as unknown as jest.Mocked<AgendaService>;
+    logWriter = {
+      record: jest.fn().mockResolvedValue(undefined),
+    } as unknown as jest.Mocked<TournamentLogWriter>;
     fakeDraftModel = buildFakeDraftModel();
     fakeConnection = {
       startSession: jest.fn(),
@@ -188,6 +207,7 @@ describe("DraftEngineService", () => {
       agendaService,
       configService,
       tournamentRepo,
+      logWriter,
     );
 
     fakeSession = buildFakeSession();
@@ -2308,6 +2328,244 @@ describe("DraftEngineService", () => {
         order,
       );
       expect(draft.save).toHaveBeenCalled();
+    });
+
+    it("marks a drawn order as edited when an organizer reorders it", async () => {
+      const teamA = buildTeam({ teamName: "A" });
+      const teamB = buildTeam({ teamName: "B" });
+      const drawnAt = new Date("2026-12-01T00:00:00Z");
+      const draft = buildDraft({
+        teams: [teamA, teamB],
+        status: "PRE_DRAFT",
+        useRandomSeeding: true,
+        orderDrawnAt: drawnAt,
+        teamOrder: [teamA._id, teamB._id],
+      });
+
+      const changed = await engine.setDraftOrder(buildTournament(), draft, {
+        useRandomSeeding: false,
+        order: [teamB._id.toString(), teamA._id.toString()],
+      });
+
+      expect(changed).toBe(true);
+      expect(draft.useRandomSeeding).toBe(false);
+      expect(draft.orderDrawnAt).toBe(drawnAt);
+    });
+
+    it("leaves a drawn order alone when it is saved unchanged", async () => {
+      const teamA = buildTeam({ teamName: "A" });
+      const teamB = buildTeam({ teamName: "B" });
+      const draft = buildDraft({
+        teams: [teamA, teamB],
+        status: "PRE_DRAFT",
+        useRandomSeeding: true,
+        orderDrawnAt: new Date(),
+        teamOrder: [teamB._id, teamA._id],
+      });
+
+      const changed = await engine.setDraftOrder(buildTournament(), draft, {
+        useRandomSeeding: false,
+        order: [teamB._id.toString(), teamA._id.toString()],
+      });
+
+      expect(changed).toBe(false);
+      expect(draft.useRandomSeeding).toBe(true);
+      expect(draft.save).not.toHaveBeenCalled();
+    });
+
+    it("won't draw an edited order again", async () => {
+      const draft = buildDraft({
+        teams: [buildTeam(), buildTeam()],
+        status: "PRE_DRAFT",
+        useRandomSeeding: false,
+        orderDrawnAt: new Date(),
+      });
+
+      await expect(
+        engine.setDraftOrder(buildTournament(), draft, { useRandomSeeding: true }),
+      ).rejects.toThrow("This order was already drawn, so it can't be drawn again.");
+    });
+  });
+
+  describe("drawing the order", () => {
+    function undrawnPool(teamCount = 3) {
+      return buildDraft({
+        teams: Array.from({ length: teamCount }, (_, index) =>
+          buildTeam({ teamName: `Team ${String.fromCharCode(65 + index)}` }),
+        ),
+        status: "PRE_DRAFT",
+        useRandomSeeding: true,
+        orderDrawnAt: null,
+        channelId: "123456789012345678",
+      });
+    }
+
+    it("draws, posts and logs the order when an organizer reveals it", async () => {
+      const draft = undrawnPool();
+      const tournament = buildTournament({ phase: "roster-locked" });
+
+      await engine.drawOrder(tournament, draft, "organizer", "auth0|organizer");
+
+      const ids = draft.teams.map((team: { _id: Types.ObjectId }) => team._id.toString());
+      const drawn = draft.teamOrder.map((id: Types.ObjectId) => id.toString());
+      expect([...drawn].sort()).toEqual([...ids].sort());
+      expect(draft.orderDrawnAt).toBeInstanceOf(Date);
+      expect(draft.orderDrawTrigger).toBe("organizer");
+      expect(draftEvents.emitDraftOrder).toHaveBeenCalledWith(
+        expect.objectContaining({ poolSlug: "spring-draft", teamOrder: drawn }),
+      );
+      expect(discordService.sendMessage).toHaveBeenCalledWith(
+        "123456789012345678",
+        expect.objectContaining({
+          content: expect.stringContaining("**Draft order for Spring Draft**"),
+        }),
+      );
+      expect(logWriter.record).toHaveBeenCalledWith(
+        tournament,
+        "auth0|organizer",
+        expect.objectContaining({
+          summary: "Revealed the draft order for Spring Draft",
+        }),
+      );
+      expect(agendaService.cancelOrderReveal).toHaveBeenCalledWith(draft);
+    });
+
+    it("refuses before the roster is locked", async () => {
+      const draft = undrawnPool();
+
+      await expect(
+        engine.drawOrder(buildTournament({ phase: "signups" }), draft, "organizer", "auth0|organizer"),
+      ).rejects.toMatchObject({ code: ErrorCodes.TOURNAMENT.WRONG_PHASE.code });
+      expect(draft.orderDrawnAt).toBeNull();
+    });
+
+    it("never draws twice", async () => {
+      const draft = undrawnPool();
+      draft.orderDrawnAt = new Date();
+
+      await expect(
+        engine.drawOrder(buildTournament({ phase: "roster-locked" }), draft, "scheduled", "system"),
+      ).rejects.toThrow("This pool's order was already drawn.");
+    });
+
+    it("refuses a pool an organizer orders by hand", async () => {
+      const draft = undrawnPool();
+      draft.useRandomSeeding = false;
+
+      await expect(
+        engine.drawOrder(buildTournament({ phase: "roster-locked" }), draft, "organizer", "auth0|organizer"),
+      ).rejects.toThrow("An organizer sets this pool's order.");
+    });
+
+    it("draws first when the draft starts on a hidden order", async () => {
+      const draft = undrawnPool(2);
+
+      await engine.setDraftState(
+        buildTournament({ phase: "roster-locked" }),
+        draft,
+        "play",
+        "auth0|organizer",
+      );
+
+      expect(draft.orderDrawTrigger).toBe("start");
+      expect(draft.teamOrder).toHaveLength(2);
+      expect(draft.status).toBe("IN_PROGRESS");
+      expect(logWriter.record).toHaveBeenCalledWith(
+        expect.anything(),
+        "auth0|organizer",
+        expect.objectContaining({
+          summary: "Drew the draft order when the draft started in Spring Draft",
+        }),
+      );
+    });
+
+    it("keeps a drawn order when the draft starts", async () => {
+      const draft = undrawnPool(2);
+      const drawnAt = new Date("2026-12-01T00:00:00Z");
+      draft.orderDrawnAt = drawnAt;
+      draft.teamOrder = [draft.teams[1]._id, draft.teams[0]._id];
+
+      await engine.setDraftState(buildTournament({ phase: "roster-locked" }), draft, "play");
+
+      expect(draft.orderDrawnAt).toBe(drawnAt);
+      expect(logWriter.record).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("scheduling the reveal", () => {
+    function hiddenPool(overrides: Record<string, unknown> = {}) {
+      return buildDraft({
+        teams: [buildTeam(), buildTeam()],
+        status: "PRE_DRAFT",
+        useRandomSeeding: true,
+        orderDrawnAt: null,
+        ...overrides,
+      });
+    }
+
+    it("saves a future reveal time and schedules it", async () => {
+      const draft = hiddenPool();
+      const at = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+      await engine.updateSettings(buildTournament(), draft, { orderRevealAt: at });
+
+      expect(draft.orderRevealAt).toEqual(new Date(at));
+      expect(agendaService.syncOrderReveal).toHaveBeenCalledWith(
+        expect.anything(),
+        draft,
+      );
+    });
+
+    it("refuses a time in the past", async () => {
+      const draft = hiddenPool();
+
+      await expect(
+        engine.updateSettings(buildTournament(), draft, {
+          orderRevealAt: new Date(Date.now() - 1000).toISOString(),
+        }),
+      ).rejects.toThrow("Pick a reveal time in the future.");
+    });
+
+    it("refuses once the order is drawn", async () => {
+      const draft = hiddenPool({ orderDrawnAt: new Date() });
+
+      await expect(
+        engine.updateSettings(buildTournament(), draft, {
+          orderRevealAt: new Date(Date.now() + 60_000).toISOString(),
+        }),
+      ).rejects.toThrow("Only a random order that hasn't been drawn can be revealed later.");
+    });
+
+    it("refuses a reveal after drafting opens", async () => {
+      const draft = hiddenPool({
+        draftStart: new Date(Date.now() + 30 * 60 * 1000),
+      });
+
+      await expect(
+        engine.updateSettings(buildTournament(), draft, {
+          orderRevealAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        }),
+      ).rejects.toThrow("The order would be revealed after drafting opens. Move one of them.");
+    });
+
+    it("clears the reveal time when an organizer takes over the order", async () => {
+      const teamA = buildTeam();
+      const teamB = buildTeam();
+      const draft = hiddenPool({
+        teams: [teamA, teamB],
+        orderRevealAt: new Date(Date.now() + 60_000),
+      });
+
+      await engine.setDraftOrder(buildTournament(), draft, {
+        useRandomSeeding: false,
+        order: [teamB._id.toString(), teamA._id.toString()],
+      });
+
+      expect(draft.orderRevealAt).toBeNull();
+      expect(agendaService.syncOrderReveal).toHaveBeenCalledWith(
+        expect.anything(),
+        draft,
+      );
     });
   });
 });
