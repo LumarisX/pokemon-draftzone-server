@@ -36,8 +36,7 @@ jest.mock("./domain/pick-order", () => ({
   getDraftOrder: jest.fn(),
   getCurrentPickingTeam: jest.fn(),
   isPreDraftStatus: (status: string) => status === "PRE_DRAFT",
-  orderHidden: jest.requireActual("./domain/pick-order").orderHidden,
-}));
+  orderHidden: jest.requireActual("./domain/pick-order").orderHidden,}));
 jest.mock("./domain/tier-cost", () => ({
   ...jest.requireActual("./domain/tier-cost"),
   owedPicks: jest.fn().mockReturnValue([]),

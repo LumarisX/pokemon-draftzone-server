@@ -271,6 +271,11 @@ describe("getDraftDetails", () => {
     expect(result.poolName).toBe("Spring Draft");
     expect(result.orderProgression).toBe("snake");
     expect(result.rounds).toBe(3);
+    expect(result.roundSeats).toEqual([
+      [0, 1],
+      [1, 0],
+      [0, 1],
+    ]);
     expect(result.teams).toHaveLength(2);
     expect(result.teams[0].name).toBe("A");
     expect(result.canDraft).toEqual([teamA._id.toString()]);

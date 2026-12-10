@@ -16,6 +16,7 @@ import {
 } from "class-validator";
 import { Type } from "class-transformer";
 import { PICKS_VISIBLE_TO, PicksVisibleTo } from "./domain/pick-visibility";
+import { ORDER_PROGRESSIONS, OrderProgression } from "./domain/progression";
 
 export class DraftPickDto {
   @IsString()
@@ -110,9 +111,9 @@ export class UpdateDraftSettingsDto {
   @IsOptional()
   channelId?: string | null;
 
-  @IsIn(["snake", "linear"])
+  @IsIn(ORDER_PROGRESSIONS)
   @IsOptional()
-  orderProgression?: "snake" | "linear";
+  orderProgression?: OrderProgression;
 
   @IsBoolean()
   @IsOptional()

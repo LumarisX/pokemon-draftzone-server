@@ -3,6 +3,7 @@ import { HostedTournamentEntity } from "@modules/tournament/sub-modules/hosted-t
 import { Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
 import { HydratedDocument, SchemaTypes, Types } from "mongoose";
 import { PICKS_VISIBLE_TO, PicksVisibleTo } from "./domain/pick-visibility";
+import { ORDER_PROGRESSIONS, OrderProgression } from "./domain/progression";
 
 export type DraftDocument = HydratedDocument<DraftEntity>;
 
@@ -46,8 +47,12 @@ export class DraftEntity {
   @Prop({ default: true })
   sequentialTurns!: boolean;
 
-  @Prop({ type: String, enum: ["snake", "linear"], default: "snake" })
-  orderProgression!: "snake" | "linear";
+  @Prop({
+    type: String,
+    enum: ORDER_PROGRESSIONS,
+    default: "snake",
+  })
+  orderProgression!: OrderProgression;
 
   @Prop()
   remainingTime?: number;

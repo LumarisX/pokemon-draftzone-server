@@ -2,6 +2,7 @@ import { PopulatedDraft, PopulatedTeam } from "@modules/draft/draft.repository";
 import { PickLogEntity } from "@modules/team/team.schema";
 import mongoose from "mongoose";
 import { randomInt } from "node:crypto";
+import { OrderProgression, roundOrder } from "./progression";
 
 export function getPokemonIdFromDraft(pick: PickLogEntity): string {
   return pick.pokemon.id;
@@ -89,8 +90,7 @@ function byName(teams: PopulatedTeam[]): PopulatedTeam[] {
 
 export function getDraftOrder(draft: PopulatedDraft): PopulatedTeam[] {
   if (draft.teams.length <= 1) return draft.teams;
-  if (!draft.useRandomSeeding || draft.orderDrawnAt)
-    return storedOrder(draft);
+  if (!draft.useRandomSeeding || draft.orderDrawnAt) return storedOrder(draft);
   if (isPreDraftStatus(draft.status)) return byName(draft.teams);
   return legacyShuffle(draft);
 }
@@ -116,20 +116,14 @@ export function legacyShuffle(draft: PopulatedDraft): PopulatedTeam[] {
   return shuffled;
 }
 
-export function generatePickOrder(
-  initialTeamOrder: PopulatedTeam[],
+export function generatePickOrder<T>(
+  initialTeamOrder: readonly T[],
   numberOfRounds: number,
-  orderProgression: "snake" | "linear",
-): PopulatedTeam[] {
-  const pickOrder: PopulatedTeam[] = [];
-  for (let r = 0; r < numberOfRounds; r++) {
-    let currentRoundOrder = [...initialTeamOrder];
-    if (orderProgression === "snake" && r % 2 === 1) {
-      currentRoundOrder.reverse();
-    }
-    pickOrder.push(...currentRoundOrder);
-  }
-  return pickOrder;
+  orderProgression: OrderProgression,
+): T[] {
+  return Array.from({ length: numberOfRounds }, (_, round) =>
+    roundOrder(initialTeamOrder, round, orderProgression),
+  ).flat();
 }
 
 export function calculateCanDraft(
@@ -244,19 +238,11 @@ export function getCurrentPickingTeam(
   if (!teams || teams.length === 0) return null;
   if (!turnsRemain(draft, rounds)) return null;
 
-  const currentRound = getCurrentRound(draft);
-  const currentPositionInRound = getCurrentPositionInRound(draft);
-
-  let pickingOrder = [...teams];
-  if (draft.orderProgression === "snake" && currentRound % 2 === 1) {
-    pickingOrder.reverse();
-  }
-
-  if (currentPositionInRound >= pickingOrder.length) {
-    return null;
-  }
-
-  return pickingOrder[currentPositionInRound];
+  return (
+    roundOrder(teams, getCurrentRound(draft), draft.orderProgression)[
+      getCurrentPositionInRound(draft)
+    ] ?? null
+  );
 }
 
 export function picksUntilTurn(
@@ -278,17 +264,13 @@ export function getTeamPickSlot(
   team: PopulatedTeam,
   pickIndex: number,
 ): { round: number; position: number } {
-  const teams = getDraftOrder(draft);
   const teamId = getDocumentId(team);
-  const position = teams.findIndex((t) => getDocumentId(t) === teamId);
-  if (position === -1) return { round: pickIndex, position: -1 };
-
-  const reversed =
-    draft.orderProgression === "snake" && pickIndex % 2 === 1;
-  return {
-    round: pickIndex,
-    position: reversed ? teams.length - 1 - position : position,
-  };
+  const position = roundOrder(
+    getDraftOrder(draft),
+    pickIndex,
+    draft.orderProgression,
+  ).findIndex((t) => getDocumentId(t) === teamId);
+  return { round: pickIndex, position };
 }
 
 export function calculateTeamTimer(
@@ -310,29 +292,15 @@ export async function canTeamDraft(
   if (!draft.sequentialTurns) return true;
   if (!turnsRemain(draft, rounds)) return true;
 
-  const teams = getDraftOrder(draft);
-  const teamsCount = teams.length;
-  const currentRound = Math.floor(draft.counter / draft.teams.length);
-  const currentPositionInRound = draft.counter % teamsCount;
-
-  let pickingOrder = [...teams];
-  if (draft.orderProgression === "snake" && currentRound % 2 === 1) {
-    pickingOrder.reverse();
-  }
-  const teamIndexInPickingOrder = pickingOrder.findIndex((t) =>
-    t._id.equals(team._id),
-  );
-  let pickCount: number;
-  if (
-    teamIndexInPickingOrder !== -1 &&
-    teamIndexInPickingOrder <= currentPositionInRound
-  ) {
-    pickCount = currentRound + 1;
-  } else {
-    pickCount = currentRound;
-  }
-  const teamSize = team.pickLog.length;
-  return teamSize < pickCount;
+  const teamId = getDocumentId(team);
+  const turnsSoFar = generatePickOrder(
+    getDraftOrder(draft),
+    rounds,
+    draft.orderProgression,
+  )
+    .slice(0, draft.counter + 1)
+    .filter((t) => getDocumentId(t) === teamId).length;
+  return team.pickLog.length < turnsSoFar;
 }
 
 export function isAlreadyDrafted(draft: PopulatedDraft, pokemonId: string) {

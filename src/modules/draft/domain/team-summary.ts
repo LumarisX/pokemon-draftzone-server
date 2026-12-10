@@ -7,6 +7,7 @@ import {
   PopulatedTournament,
 } from "@modules/draft/draft.repository";
 import { TypeName } from "@pkmn/data";
+import { draftSeats } from "./progression";
 import {
   getDocumentId,
   getDraftOrder,
@@ -207,6 +208,11 @@ export async function getDraftDetails(
     orderRevealAt: draft.orderRevealAt ?? null,
     channelId: draft.channelId,
     rounds: numberOfRounds,
+    roundSeats: draftSeats(
+      initialTeamOrder.length,
+      numberOfRounds,
+      draft.orderProgression,
+    ),
     minDraftCount: tournament.draftCount.min,
     tierRequirements: enforceableTierRequirements(tournament).map(
       (requirement) => ({

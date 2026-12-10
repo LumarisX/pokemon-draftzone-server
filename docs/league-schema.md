@@ -67,7 +67,7 @@ erDiagram
         ObjectId tournamentId FK "-> HostedTournament"
         string status "PRE_DRAFT | IN_PROGRESS | PAUSED | COMPLETED"
         boolean sequentialTurns
-        string orderProgression "snake | linear"
+        string orderProgression "snake | linear | thuemorse"
         boolean useRandomSeeding "default true; drawn once, see Draft order"
         ObjectId_array teamOrder "-> Team[]; the drawn or organizer-set order"
         date orderDrawnAt "null until a random order is drawn"
@@ -219,22 +219,22 @@ erDiagram
 
 ## Collections
 
-| Entity | Collection |
-| --- | --- |
-| League | `leagues` |
-| LeagueOrganizerInvite | `leagueorganizerinvites` |
-| HostedTournament | `leaguetournaments` |
-| Draft (a pool) | `leaguedrafts` |
-| Team | `leagueteams` |
-| Coach | `leaguecoaches` |
-| TournamentApplication | `tournamentapplications` |
-| Stage | `leaguestages` |
-| LeagueMatchup | `leaguematchups` |
-| TierList / revisions | `leaguetierlists` / `tierlistrevisions` |
-| TournamentLog | `tournamentlogs` |
-| TournamentMessage | `tournamentmessages` |
+| Entity                       | Collection                              |
+| ---------------------------- | --------------------------------------- |
+| League                       | `leagues`                               |
+| LeagueOrganizerInvite        | `leagueorganizerinvites`                |
+| HostedTournament             | `leaguetournaments`                     |
+| Draft (a pool)               | `leaguedrafts`                          |
+| Team                         | `leagueteams`                           |
+| Coach                        | `leaguecoaches`                         |
+| TournamentApplication        | `tournamentapplications`                |
+| Stage                        | `leaguestages`                          |
+| LeagueMatchup                | `leaguematchups`                        |
+| TierList / revisions         | `leaguetierlists` / `tierlistrevisions` |
+| TournamentLog                | `tournamentlogs`                        |
+| TournamentMessage            | `tournamentmessages`                    |
 | RankingBallot / grade events | `rankingballots` / `rankinggradeevents` |
-| TeamIdentity | `teamidentities` |
+| TeamIdentity                 | `teamidentities`                        |
 
 ## People: application → coach → team
 

@@ -33,6 +33,7 @@ import {
   isPreDraftStatus,
   orderHidden,
 } from "./domain/pick-order";
+import { roundOrder } from "./domain/progression";
 import { owedPicks } from "./domain/tier-cost";
 import { canSeeTeamPicks } from "./domain/pick-visibility";
 import { summarizePool } from "./domain/pool-overview";
@@ -186,7 +187,6 @@ export class DraftService {
       poolSlug,
     );
 
-    const orderProgression = draft.orderProgression;
     const numberOfRounds = tournament.draftCount.max;
     const initialTeamOrder = getDraftOrder(draft);
     const hidden = orderHidden(draft);
@@ -204,11 +204,11 @@ export class DraftService {
 
     for (let round = 0; round < numberOfRounds; round++) {
       const currentRound: DraftPick[] = [];
-      let pickingOrder = [...initialTeamOrder];
-
-      if (orderProgression === "snake" && round % 2 === 1) {
-        pickingOrder.reverse();
-      }
+      const pickingOrder = roundOrder(
+        initialTeamOrder,
+        round,
+        draft.orderProgression,
+      );
 
       for (const [index, team] of pickingOrder.entries()) {
         const draftPick: DraftPick = { teamName: nameOf(team) };
