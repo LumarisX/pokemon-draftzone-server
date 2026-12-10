@@ -698,7 +698,11 @@ describe("DraftService", () => {
 
       const result = await service.skipPick("league-1", "tournament-1", "draft-1", "auth0|owner");
 
-      expect(draftEngine.skipCurrentPick).toHaveBeenCalledWith(tournament, draft);
+      expect(draftEngine.skipCurrentPick).toHaveBeenCalledWith(
+        tournament,
+        draft,
+        "organizer",
+      );
       expect(result).toEqual({ message: "Skip successful." });
     });
 

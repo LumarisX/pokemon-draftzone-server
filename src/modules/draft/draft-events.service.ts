@@ -45,6 +45,8 @@ export type DraftAddedEvent = AudiencedEvent & {
     id: string;
     name: string;
     draft: DraftPickSummary[];
+    skipCount: number;
+    turnLength: number;
   };
   currentPick: ReturnType<typeof calculateCurrentPick>;
 };

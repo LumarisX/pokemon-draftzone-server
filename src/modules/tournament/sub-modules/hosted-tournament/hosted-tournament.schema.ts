@@ -1,4 +1,9 @@
 import { generateSlug } from "@core/slug";
+import {
+  DEFAULT_SKIP_PENALTY,
+  SKIP_PENALTIES,
+  SkipPenalty,
+} from "@modules/draft/domain/draft-clock";
 import { LeagueEntity } from "@modules/league/league.schema";
 import { TIEBREAKERS, Tiebreaker } from "@modules/stage/domain/scoring";
 import {
@@ -306,6 +311,18 @@ export const TournamentMatchSettingsSchema = SchemaFactory.createForClass(
   TournamentMatchSettingsEntity,
 );
 
+@Schema({ _id: false })
+export class TournamentDraftClockEntity {
+  @Prop({ type: String, enum: SKIP_PENALTIES, default: DEFAULT_SKIP_PENALTY })
+  skipPenalty!: SkipPenalty;
+
+  @Prop({ default: false })
+  penaltyWearsOff!: boolean;
+}
+export const TournamentDraftClockSchema = SchemaFactory.createForClass(
+  TournamentDraftClockEntity,
+);
+
 export type HostedTournamentDocument = HydratedDocument<HostedTournamentEntity>;
 
 @Schema({
@@ -453,6 +470,9 @@ export class HostedTournamentEntity {
 
   @Prop({ type: TournamentMatchSettingsSchema })
   matchSettings?: TournamentMatchSettingsEntity;
+
+  @Prop({ type: TournamentDraftClockSchema })
+  draftClock?: TournamentDraftClockEntity;
 
   @Prop({ default: 0 })
   logSeq!: number;

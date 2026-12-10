@@ -202,7 +202,6 @@ export type CheckContext = {
   finishedByOrganizer: boolean;
   serverUpSince: number | null;
   skipGraceMs: number;
-  organizerSkips: number;
 };
 
 const SETTLE_MS = 1500;
@@ -225,7 +224,6 @@ export class Checker {
     counter: number;
     teamId: string;
     skips: number;
-    organizerSkips: number;
   } | null = null;
 
   constructor(
@@ -343,8 +341,7 @@ export class Checker {
 
     const watch = this.stuckWatch;
     if (watch) {
-      const autoSkips =
-        snapshot.skips - watch.skips - (context.organizerSkips - watch.organizerSkips);
+      const autoSkips = snapshot.skips - watch.skips;
       if (autoSkips > 0)
         this.flag(
           "stuck-keeps-turn",
@@ -393,7 +390,6 @@ export class Checker {
           counter: snapshot.counter,
           teamId: onClockId!,
           skips: snapshot.skips,
-          organizerSkips: context.organizerSkips,
         };
     } else if (timed) {
       if (snapshot.skipTime === null)

@@ -34,7 +34,11 @@ import { draftAudience, DraftEventsService } from "./draft-events.service";
 import { duplicatesAllowed, picksAreBlind } from "./domain/pick-visibility";
 import type { DraftPickUpdatedEvent } from "./draft-events.service";
 import {
-  calculateTeamTimer,
+  describeTurnLength,
+  SkipCause,
+  turnLengthSeconds,
+} from "./domain/draft-clock";
+import {
   cancelSkipTime,
   canTeamDraft,
   drawTeamOrder,
@@ -258,8 +262,18 @@ export class DraftEngineService {
     return Number.isFinite(scale) && scale > 0 ? scale : 1;
   }
 
-  private turnSeconds(draft: PopulatedDraft, skipCount: number): number {
-    return calculateTeamTimer(draft.timerLength, skipCount) * this.clockScale();
+  private turnSeconds(
+    tournament: PopulatedTournament,
+    draft: PopulatedDraft,
+    skipCount: number,
+  ): number {
+    return (
+      turnLengthSeconds(
+        draft.timerLength,
+        skipCount,
+        tournament.draftClock.skipPenalty,
+      ) * this.clockScale()
+    );
   }
 
   private setTurnClock(
@@ -279,7 +293,7 @@ export class DraftEngineService {
       draft.turnLength = undefined;
       return;
     }
-    const fullLength = this.turnSeconds(draft, team.skipCount || 0);
+    const fullLength = this.turnSeconds(tournament, draft, team.skipCount || 0);
     const length = seconds ?? fullLength;
     if (seconds === undefined || draft.turnLength === undefined)
       draft.turnLength = fullLength;
@@ -475,6 +489,9 @@ export class DraftEngineService {
         !isOrganizerOverride,
       );
 
+      if (this.wearsOffSkip(tournament, currentDraft, currentTeam, makeup, actor))
+        currentTeam.skipCount -= 1;
+
       const picker = pickerFor(currentTeam, actor);
       const snipeCount = this.countSnipes(
         currentDraft,
@@ -551,6 +568,12 @@ export class DraftEngineService {
             id: currentTeamId,
             name: currentTeam.teamName,
             draft: draftPicks,
+            skipCount: currentTeam.skipCount || 0,
+            turnLength: turnLengthSeconds(
+              currentDraft.timerLength,
+              currentTeam.skipCount || 0,
+              tournament.draftClock.skipPenalty,
+            ),
           },
           ...turnState(tournament, currentDraft),
         });
@@ -594,6 +617,21 @@ export class DraftEngineService {
       session.endSession();
       await flushSideEffects(session);
     }
+  }
+
+  private wearsOffSkip(
+    tournament: PopulatedTournament,
+    draft: PopulatedDraft,
+    team: PopulatedTeam,
+    makeup: boolean,
+    actor: string | undefined,
+  ): boolean {
+    if (!tournament.draftClock.penaltyWearsOff || !(team.skipCount > 0))
+      return false;
+    if (makeup || draft.status !== "IN_PROGRESS" || draft.noTimer) return false;
+    if (actor && !actingCoach(team, actor, "draft")) return false;
+    const onClock = this.onClockTeam(tournament, draft);
+    return !!onClock && onClock._id.equals(team._id);
   }
 
   private async lockDraft(draft: PopulatedDraft, session: ClientSession) {
@@ -1015,9 +1053,29 @@ export class DraftEngineService {
     );
   }
 
+  private skipMessage(
+    tournament: PopulatedTournament,
+    draft: PopulatedDraft,
+    teamName: string,
+    tag: string | null | undefined,
+    cause: SkipCause,
+    skips: { before: number; after: number },
+  ): string {
+    if (cause === "organizer")
+      return `An organizer skipped ${tag ?? teamName}'s turn.`;
+    const penalty = tournament.draftClock.skipPenalty;
+    const before = turnLengthSeconds(draft.timerLength, skips.before, penalty);
+    const after = turnLengthSeconds(draft.timerLength, skips.after, penalty);
+    const skipped = `${teamName} (${tag ?? "coach"}) was skipped!`;
+    return after < before
+      ? `${skipped} Their turns are now ${describeTurnLength(after)}.`
+      : skipped;
+  }
+
   async skipCurrentPick(
     tournament: PopulatedTournament,
     draft: PopulatedDraft,
+    cause: SkipCause,
     expected: ExpectedTurn = { counter: draft.counter },
   ): Promise<SkipOutcome> {
     if (draft.status !== "IN_PROGRESS" || draft.counter !== expected.counter)
@@ -1043,9 +1101,11 @@ export class DraftEngineService {
 
       const fullTeam = await this.teamRepo.findByIdOrNull(team._id);
       const teamName = fullTeam?.teamName || "Unknown Team";
+      const skipsBefore = fullTeam?.skipCount || 0;
+      const skipsAfter = cause === "clock" ? skipsBefore + 1 : skipsBefore;
 
-      if (fullTeam) {
-        fullTeam.skipCount = (fullTeam.skipCount || 0) + 1;
+      if (fullTeam && skipsAfter !== skipsBefore) {
+        fullTeam.skipCount = skipsAfter;
         await fullTeam.save({ session });
         const teamIndex = draft.teams.findIndex((t) =>
           t._id.equals(fullTeam._id),
@@ -1053,9 +1113,7 @@ export class DraftEngineService {
         if (teamIndex !== -1) draft.teams[teamIndex] = fullTeam;
       }
 
-      const newTimerLength = fullTeam
-        ? this.turnSeconds(draft, fullTeam.skipCount)
-        : draft.timerLength;
+      const newTimerLength = this.turnSeconds(tournament, draft, skipsAfter);
 
       queueSideEffect(session, async () => {
         this.draftEvents.emitDraftSkip({
@@ -1063,14 +1121,21 @@ export class DraftEngineService {
           poolSlug: draft.slug,
           audience: draftAudience(draft),
           teamName,
-          skipCount: fullTeam?.skipCount || 1,
+          skipCount: skipsAfter,
           newTimerLength,
         });
 
         if (draft.channelId) {
           const coachMention = await this.coachTag(fullTeam);
           await this.discordService.sendMessage(draft.channelId, {
-            content: `${teamName} (${coachMention ?? "coach"}) was skipped!`,
+            content: this.skipMessage(
+              tournament,
+              draft,
+              teamName,
+              coachMention,
+              cause,
+              { before: skipsBefore, after: skipsAfter },
+            ),
           });
         }
       });
@@ -1237,6 +1302,33 @@ export class DraftEngineService {
     if (!currentTeam) return;
 
     await this.inDraftTransaction(draft, async (session) => {
+      this.setTurnClock(tournament, draft, currentTeam);
+      await draft.save({ session });
+      queueSideEffect(session, async () => {
+        await this.agendaService.resumeSkipPick(tournament, draft);
+        this.emitCounter(tournament, draft, currentTeam);
+      });
+    });
+  }
+
+  async setSkipCount(
+    tournament: PopulatedTournament,
+    draft: PopulatedDraft,
+    team: PopulatedTeam,
+    skipCount: number,
+  ) {
+    const currentTeam =
+      draft.teams.find((t: PopulatedTeam) => t._id.equals(team._id)) ?? team;
+    if ((currentTeam.skipCount || 0) === skipCount) return;
+
+    await this.inDraftTransaction(draft, async (session) => {
+      currentTeam.skipCount = skipCount;
+      await currentTeam.save({ session });
+
+      const onClock = this.onClockTeam(tournament, draft);
+      if (!onClock || !onClock._id.equals(currentTeam._id)) return;
+      if (draft.status !== "IN_PROGRESS" && draft.status !== "PAUSED") return;
+
       this.setTurnClock(tournament, draft, currentTeam);
       await draft.save({ session });
       queueSideEffect(session, async () => {

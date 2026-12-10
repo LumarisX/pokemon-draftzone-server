@@ -62,6 +62,7 @@ function buildTournament(overrides: Record<string, unknown> = {}) {
     draftCount: new DraftCount({ min: 1, max: 3 }),
     pointTotal: 100,
     tierRequirements: [],
+    draftClock: { skipPenalty: "half", penaltyWearsOff: false },
     ...overrides,
   } as any;
 }
@@ -208,6 +209,16 @@ describe("getTeamsWithCoachStatus", () => {
 
     expect(result[0].timezone).toBe("Europe/London");
     expect(result[0].skipCount).toBe(3);
+  });
+
+  it("gives each team its turn length after the skip penalty", async () => {
+    const team = buildTeam({ coach: { auth0Id: "auth0|coach-1" }, skipCount: 2 });
+    const draft = { teams: [team], timerLength: 3600 } as any;
+    const tournament = buildTournament();
+
+    const result = await getTeamsWithCoachStatus(draft, tournament, undefined, 3);
+
+    expect(result[0].turnLength).toBe(900);
   });
 });
 

@@ -14,6 +14,10 @@ import { StageDocument } from "@modules/stage/stage.schema";
 import { TournamentPhase } from "@modules/tournament/tournament-phase";
 import { DraftCount } from "@modules/tier-list/tier-list.domain";
 import {
+  DraftClockRules,
+  draftClockRules,
+} from "@modules/draft/domain/draft-clock";
+import {
   rolesOf,
   StaffMember,
   TournamentRole,
@@ -235,6 +239,7 @@ export class HostedTournament {
   prizeSplit: PrizeShare[];
   adSettings?: TournamentAdSettings;
   matchSettings?: TournamentMatchSettings;
+  draftClock: DraftClockRules;
 
   constructor(props: {
     id: string;
@@ -282,6 +287,7 @@ export class HostedTournament {
     prizeSplit?: PrizeShare[];
     adSettings?: TournamentAdSettings;
     matchSettings?: TournamentMatchSettings;
+    draftClock?: Partial<DraftClockRules>;
   }) {
     this.id = props.id;
     this.name = props.name;
@@ -328,6 +334,7 @@ export class HostedTournament {
     this.prizeSplit = props.prizeSplit ?? [];
     this.adSettings = props.adSettings;
     this.matchSettings = props.matchSettings;
+    this.draftClock = draftClockRules(props.draftClock);
   }
 
   get hasTierList(): boolean {

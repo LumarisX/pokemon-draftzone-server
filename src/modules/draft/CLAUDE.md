@@ -34,4 +34,13 @@ drawn pool later gets a random slot (`seatLateTeams`), logged.
 it taken; auto-pick skips it). The pick stores how many queues held it (`pickLog.snipes`),
 and the draft keeps the running `snipeCount`.
 
+**Skip penalty** (2026-12-10): turn length is `turnLengthSeconds` in `domain/draft-clock.ts`,
+the one place for it: the pool's `timerLength` shortened by the tournament's
+`draftClock.skipPenalty` per skip, never under `MIN_TURN_SECONDS` (60). Only the clock
+running out adds a skip (`skipCurrentPick(..., "clock")`); the organizer Skip button and a
+queued auto-pick never do. With `draftClock.penaltyWearsOff`, a pick the team's own coach
+or queue makes on its turn takes one off; catch-up and organizer picks don't. Organizers set
+a team's count with `POST teams/:teamId/skips`, which restarts that team's clock if it is
+on it. Plan for pause hours and the time bank: client `docs/draft-timer-plan.md`.
+
 `npm run sim:draft` exercises all of this end to end; see `tools/CLAUDE.md`.

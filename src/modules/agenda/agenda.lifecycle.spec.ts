@@ -404,11 +404,14 @@ describe("AgendaService with a real Agenda job processor", () => {
 
     await waitFor(() => draftEngine.skipCurrentPick.mock.calls.length >= 1, TURN_MS * 8);
 
-    const [, , expected] = draftEngine.skipCurrentPick.mock.calls[0] as unknown as [
+    const [, , cause, expected] = draftEngine.skipCurrentPick.mock
+      .calls[0] as unknown as [
       unknown,
       unknown,
+      string,
       { counter: number; skipTime: Date },
     ];
+    expect(cause).toBe("clock");
     expect(expected.counter).toBe(0);
     expect(expected.skipTime.getTime()).toBe(scheduledFor);
   });

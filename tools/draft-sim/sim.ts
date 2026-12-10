@@ -195,14 +195,13 @@ async function main(): Promise<void> {
   const checker = new Checker(rules, world);
   const poolPath = `/leagues/${world.leagueSlug}/tournaments/${world.tournamentSlug}/pools/${world.poolSlug}`;
   const streamPath = `/leagues/${world.leagueSlug}/tournaments/${world.tournamentSlug}/draft-events`;
-  const turnSeconds = Math.max(30, world.timerLength) * options.scale;
+  const turnSeconds = Math.max(60, world.timerLength) * options.scale;
 
   let view: View | null = null;
   let snapshot: Snapshot | null = null;
   let finishedByOrganizer = false;
   const organizerTouched = new Set<string>();
   const organizerGrants = new Map<string, number>();
-  const organizerSkips = { count: 0 };
   const highWater = new Map<string, number>();
   const stats = new Map<string, number>();
 
@@ -217,7 +216,6 @@ async function main(): Promise<void> {
     serverUp: () => serverUpSince !== null,
     organizerTouched,
     organizerGrants,
-    organizerSkips,
     markFinished: () => {
       finishedByOrganizer = true;
     },
@@ -356,7 +354,6 @@ async function main(): Promise<void> {
           finishedByOrganizer,
           serverUpSince,
           skipGraceMs: 12_000,
-          organizerSkips: organizerSkips.count,
         });
         if (next.pickVersion !== lastVersion) {
           lastVersion = next.pickVersion;
@@ -446,7 +443,6 @@ async function main(): Promise<void> {
     finishedByOrganizer,
     serverUpSince,
     skipGraceMs: 12_000,
-    organizerSkips: organizerSkips.count,
   }, true);
 
   const boardWarnings: string[] = [];

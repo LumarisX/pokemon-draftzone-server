@@ -8,6 +8,7 @@ import {
 } from "@modules/draft/draft.repository";
 import { TypeName } from "@pkmn/data";
 import { draftSeats } from "./progression";
+import { turnLengthSeconds } from "./draft-clock";
 import {
   getDocumentId,
   getDraftOrder,
@@ -54,6 +55,7 @@ export type TeamWithCoachStatus = {
   pointTotal: number;
   timezone?: string;
   skipCount: number;
+  turnLength: number;
   picksHidden: boolean;
   pickCount: number;
 };
@@ -149,6 +151,11 @@ export async function getTeamsWithCoachStatus(
         pointTotal: picksHidden ? 0 : pointTotal,
         timezone: coach.timezone,
         skipCount: team.skipCount || 0,
+        turnLength: turnLengthSeconds(
+          draft.timerLength,
+          team.skipCount || 0,
+          tournament.draftClock.skipPenalty,
+        ),
         picksHidden,
         pickCount: team.pickLog.length,
       };

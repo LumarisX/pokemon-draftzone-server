@@ -28,7 +28,6 @@ export type SimContext = {
   serverUp: () => boolean;
   organizerTouched: Set<string>;
   organizerGrants: Map<string, number>;
-  organizerSkips: { count: number };
   markFinished: () => void;
   turnSeconds: number;
   stats: Map<string, number>;
@@ -588,10 +587,7 @@ export class OrganizerBot {
   private readonly stuckTeamIds = new Set<string>();
 
   private async skip() {
-    this.context.organizerSkips.count += 1;
-    const result = await this.actor.call("skip", "POST", `${this.context.poolPath}/skip`);
-    if (!result.ok) this.context.organizerSkips.count -= 1;
-    return result;
+    return this.actor.call("skip", "POST", `${this.context.poolPath}/skip`);
   }
 
   async unstick(snapshot: Snapshot): Promise<void> {

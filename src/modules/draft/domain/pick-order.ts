@@ -273,14 +273,6 @@ export function getTeamPickSlot(
   return { round: pickIndex, position };
 }
 
-export function calculateTeamTimer(
-  baseTimerLength: number | undefined,
-  skipCount: number,
-): number {
-  const calculatedTimer = (baseTimerLength ?? 30) / Math.pow(2, skipCount);
-  return Math.max(30, calculatedTimer);
-}
-
 export async function canTeamDraft(
   draft: PopulatedDraft,
   team: PopulatedTeam,

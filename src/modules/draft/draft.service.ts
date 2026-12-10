@@ -53,6 +53,7 @@ import {
   SetDraftTimerDto,
   SetPicksDto,
   SetRoundPickDto,
+  SetSkipCountDto,
   UpdateDraftSettingsDto,
 } from "./draft.dto";
 import {
@@ -732,6 +733,46 @@ export class DraftService {
     return getDraftDetails(freshTournament, freshDraft, sub);
   }
 
+  async setSkipCount(
+    leagueSlug: string,
+    tournamentSlug: string,
+    poolSlug: string,
+    teamId: string,
+    sub: string,
+    dto: SetSkipCountDto,
+  ) {
+    const { tournament, draft } = await this.loadContext(
+      leagueSlug,
+      tournamentSlug,
+      poolSlug,
+    );
+    assertCan(tournament, sub, "manageDrafts");
+    const team = await this.draftRepo.findTeamInDraftOrThrow(draft, teamId);
+
+    const before = team.skipCount || 0;
+    await this.draftEngine.setSkipCount(tournament, draft, team, dto.skipCount);
+    if (before !== dto.skipCount)
+      await this.logWriter.record(tournament, sub, {
+        type: "pool.changed",
+        summary: `Set ${team.teamName}'s skips to ${dto.skipCount} in ${draft.name}`,
+        target: { kind: "pool", id: draft.slug, name: draft.name },
+        details: {
+          changes: [
+            {
+              field: "skipCount",
+              label: `${team.teamName} skips`,
+              before,
+              after: dto.skipCount,
+            },
+          ],
+        },
+      });
+
+    const { tournament: freshTournament, draft: freshDraft } =
+      await this.loadContext(leagueSlug, tournamentSlug, poolSlug);
+    return getDraftDetails(freshTournament, freshDraft, sub);
+  }
+
   async removeDraftPick(
     leagueSlug: string,
     tournamentSlug: string,
@@ -782,7 +823,11 @@ export class DraftService {
     const onClock = draft.sequentialTurns
       ? getCurrentPickingTeam(draft, tournament.draftCount.max)?.teamName
       : undefined;
-    const outcome = await this.draftEngine.skipCurrentPick(tournament, draft);
+    const outcome = await this.draftEngine.skipCurrentPick(
+      tournament,
+      draft,
+      "organizer",
+    );
     if (outcome === "busy") throw new PDZError(ErrorCodes.DRAFT.CHANGED);
     if (outcome === "stale")
       throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {

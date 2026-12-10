@@ -15,6 +15,7 @@ import {
   ValidateNested,
 } from "class-validator";
 import { Type } from "class-transformer";
+import { MIN_TURN_SECONDS } from "./domain/draft-clock";
 import { PICKS_VISIBLE_TO, PicksVisibleTo } from "./domain/pick-visibility";
 import { ORDER_PROGRESSIONS, OrderProgression } from "./domain/progression";
 
@@ -132,7 +133,7 @@ export class UpdateDraftSettingsDto {
   allowRemovals?: boolean;
 
   @IsInt()
-  @Min(1)
+  @Min(MIN_TURN_SECONDS)
   @Max(60 * 60 * 24 * 14)
   @IsOptional()
   timerLength?: number;
@@ -148,6 +149,13 @@ export class UpdateDraftSettingsDto {
   @IsDateString()
   @IsOptional()
   orderRevealAt?: string | null;
+}
+
+export class SetSkipCountDto {
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  skipCount!: number;
 }
 
 export class CreatePoolDto {

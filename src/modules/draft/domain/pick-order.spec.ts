@@ -3,7 +3,6 @@ import {
   calculateCanDraft,
   calculateCanDraftCounts,
   calculateCurrentPick,
-  calculateTeamTimer,
   cancelSkipTime,
   canTeamDraft,
   drawTeamOrder,
@@ -513,26 +512,6 @@ describe("getCurrentPickingTeam", () => {
     const draft = buildDraft({ teams, counter: 6 });
     expect(getCurrentPickingTeam(draft, 2)).toBeNull();
     expect(getCurrentPickingTeam(draft, 3)?.teamName).toBe("A");
-  });
-});
-
-describe("calculateTeamTimer", () => {
-  it("returns the base timer when there have been no skips", () => {
-    expect(calculateTeamTimer(120, 0)).toBe(120);
-  });
-
-  it("halves the timer per skip", () => {
-    expect(calculateTeamTimer(120, 1)).toBe(60);
-    expect(calculateTeamTimer(120, 2)).toBe(30);
-  });
-
-  it("never goes below the 30-second floor", () => {
-    expect(calculateTeamTimer(120, 3)).toBe(30);
-    expect(calculateTeamTimer(120, 10)).toBe(30);
-  });
-
-  it("defaults the base timer to 30 when undefined", () => {
-    expect(calculateTeamTimer(undefined, 0)).toBe(30);
   });
 });
 

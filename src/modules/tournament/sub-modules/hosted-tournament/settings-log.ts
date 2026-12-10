@@ -205,6 +205,16 @@ const WATCHED: Watched[] = [
       coachReporting: dto.matchSettings?.coachReporting !== false,
     }),
   },
+  {
+    field: "draftClock",
+    label: "Draft clock",
+    before: (t) => ({ ...t.draftClock }),
+    after: (dto, _tierName, t) => ({
+      skipPenalty: dto.draftClock?.skipPenalty ?? t.draftClock.skipPenalty,
+      penaltyWearsOff:
+        dto.draftClock?.penaltyWearsOff ?? t.draftClock.penaltyWearsOff,
+    }),
+  },
 ];
 
 function canonical(value: unknown): unknown {

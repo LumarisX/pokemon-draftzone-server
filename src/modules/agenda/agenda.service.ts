@@ -250,7 +250,7 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     this.logger.log(
       `Executing skip-draft-pick for tournament ${tournament.name}, draft ${draft.name}`,
     );
-    const outcome = await this.draftEngine.skipCurrentPick(tournament, draft, {
+    const outcome = await this.draftEngine.skipCurrentPick(tournament, draft, "clock", {
       counter: expectedCounter ?? draft.counter,
       skipTime: expectedSkipTime ? new Date(expectedSkipTime) : undefined,
     });

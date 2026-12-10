@@ -6,6 +6,7 @@ import {
   SignUpQuestionType,
 } from "./hosted-tournament.schema";
 import { DraftCountDto } from "@modules/tier-list/tier-list.dto";
+import { SKIP_PENALTIES, SkipPenalty } from "@modules/draft/domain/draft-clock";
 import {
   TOURNAMENT_APPLICATION_INTENTS,
   TOURNAMENT_APPLICATION_STATUSES,
@@ -464,6 +465,16 @@ export class TournamentMatchSettingsDto {
   coachReporting?: boolean;
 }
 
+export class TournamentDraftClockDto {
+  @IsIn(SKIP_PENALTIES)
+  @IsOptional()
+  skipPenalty?: SkipPenalty;
+
+  @IsBoolean()
+  @IsOptional()
+  penaltyWearsOff?: boolean;
+}
+
 export class UpdateHostedTournamentSettingsDto {
   @IsString()
   @MinLength(1)
@@ -597,6 +608,11 @@ export class UpdateHostedTournamentSettingsDto {
   @Type(() => TournamentMatchSettingsDto)
   @IsOptional()
   matchSettings?: TournamentMatchSettingsDto;
+
+  @ValidateNested()
+  @Type(() => TournamentDraftClockDto)
+  @IsOptional()
+  draftClock?: TournamentDraftClockDto;
 
   @IsArray()
   @ArrayMaxSize(200)

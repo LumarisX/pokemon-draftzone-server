@@ -62,6 +62,7 @@ export function carriedSettings(
     tradePointLimit: source.tradePointLimit,
     prizeSplit: source.prizeSplit,
     matchSettings: source.matchSettings,
+    draftClock: source.draftClock,
     adSettings: source.adSettings
       ? { ...source.adSettings, advertise: false }
       : undefined,

@@ -20,6 +20,7 @@ import {
   SetDraftTimerDto,
   SetPicksDto,
   SetRoundPickDto,
+  SetSkipCountDto,
   UpdateDraftSettingsDto,
 } from "./draft.dto";
 import { DraftService } from "./draft.service";
@@ -149,6 +150,25 @@ export class DraftController {
       poolSlug,
       teamId,
       round,
+      sub,
+      body,
+    );
+  }
+
+  @Post("teams/:teamId/skips")
+  async setSkipCount(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @Param("poolSlug") poolSlug: string,
+    @Param("teamId") teamId: string,
+    @User() sub: string,
+    @Body() body: SetSkipCountDto,
+  ) {
+    return this.draftService.setSkipCount(
+      leagueSlug,
+      tournamentSlug,
+      poolSlug,
+      teamId,
       sub,
       body,
     );

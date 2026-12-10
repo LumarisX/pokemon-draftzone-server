@@ -100,6 +100,7 @@ function buildTournament(overrides: Record<string, unknown> = {}) {
     draftCount: new DraftCount({ min: 1, max: 1 }),
     pointTotal: undefined,
     tierRequirements: [],
+    draftClock: { skipPenalty: "half", penaltyWearsOff: false },
     ...overrides,
   } as any;
 }
@@ -1342,7 +1343,7 @@ describe("DraftEngineService", () => {
       const tournament = buildTournament();
       const draft = buildDraft({ status: "PAUSED" });
 
-      await expect(engine.skipCurrentPick(tournament, draft)).resolves.toBe(
+      await expect(engine.skipCurrentPick(tournament, draft, "clock")).resolves.toBe(
         "stale",
       );
     });
@@ -1351,7 +1352,7 @@ describe("DraftEngineService", () => {
       const tournament = buildTournament();
       const draft = buildDraft({ teams: [] });
 
-      await expect(engine.skipCurrentPick(tournament, draft)).resolves.toBe(
+      await expect(engine.skipCurrentPick(tournament, draft, "clock")).resolves.toBe(
         "stale",
       );
     });
@@ -1361,7 +1362,7 @@ describe("DraftEngineService", () => {
       draft.counter = 1;
 
       await expect(
-        engine.skipCurrentPick(tournament, draft, { counter: 0 }),
+        engine.skipCurrentPick(tournament, draft, "clock", { counter: 0 }),
       ).resolves.toBe("stale");
       expect(team.skipCount).toBe(0);
       expect(fakeConnection.startSession).not.toHaveBeenCalled();
@@ -1372,7 +1373,7 @@ describe("DraftEngineService", () => {
       lockedDraftIs({ counter: 1, status: "IN_PROGRESS", skipTime });
 
       await expect(
-        engine.skipCurrentPick(tournament, draft, { counter: 0, skipTime }),
+        engine.skipCurrentPick(tournament, draft, "clock", { counter: 0, skipTime }),
       ).resolves.toBe("stale");
       expect(team.skipCount).toBe(0);
       expect(team.save).not.toHaveBeenCalled();
@@ -1389,7 +1390,7 @@ describe("DraftEngineService", () => {
       });
 
       await expect(
-        engine.skipCurrentPick(tournament, draft, { counter: 0, skipTime }),
+        engine.skipCurrentPick(tournament, draft, "clock", { counter: 0, skipTime }),
       ).resolves.toBe("stale");
       expect(team.skipCount).toBe(0);
     });
@@ -1404,7 +1405,7 @@ describe("DraftEngineService", () => {
         }),
       });
 
-      await expect(engine.skipCurrentPick(tournament, draft)).resolves.toBe(
+      await expect(engine.skipCurrentPick(tournament, draft, "clock")).resolves.toBe(
         "busy",
       );
       expect(draftEvents.emitDraftSkip).not.toHaveBeenCalled();
@@ -1421,7 +1422,7 @@ describe("DraftEngineService", () => {
         expect(committed).toBe(true);
       });
 
-      await engine.skipCurrentPick(tournament, draft);
+      await engine.skipCurrentPick(tournament, draft, "clock");
 
       expect(fakeDraftModel.findOneAndUpdate).toHaveBeenCalledWith(
         { _id: draft._id },
@@ -1436,7 +1437,7 @@ describe("DraftEngineService", () => {
     it("increments the picking team's skipCount and announces the skip", async () => {
       const { tournament, draft, team } = onTheClock();
 
-      const result = await engine.skipCurrentPick(tournament, draft);
+      const result = await engine.skipCurrentPick(tournament, draft, "clock");
 
       expect(result).toBe("skipped");
       expect(team.skipCount).toBe(1);
@@ -1459,7 +1460,7 @@ describe("DraftEngineService", () => {
         channelId: "channel-1",
       });
 
-      await engine.skipCurrentPick(tournament, draft);
+      await engine.skipCurrentPick(tournament, draft, "clock");
 
       expect(discordService.sendMessage).toHaveBeenCalledWith(
         "channel-1",
@@ -1467,6 +1468,172 @@ describe("DraftEngineService", () => {
           content: expect.stringContaining("Team Rocket"),
         }),
       );
+    });
+
+    it("says the new turn length when the penalty shortens it", async () => {
+      const { tournament, draft } = onTheClock();
+      draft.channelId = "channel-1";
+      draft.timerLength = 3600;
+
+      await engine.skipCurrentPick(tournament, draft, "clock");
+
+      expect(discordService.sendMessage).toHaveBeenCalledWith("channel-1", {
+        content: "Team Rocket (Ash) was skipped! Their turns are now 30 minutes.",
+      });
+    });
+
+    it("doesn't mention the turn length when there is no penalty", async () => {
+      const { draft } = onTheClock();
+      const tournament = buildTournament({
+        draftCount: new DraftCount({ min: 1, max: 2 }),
+        draftClock: { skipPenalty: "none", penaltyWearsOff: false },
+      });
+      draft.channelId = "channel-1";
+
+      await engine.skipCurrentPick(tournament, draft, "clock");
+
+      expect(discordService.sendMessage).toHaveBeenCalledWith("channel-1", {
+        content: "Team Rocket (Ash) was skipped!",
+      });
+    });
+
+    it("doesn't penalise a skip an organizer makes", async () => {
+      const { tournament, draft, team } = onTheClock();
+      draft.channelId = "channel-1";
+
+      await expect(
+        engine.skipCurrentPick(tournament, draft, "organizer"),
+      ).resolves.toBe("skipped");
+
+      expect(team.skipCount).toBe(0);
+      expect(team.save).not.toHaveBeenCalled();
+      expect(draftEvents.emitDraftSkip).toHaveBeenCalledWith(
+        expect.objectContaining({ skipCount: 0 }),
+      );
+      expect(discordService.sendMessage).toHaveBeenCalledWith("channel-1", {
+        content: "An organizer skipped Ash's turn.",
+      });
+    });
+  });
+
+  describe("penalty wear-off", () => {
+    function setUp(options: {
+      wearsOff: boolean;
+      skipCount: number;
+      counter?: number;
+    }) {
+      const a = buildTeam({ teamName: "A", skipCount: options.skipCount });
+      const b = buildTeam({
+        teamName: "B",
+        coach: { _id: new Types.ObjectId(), auth0Id: "auth0|brock" },
+      });
+      const tournament = buildTournament({
+        draftCount: new DraftCount({ min: 1, max: 2 }),
+        draftClock: { skipPenalty: "half", penaltyWearsOff: options.wearsOff },
+      });
+      const draft = buildDraft({
+        teams: [a, b],
+        counter: options.counter ?? 0,
+        noTimer: false,
+      });
+      return { a, b, tournament, draft };
+    }
+
+    it("takes a skip off for a pick made on the team's own turn", async () => {
+      const { a, tournament, draft } = setUp({ wearsOff: true, skipCount: 2 });
+
+      await engine.draftPokemon(tournament, draft, a, { pokemonId: "pikachu" });
+
+      expect(a.skipCount).toBe(1);
+    });
+
+    it("counts a pick the queue makes", async () => {
+      const { a, tournament, draft } = setUp({ wearsOff: true, skipCount: 1 });
+
+      await engine.draftPokemon(
+        tournament,
+        draft,
+        a,
+        { pokemonId: "pikachu" },
+        undefined,
+        false,
+        undefined,
+      );
+
+      expect(a.skipCount).toBe(0);
+    });
+
+    it("keeps skips when wear-off is off", async () => {
+      const { a, tournament, draft } = setUp({ wearsOff: false, skipCount: 2 });
+
+      await engine.draftPokemon(tournament, draft, a, { pokemonId: "pikachu" });
+
+      expect(a.skipCount).toBe(2);
+    });
+
+    it("keeps skips for a catch-up pick made off the team's turn", async () => {
+      const { a, tournament, draft } = setUp({
+        wearsOff: true,
+        skipCount: 1,
+        counter: 1,
+      });
+
+      await engine.draftPokemon(tournament, draft, a, { pokemonId: "pikachu" });
+
+      expect(a.skipCount).toBe(1);
+    });
+
+    it("keeps skips when an organizer picks for the team", async () => {
+      const { a, tournament, draft } = setUp({ wearsOff: true, skipCount: 1 });
+
+      await engine.draftPokemon(
+        tournament,
+        draft,
+        a,
+        { pokemonId: "pikachu" },
+        undefined,
+        true,
+        "auth0|organizer",
+      );
+
+      expect(a.skipCount).toBe(1);
+    });
+  });
+
+  describe("setSkipCount", () => {
+    it("restarts the clock at the new length for the team on the clock", async () => {
+      const team = buildTeam({ skipCount: 2 });
+      const tournament = buildTournament({
+        draftCount: new DraftCount({ min: 1, max: 2 }),
+      });
+      const draft = buildDraft({ teams: [team], timerLength: 3600 });
+      const before = Date.now();
+
+      await engine.setSkipCount(tournament, draft, team, 0);
+
+      expect(team.skipCount).toBe(0);
+      expect(team.save).toHaveBeenCalled();
+      expect(draft.turnLength).toBe(3600);
+      expect(draft.skipTime.getTime()).toBeGreaterThanOrEqual(
+        before + 3_600_000,
+      );
+      expect(agendaService.resumeSkipPick).toHaveBeenCalledWith(tournament, draft);
+    });
+
+    it("leaves the clock alone for a team that isn't on it", async () => {
+      const a = buildTeam({ teamName: "A" });
+      const b = buildTeam({ teamName: "B", skipCount: 1 });
+      const tournament = buildTournament({
+        draftCount: new DraftCount({ min: 1, max: 2 }),
+      });
+      const skipTime = new Date(Date.now() + 60_000);
+      const draft = buildDraft({ teams: [a, b], skipTime });
+
+      await engine.setSkipCount(tournament, draft, b, 0);
+
+      expect(b.skipCount).toBe(0);
+      expect(draft.skipTime).toBe(skipTime);
+      expect(agendaService.resumeSkipPick).not.toHaveBeenCalled();
     });
   });
 
@@ -1630,7 +1797,7 @@ describe("DraftEngineService", () => {
     it("ends the pool once every turn has run, leaving owed picks to make up", async () => {
       const { tournament, draft } = lastTurnSkipped();
 
-      await engine.skipCurrentPick(tournament, draft);
+      await engine.skipCurrentPick(tournament, draft, "clock");
 
       expect(draft.status).toBe("COMPLETED");
       expect(draft.counter).toBe(2);
@@ -1647,7 +1814,7 @@ describe("DraftEngineService", () => {
 
     it("make-up picks: a coach owing picks drafts in the finished pool", async () => {
       const { a, b, tournament, draft } = lastTurnSkipped();
-      await engine.skipCurrentPick(tournament, draft);
+      await engine.skipCurrentPick(tournament, draft, "clock");
 
       await engine.draftPokemon(tournament, draft, a, {
         pokemonId: "pikachu",
@@ -1668,7 +1835,7 @@ describe("DraftEngineService", () => {
 
     it("make-up picks: refused once nothing is owed", async () => {
       const { a, tournament, draft } = lastTurnSkipped();
-      await engine.skipCurrentPick(tournament, draft);
+      await engine.skipCurrentPick(tournament, draft, "clock");
       await engine.draftPokemon(tournament, draft, a, {
         pokemonId: "pikachu",
       } as any);
@@ -1728,7 +1895,7 @@ describe("DraftEngineService", () => {
 
     it("finish: completes the draft with picks still owed", async () => {
       const { tournament, draft } = lastTurnSkipped();
-      await engine.skipCurrentPick(tournament, draft);
+      await engine.skipCurrentPick(tournament, draft, "clock");
 
       await engine.setDraftState(tournament, draft, "finish");
 
@@ -1759,7 +1926,7 @@ describe("DraftEngineService", () => {
       expect(draft.skipTime).toBeUndefined();
       expect(agendaService.resumeSkipPick).not.toHaveBeenCalled();
       expect(agendaService.cancelSkipPick).toHaveBeenCalledWith(draft);
-      await expect(engine.skipCurrentPick(tournament, draft)).resolves.toBe(
+      await expect(engine.skipCurrentPick(tournament, draft, "clock")).resolves.toBe(
         "stale",
       );
     });
@@ -1925,9 +2092,9 @@ describe("DraftEngineService", () => {
         teamRepo.findByIdOrNull.mockResolvedValue(stuck);
 
         await expect(
-          engine.skipCurrentPick(tournament, draft, { counter: 0, skipTime: new Date() }),
+          engine.skipCurrentPick(tournament, draft, "clock", { counter: 0, skipTime: new Date() }),
         ).resolves.toBe("stale");
-        await expect(engine.skipCurrentPick(tournament, draft)).resolves.toBe("skipped");
+        await expect(engine.skipCurrentPick(tournament, draft, "clock")).resolves.toBe("skipped");
       });
 
       it("is flagged as soon as another team's pick leaves it stuck", async () => {

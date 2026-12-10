@@ -156,6 +156,10 @@ export class HostedTournamentMapper {
         chat: doc.matchSettings?.chat,
         coachReporting: doc.matchSettings?.coachReporting,
       }),
+      draftClock: {
+        skipPenalty: doc.draftClock?.skipPenalty,
+        penaltyWearsOff: doc.draftClock?.penaltyWearsOff,
+      },
     });
   }
 
@@ -211,6 +215,7 @@ export class HostedTournamentMapper {
       prizeSplit: tournament.prizeSplit,
       adSettings: tournament.adSettings,
       matchSettings: tournament.matchSettings,
+      draftClock: tournament.draftClock,
       phase: tournament.phase,
       completed: tournament.completed,
     };

@@ -2159,6 +2159,14 @@ export class HostedTournamentService {
           dto.matchSettings.coachReporting ??
           tournament.matchSettings?.coachReporting !== false,
       };
+    if (dto.draftClock !== undefined)
+      update["draftClock"] = {
+        skipPenalty:
+          dto.draftClock.skipPenalty ?? tournament.draftClock.skipPenalty,
+        penaltyWearsOff:
+          dto.draftClock.penaltyWearsOff ??
+          tournament.draftClock.penaltyWearsOff,
+      };
 
     await this.transactions.run(async () => {
       await this.tournamentRepo.updateSettings(tournament.id, update);
