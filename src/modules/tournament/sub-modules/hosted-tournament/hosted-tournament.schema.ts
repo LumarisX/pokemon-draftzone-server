@@ -1,6 +1,8 @@
 import { generateSlug } from "@core/slug";
 import {
   DEFAULT_SKIP_PENALTY,
+  PAUSE_MODES,
+  PauseMode,
   SKIP_PENALTIES,
   SkipPenalty,
 } from "@modules/draft/domain/draft-clock";
@@ -312,12 +314,33 @@ export const TournamentMatchSettingsSchema = SchemaFactory.createForClass(
 );
 
 @Schema({ _id: false })
+export class TournamentPauseHoursEntity {
+  @Prop({ type: String, enum: PAUSE_MODES, default: "off" })
+  mode!: PauseMode;
+
+  @Prop({ type: String })
+  start!: string;
+
+  @Prop({ type: String })
+  end!: string;
+
+  @Prop({ type: String })
+  timezone?: string;
+}
+export const TournamentPauseHoursSchema = SchemaFactory.createForClass(
+  TournamentPauseHoursEntity,
+);
+
+@Schema({ _id: false })
 export class TournamentDraftClockEntity {
   @Prop({ type: String, enum: SKIP_PENALTIES, default: DEFAULT_SKIP_PENALTY })
   skipPenalty!: SkipPenalty;
 
   @Prop({ default: false })
   penaltyWearsOff!: boolean;
+
+  @Prop({ type: TournamentPauseHoursSchema })
+  pauseHours?: TournamentPauseHoursEntity;
 }
 export const TournamentDraftClockSchema = SchemaFactory.createForClass(
   TournamentDraftClockEntity,

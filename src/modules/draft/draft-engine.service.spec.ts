@@ -14,6 +14,7 @@ import {
 } from "@modules/tier-list/tier-list.domain";
 import mongoose, { ClientSession, Connection, Types } from "mongoose";
 import { DraftEngineService } from "./draft-engine.service";
+import { draftClockRules } from "./domain/draft-clock";
 import { DraftEventsService } from "./draft-events.service";
 import { TeamRepository } from "../team/team.repository";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
@@ -100,7 +101,7 @@ function buildTournament(overrides: Record<string, unknown> = {}) {
     draftCount: new DraftCount({ min: 1, max: 1 }),
     pointTotal: undefined,
     tierRequirements: [],
-    draftClock: { skipPenalty: "half", penaltyWearsOff: false },
+    draftClock: draftClockRules(undefined),
     ...overrides,
   } as any;
 }
@@ -185,6 +186,7 @@ describe("DraftEngineService", () => {
     teamRepo = {
       findByIdOrNull: jest.fn(),
       isPokemonTakenInDraft: jest.fn().mockResolvedValue(false),
+      setClockTimezone: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<TeamRepository>;
     discordService = {
       mention: jest.fn().mockReturnValue(null),
@@ -1243,6 +1245,129 @@ describe("DraftEngineService", () => {
     });
   });
 
+  describe("pause hours", () => {
+    const HOUR_MS = 3_600_000;
+    const utcTime = (ms: number) => new Date(ms).toISOString().slice(11, 16);
+
+    function pausedNow() {
+      const now = Date.now();
+      const start = Math.floor((now - HOUR_MS) / 60_000) * 60_000;
+      const end = Math.floor((now + 2 * HOUR_MS) / 60_000) * 60_000;
+      return {
+        start,
+        end,
+        tournament: buildTournament({
+          draftCount: new DraftCount({ min: 1, max: 4 }),
+          draftClock: draftClockRules({
+            pauseHours: {
+              mode: "fixed",
+              start: utcTime(start),
+              end: utcTime(end),
+              timezone: "UTC",
+            },
+          }),
+        }),
+      };
+    }
+
+    it("starts a turn opened during pause hours when they end", async () => {
+      const { end, tournament } = pausedNow();
+      const draft = buildDraft({ teams: [buildTeam()], timerLength: 120 });
+
+      await engine.restartClock(tournament, draft);
+
+      expect(draft.skipTime.getTime()).toBe(end + 120_000);
+      expect(draft.turnPauses).toHaveLength(1);
+      expect(draft.turnPauses[0].end.getTime()).toBe(end);
+    });
+
+    it("tells the coach when their clock starts", async () => {
+      const { end, tournament } = pausedNow();
+      const draft = buildDraft({
+        teams: [buildTeam()],
+        status: "PAUSED",
+        channelId: "channel-1",
+      });
+
+      await engine.setDraftState(tournament, draft, "play");
+
+      expect(discordService.sendMessage).toHaveBeenCalledWith(
+        "channel-1",
+        expect.objectContaining({
+          content: expect.stringContaining(
+            `Your clock starts <t:${Math.floor(end / 1000)}:t>.`,
+          ),
+        }),
+      );
+    });
+
+    it("keeps only active time when an organizer pauses", async () => {
+      const now = Date.now();
+      const draft = buildDraft({
+        teams: [buildTeam()],
+        skipTime: new Date(now + 3 * HOUR_MS),
+        turnPauses: [
+          { start: new Date(now - HOUR_MS), end: new Date(now + 2 * HOUR_MS) },
+        ],
+      });
+
+      await engine.setDraftState(buildTournament(), draft, "pause");
+
+      expect(draft.remainingTime).toBeGreaterThanOrEqual(3599);
+      expect(draft.remainingTime).toBeLessThanOrEqual(3600);
+      expect(draft.turnPauses).toEqual([]);
+    });
+
+    it("locks each coach's timezone when the draft starts", async () => {
+      const team = buildTeam({
+        primaryCoach: { _id: new Types.ObjectId(), timezone: "Asia/Tokyo" },
+      });
+      const locked = buildTeam({
+        clockTimezone: "Europe/Paris",
+        primaryCoach: { _id: new Types.ObjectId(), timezone: "Asia/Tokyo" },
+      });
+      const draft = buildDraft({
+        teams: [team, locked],
+        status: "PRE_DRAFT",
+      });
+
+      await engine.setDraftState(buildTournament(), draft, "play");
+
+      expect(teamRepo.setClockTimezone).toHaveBeenCalledTimes(1);
+      expect(teamRepo.setClockTimezone).toHaveBeenCalledWith(
+        team._id,
+        "Asia/Tokyo",
+        fakeSession,
+      );
+      expect(locked.clockTimezone).toBe("Europe/Paris");
+    });
+
+    it("keeps the remaining time when an organizer moves the team's timezone", async () => {
+      const team = buildTeam({ clockTimezone: "UTC" });
+      const tournament = buildTournament({
+        draftCount: new DraftCount({ min: 1, max: 4 }),
+        draftClock: draftClockRules({
+          pauseHours: { mode: "per-coach", start: "00:00", end: "00:01" },
+        }),
+      });
+      const draft = buildDraft({
+        teams: [team],
+        skipTime: new Date(Date.now() + 600_000),
+        turnPauses: [],
+      });
+
+      await engine.setClockTimezone(tournament, draft, team, "Asia/Tokyo");
+
+      expect(teamRepo.setClockTimezone).toHaveBeenCalledWith(
+        team._id,
+        "Asia/Tokyo",
+        fakeSession,
+      );
+      expect(draft.skipTime.getTime() - Date.now()).toBeGreaterThan(590_000);
+      expect(agendaService.resumeSkipPick).toHaveBeenCalledWith(tournament, draft);
+    });
+  });
+
   describe("restartClock", () => {
     it("gives the team on the clock its full turn from now", async () => {
       const team = buildTeam({ skipCount: 1 });
@@ -1486,7 +1611,7 @@ describe("DraftEngineService", () => {
       const { draft } = onTheClock();
       const tournament = buildTournament({
         draftCount: new DraftCount({ min: 1, max: 2 }),
-        draftClock: { skipPenalty: "none", penaltyWearsOff: false },
+        draftClock: draftClockRules({ skipPenalty: "none" }),
       });
       draft.channelId = "channel-1";
 
@@ -1529,7 +1654,7 @@ describe("DraftEngineService", () => {
       });
       const tournament = buildTournament({
         draftCount: new DraftCount({ min: 1, max: 2 }),
-        draftClock: { skipPenalty: "half", penaltyWearsOff: options.wearsOff },
+        draftClock: draftClockRules({ penaltyWearsOff: options.wearsOff }),
       });
       const draft = buildDraft({
         teams: [a, b],

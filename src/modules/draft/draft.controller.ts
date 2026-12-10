@@ -19,6 +19,7 @@ import {
   SetDraftStateDto,
   SetDraftTimerDto,
   SetPicksDto,
+  SetClockTimezoneDto,
   SetRoundPickDto,
   SetSkipCountDto,
   UpdateDraftSettingsDto,
@@ -165,6 +166,25 @@ export class DraftController {
     @Body() body: SetSkipCountDto,
   ) {
     return this.draftService.setSkipCount(
+      leagueSlug,
+      tournamentSlug,
+      poolSlug,
+      teamId,
+      sub,
+      body,
+    );
+  }
+
+  @Post("teams/:teamId/clock-timezone")
+  async setClockTimezone(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @Param("poolSlug") poolSlug: string,
+    @Param("teamId") teamId: string,
+    @User() sub: string,
+    @Body() body: SetClockTimezoneDto,
+  ) {
+    return this.draftService.setClockTimezone(
       leagueSlug,
       tournamentSlug,
       poolSlug,

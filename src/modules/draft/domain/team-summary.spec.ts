@@ -7,6 +7,7 @@ import {
 import { tierId } from "../../tier-list/tier-list.test-ids";
 import { Types } from "mongoose";
 import { getDraftDetails, getTeamsWithCoachStatus, isCoach } from "./team-summary";
+import { draftClockRules } from "./draft-clock";
 
 function buildTierList(overrides: Partial<ConstructorParameters<typeof TierList>[0]> = {}) {
   return new TierList({
@@ -62,7 +63,7 @@ function buildTournament(overrides: Record<string, unknown> = {}) {
     draftCount: new DraftCount({ min: 1, max: 3 }),
     pointTotal: 100,
     tierRequirements: [],
-    draftClock: { skipPenalty: "half", penaltyWearsOff: false },
+    draftClock: draftClockRules(undefined),
     ...overrides,
   } as any;
 }
@@ -290,7 +291,12 @@ describe("getDraftDetails", () => {
     expect(result.teams).toHaveLength(2);
     expect(result.teams[0].name).toBe("A");
     expect(result.canDraft).toEqual([teamA._id.toString()]);
-    expect(result.currentPick).toEqual({ round: 0, position: 0, skipTime: undefined });
+    expect(result.currentPick).toEqual({
+      round: 0,
+      position: 0,
+      skipTime: undefined,
+      pauses: [],
+    });
     expect(result.points).toBe(100);
     expect(result.logo).toBe("league-logo");
   });

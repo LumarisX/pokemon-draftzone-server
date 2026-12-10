@@ -159,6 +159,14 @@ export class HostedTournamentMapper {
       draftClock: {
         skipPenalty: doc.draftClock?.skipPenalty,
         penaltyWearsOff: doc.draftClock?.penaltyWearsOff,
+        pauseHours: doc.draftClock?.pauseHours
+          ? {
+              mode: doc.draftClock.pauseHours.mode,
+              start: doc.draftClock.pauseHours.start,
+              end: doc.draftClock.pauseHours.end,
+              timezone: doc.draftClock.pauseHours.timezone,
+            }
+          : undefined,
       },
     });
   }

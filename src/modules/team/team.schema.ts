@@ -191,6 +191,9 @@ export class TeamEntity {
   @Prop({ default: 0 })
   skipCount!: number;
 
+  @Prop({ type: String })
+  clockTimezone?: string;
+
   @Prop({ type: [TeamNameChangeSchema], default: [] })
   nameHistory!: TeamNameChangeEntity[];
 

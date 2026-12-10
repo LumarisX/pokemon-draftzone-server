@@ -2,6 +2,7 @@ import { PopulatedDraft, PopulatedTeam } from "@modules/draft/draft.repository";
 import { PickLogEntity } from "@modules/team/team.schema";
 import mongoose from "mongoose";
 import { randomInt } from "node:crypto";
+import { activeSecondsBetween } from "./clock";
 import { OrderProgression, roundOrder } from "./progression";
 
 export function getPokemonIdFromDraft(pick: PickLogEntity): string {
@@ -219,6 +220,9 @@ export function calculateCurrentPick(draft: PopulatedDraft) {
     position: draft.counter % draft.teams.length,
     skipTime: draft.skipTime,
     turnLength: draft.turnLength,
+    pauses: draft.skipTime
+      ? (draft.turnPauses ?? []).map(({ start, end }) => ({ start, end }))
+      : [],
   };
 }
 
@@ -306,6 +310,10 @@ export function cancelSkipTime(draft: PopulatedDraft) {
     draft.remainingTime = undefined;
     return;
   }
-  const remainingMs = draft.skipTime.getTime() - Date.now();
-  draft.remainingTime = Math.max(0, Math.round(remainingMs / 1000));
+  draft.remainingTime = activeSecondsBetween(
+    new Date(),
+    draft.skipTime,
+    draft.turnPauses ?? [],
+  );
+  draft.turnPauses = [];
 }

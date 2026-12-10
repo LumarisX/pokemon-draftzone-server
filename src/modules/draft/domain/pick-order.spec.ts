@@ -449,6 +449,7 @@ describe("calculateCurrentPick / getCurrentRound / getCurrentPositionInRound", (
       round: 1,
       position: 1,
       skipTime: undefined,
+      pauses: [],
     });
   });
 });

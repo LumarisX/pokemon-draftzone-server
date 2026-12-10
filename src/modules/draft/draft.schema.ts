@@ -15,6 +15,16 @@ export const ORDER_DRAW_TRIGGERS = [
 ] as const;
 export type OrderDrawTrigger = (typeof ORDER_DRAW_TRIGGERS)[number];
 
+@Schema({ _id: false })
+export class TurnPauseEntity {
+  @Prop({ required: true })
+  start!: Date;
+
+  @Prop({ required: true })
+  end!: Date;
+}
+export const TurnPauseSchema = SchemaFactory.createForClass(TurnPauseEntity);
+
 @Schema({
   timestamps: true,
   collection: "leaguedrafts",
@@ -74,6 +84,9 @@ export class DraftEntity {
 
   @Prop()
   turnLength?: number;
+
+  @Prop({ type: [TurnPauseSchema], default: [] })
+  turnPauses!: TurnPauseEntity[];
 
   @Prop()
   channelId?: string;

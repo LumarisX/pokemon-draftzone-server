@@ -1,4 +1,5 @@
 import { TournamentLogType } from "@modules/tournament-log/tournament-log.schema";
+import { mergeDraftClock } from "@modules/draft/domain/draft-clock";
 import { HostedTournament } from "./hosted-tournament.domain";
 import {
   LockableSection,
@@ -209,11 +210,7 @@ const WATCHED: Watched[] = [
     field: "draftClock",
     label: "Draft clock",
     before: (t) => ({ ...t.draftClock }),
-    after: (dto, _tierName, t) => ({
-      skipPenalty: dto.draftClock?.skipPenalty ?? t.draftClock.skipPenalty,
-      penaltyWearsOff:
-        dto.draftClock?.penaltyWearsOff ?? t.draftClock.penaltyWearsOff,
-    }),
+    after: (dto, _tierName, t) => mergeDraftClock(t.draftClock, dto.draftClock),
   },
 ];
 

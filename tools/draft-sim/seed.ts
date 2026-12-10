@@ -48,6 +48,7 @@ export type SeedOptions = {
   rounds?: number;
   points?: number;
   allowRemovals: boolean;
+  pause?: { start: Date; end: Date };
   rng: Rng;
 };
 
@@ -176,6 +177,19 @@ export async function seedWorld(
     signUpQuestions: [],
     signUpAccess: "open",
     signUpDeadline: new Date(now.getTime() - 24 * 60 * 60 * 1000),
+    ...(options.pause
+      ? {
+          draftClock: {
+            ...(tournamentRest.draftClock ?? {}),
+            pauseHours: {
+              mode: "fixed",
+              start: options.pause.start.toISOString().slice(11, 16),
+              end: options.pause.end.toISOString().slice(11, 16),
+              timezone: "UTC",
+            },
+          },
+        }
+      : {}),
     createdAt: now,
     updatedAt: now,
   });

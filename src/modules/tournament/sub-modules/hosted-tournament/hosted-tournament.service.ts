@@ -13,6 +13,7 @@ import {
   canSeeTeamPicks,
   duplicatesAllowed,
 } from "@modules/draft/domain/pick-visibility";
+import { mergeDraftClock } from "@modules/draft/domain/draft-clock";
 import { isPreDraftStatus } from "@modules/draft/domain/pick-order";
 import { isTeamRosterValid } from "@modules/draft/domain/tier-cost";
 import { DraftDocument } from "@modules/draft/draft.schema";
@@ -2160,13 +2161,10 @@ export class HostedTournamentService {
           tournament.matchSettings?.coachReporting !== false,
       };
     if (dto.draftClock !== undefined)
-      update["draftClock"] = {
-        skipPenalty:
-          dto.draftClock.skipPenalty ?? tournament.draftClock.skipPenalty,
-        penaltyWearsOff:
-          dto.draftClock.penaltyWearsOff ??
-          tournament.draftClock.penaltyWearsOff,
-      };
+      update["draftClock"] = mergeDraftClock(
+        tournament.draftClock,
+        dto.draftClock,
+      );
 
     await this.transactions.run(async () => {
       await this.tournamentRepo.updateSettings(tournament.id, update);

@@ -149,7 +149,7 @@ export async function getTeamsWithCoachStatus(
         isCoach,
         picks,
         pointTotal: picksHidden ? 0 : pointTotal,
-        timezone: coach.timezone,
+        timezone: team.clockTimezone ?? coach?.timezone,
         skipCount: team.skipCount || 0,
         turnLength: turnLengthSeconds(
           draft.timerLength,
@@ -236,6 +236,7 @@ export async function getDraftDetails(
     status: draft.status,
     noTimer: draft.noTimer,
     timerLength: draft.timerLength,
+    pauseMode: tournament.draftClock.pauseHours.mode,
     draftStart: draft.draftStart,
     draftEnd: draft.draftEnd,
     canDraft,

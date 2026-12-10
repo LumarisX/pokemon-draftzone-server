@@ -6,7 +6,13 @@ import {
   SignUpQuestionType,
 } from "./hosted-tournament.schema";
 import { DraftCountDto } from "@modules/tier-list/tier-list.dto";
-import { SKIP_PENALTIES, SkipPenalty } from "@modules/draft/domain/draft-clock";
+import {
+  PAUSE_MODES,
+  PauseMode,
+  SKIP_PENALTIES,
+  SkipPenalty,
+} from "@modules/draft/domain/draft-clock";
+import { TIME_OF_DAY } from "@modules/draft/domain/clock";
 import {
   TOURNAMENT_APPLICATION_INTENTS,
   TOURNAMENT_APPLICATION_STATUSES,
@@ -31,6 +37,7 @@ import {
   IsMongoId,
   IsOptional,
   IsString,
+  IsTimeZone,
   Length,
   Matches,
   Max,
@@ -465,6 +472,21 @@ export class TournamentMatchSettingsDto {
   coachReporting?: boolean;
 }
 
+export class TournamentPauseHoursDto {
+  @IsIn(PAUSE_MODES)
+  mode!: PauseMode;
+
+  @Matches(TIME_OF_DAY)
+  start!: string;
+
+  @Matches(TIME_OF_DAY)
+  end!: string;
+
+  @ValidateIf((dto: TournamentPauseHoursDto) => dto.mode === "fixed")
+  @IsTimeZone()
+  timezone?: string;
+}
+
 export class TournamentDraftClockDto {
   @IsIn(SKIP_PENALTIES)
   @IsOptional()
@@ -473,6 +495,11 @@ export class TournamentDraftClockDto {
   @IsBoolean()
   @IsOptional()
   penaltyWearsOff?: boolean;
+
+  @ValidateNested()
+  @Type(() => TournamentPauseHoursDto)
+  @IsOptional()
+  pauseHours?: TournamentPauseHoursDto;
 }
 
 export class UpdateHostedTournamentSettingsDto {

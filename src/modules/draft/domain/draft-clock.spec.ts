@@ -1,6 +1,10 @@
 import {
+  DEFAULT_PAUSE_HOURS,
   describeTurnLength,
   draftClockRules,
+  mergeDraftClock,
+  pauseHoursRule,
+  teamPauseWindow,
   MIN_TURN_SECONDS,
   turnLengthSeconds,
 } from "./draft-clock";
@@ -36,13 +40,83 @@ describe("draftClockRules", () => {
     expect(draftClockRules(undefined)).toEqual({
       skipPenalty: "half",
       penaltyWearsOff: false,
+      pauseHours: DEFAULT_PAUSE_HOURS,
     });
   });
 
   it("keeps what is stored", () => {
     expect(
       draftClockRules({ skipPenalty: "none", penaltyWearsOff: true }),
-    ).toEqual({ skipPenalty: "none", penaltyWearsOff: true });
+    ).toEqual({
+      skipPenalty: "none",
+      penaltyWearsOff: true,
+      pauseHours: DEFAULT_PAUSE_HOURS,
+    });
+  });
+});
+
+describe("pauseHoursRule", () => {
+  it("drops a bad time or zone", () => {
+    expect(
+      pauseHoursRule({ mode: "fixed", start: "25:00", timezone: "Nowhere" }),
+    ).toEqual({ ...DEFAULT_PAUSE_HOURS, mode: "fixed" });
+  });
+});
+
+describe("mergeDraftClock", () => {
+  const current = draftClockRules({
+    pauseHours: {
+      mode: "fixed",
+      start: "23:00",
+      end: "07:00",
+      timezone: "America/Chicago",
+    },
+  });
+
+  it("keeps pause hours the change leaves out", () => {
+    expect(mergeDraftClock(current, { skipPenalty: "none" }).pauseHours).toEqual(
+      current.pauseHours,
+    );
+  });
+
+  it("drops the fixed zone when pauses become per coach", () => {
+    expect(
+      mergeDraftClock(current, {
+        pauseHours: {
+          mode: "per-coach",
+          start: "23:00",
+          end: "07:00",
+          timezone: "America/Chicago",
+        },
+      }).pauseHours,
+    ).toEqual({ mode: "per-coach", start: "23:00", end: "07:00" });
+  });
+});
+
+describe("teamPauseWindow", () => {
+  const base = { start: "23:00", end: "07:00" };
+
+  it("is off when pause hours are off", () => {
+    expect(teamPauseWindow({ ...base, mode: "off" }, "UTC")).toBeNull();
+  });
+
+  it("uses the tournament zone when fixed", () => {
+    expect(
+      teamPauseWindow(
+        { ...base, mode: "fixed", timezone: "America/Chicago" },
+        "Asia/Tokyo",
+      ),
+    ).toEqual({ ...base, timeZone: "America/Chicago" });
+  });
+
+  it("uses the team's zone per coach", () => {
+    expect(teamPauseWindow({ ...base, mode: "per-coach" }, "Asia/Tokyo")).toEqual(
+      { ...base, timeZone: "Asia/Tokyo" },
+    );
+  });
+
+  it("has no pauses for a team without a valid zone", () => {
+    expect(teamPauseWindow({ ...base, mode: "per-coach" }, undefined)).toBeNull();
   });
 });
 

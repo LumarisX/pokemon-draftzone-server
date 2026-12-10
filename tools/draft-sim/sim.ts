@@ -26,6 +26,8 @@ type Options = {
   minutes: number;
   port: number;
   removals: boolean;
+  pause: number;
+  pauseAfter: number;
   keep: boolean;
 };
 
@@ -61,6 +63,8 @@ function parseArgs(argv: string[]): Options {
     minutes: number("minutes", 25),
     port: number("port", 3871),
     removals: flags.has("removals"),
+    pause: number("pause", 0),
+    pauseAfter: number("pause-after", 4),
     keep: flags.has("keep"),
   };
 }
@@ -151,8 +155,20 @@ async function main(): Promise<void> {
   mkdirSync(reportDir, { recursive: true });
   log(`seed ${options.seed}; report in ${reportDir}`);
 
+  const MINUTE_MS = 60_000;
+  const pauseStart =
+    Math.ceil((Date.now() + options.pauseAfter * MINUTE_MS) / MINUTE_MS) * MINUTE_MS;
+  const pause =
+    options.pause > 0
+      ? {
+          start: new Date(pauseStart),
+          end: new Date(pauseStart + options.pause * MINUTE_MS),
+        }
+      : undefined;
+
   const client = await connect();
   const world: SimWorld = await seedWorld(client, {
+    pause,
     sourceDatabase: options.sourceDatabase,
     targetDatabase: options.database,
     source: options.source,
@@ -254,10 +270,23 @@ async function main(): Promise<void> {
   const noteDeadline = (deadline: number) => {
     if (deadlines[deadlines.length - 1] !== deadline) deadlines.push(deadline);
   };
+  const PAUSE_GRACE_MS = 2000;
+  const inPause = (at: number) =>
+    !!pause &&
+    at >= pause.start.getTime() + PAUSE_GRACE_MS &&
+    at < pause.end.getTime();
+  let skipsInPause = 0;
   streams[0].onEvent((event) => {
     if (event.type !== "league.draft.skip") return;
     const due = deadlines.filter((deadline) => deadline <= event.at);
     if (due.length) skipLateness.push(event.at - due[due.length - 1]);
+    if (inPause(event.at)) {
+      skipsInPause += 1;
+      checker.flagExternal(
+        "pause-no-skip",
+        `a team was skipped at ${new Date(event.at).toISOString().slice(11, 19)}, inside pause hours`,
+      );
+    }
   });
   for (const stream of streams) stream.start();
 
@@ -267,6 +296,11 @@ async function main(): Promise<void> {
     if (!result.ok) return;
     view = toView(result.body, world.teams.length);
     if (view.skipTime) noteDeadline(view.skipTime);
+    if (pause && view.skipTime && inPause(Date.now()) && view.skipTime < pause.end.getTime())
+      checker.flagExternal(
+        "pause-deadline",
+        `a deadline of ${new Date(view.skipTime).toISOString().slice(11, 19)} was set inside pause hours`,
+      );
   };
 
   const coach1 = actor("probe-coach", world.teams[0].subs[0]);
@@ -487,6 +521,9 @@ async function main(): Promise<void> {
   lines.push(
     `Source ${options.source}, ${world.teams.length} teams (${options.coCoaches} co-coached), ${world.rounds} rounds, min ${world.minPicks}, ${world.pointTotal ?? "no"} points.`,
     `Turn ${world.timerLength}s scaled ×${options.scale} = ${turnSeconds.toFixed(1)}s; chaos ${options.chaos}; ${restarts} server restart(s); removals ${options.removals ? "on" : "off"}.`,
+    pause
+      ? `Pause hours ${pause.start.toISOString().slice(11, 16)}–${pause.end.toISOString().slice(11, 16)} UTC; ${skipsInPause} skip(s) inside them.`
+      : "No pause hours.",
     "",
   );
   lines.push("## Outcome", "");

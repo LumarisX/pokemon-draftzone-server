@@ -1,3 +1,5 @@
+import { DailyWindow, isTimeOfDay, isTimeZone } from "./clock";
+
 export const MIN_TURN_SECONDS = 60;
 
 export const SKIP_PENALTIES = ["none", "three-quarters", "half"] as const;
@@ -13,9 +15,26 @@ const PENALTY_FACTOR: Record<SkipPenalty, number> = {
 
 export type SkipCause = "clock" | "organizer";
 
+export const PAUSE_MODES = ["off", "fixed", "per-coach"] as const;
+export type PauseMode = (typeof PAUSE_MODES)[number];
+
+export type PauseHours = {
+  mode: PauseMode;
+  start: string;
+  end: string;
+  timezone?: string;
+};
+
+export const DEFAULT_PAUSE_HOURS: PauseHours = {
+  mode: "off",
+  start: "00:00",
+  end: "08:00",
+};
+
 export type DraftClockRules = {
   skipPenalty: SkipPenalty;
   penaltyWearsOff: boolean;
+  pauseHours: PauseHours;
 };
 
 export function draftClockRules(
@@ -24,7 +43,52 @@ export function draftClockRules(
   return {
     skipPenalty: stored?.skipPenalty ?? DEFAULT_SKIP_PENALTY,
     penaltyWearsOff: stored?.penaltyWearsOff === true,
+    pauseHours: pauseHoursRule(stored?.pauseHours),
   };
+}
+
+export function mergeDraftClock(
+  current: DraftClockRules,
+  change: Partial<DraftClockRules> | undefined,
+): DraftClockRules {
+  const pauseHours = change?.pauseHours
+    ? pauseHoursRule({
+        ...change.pauseHours,
+        timezone:
+          change.pauseHours.mode === "fixed"
+            ? change.pauseHours.timezone
+            : undefined,
+      })
+    : current.pauseHours;
+  return {
+    skipPenalty: change?.skipPenalty ?? current.skipPenalty,
+    penaltyWearsOff: change?.penaltyWearsOff ?? current.penaltyWearsOff,
+    pauseHours,
+  };
+}
+
+export function pauseHoursRule(
+  stored: Partial<PauseHours> | null | undefined,
+): PauseHours {
+  const mode = PAUSE_MODES.includes(stored?.mode as PauseMode)
+    ? (stored!.mode as PauseMode)
+    : DEFAULT_PAUSE_HOURS.mode;
+  return {
+    mode,
+    start: isTimeOfDay(stored?.start) ? stored.start : DEFAULT_PAUSE_HOURS.start,
+    end: isTimeOfDay(stored?.end) ? stored.end : DEFAULT_PAUSE_HOURS.end,
+    ...(isTimeZone(stored?.timezone) ? { timezone: stored.timezone } : {}),
+  };
+}
+
+export function teamPauseWindow(
+  rule: PauseHours,
+  teamTimezone: string | null | undefined,
+): DailyWindow | null {
+  if (rule.mode === "off" || rule.start === rule.end) return null;
+  const timeZone = rule.mode === "fixed" ? rule.timezone : teamTimezone;
+  if (!isTimeZone(timeZone)) return null;
+  return { start: rule.start, end: rule.end, timeZone };
 }
 
 export function turnLengthSeconds(

@@ -91,6 +91,17 @@ export class TeamRepository {
     return taken !== null;
   }
 
+  async setClockTimezone(
+    teamId: Types.ObjectId | string,
+    timezone: string,
+    session?: ClientSession,
+  ): Promise<void> {
+    await this.teamModel
+      .updateOne({ _id: teamId }, { $set: { clockTimezone: timezone } })
+      .session(session ?? null)
+      .exec();
+  }
+
   async countInTournament(
     tournamentId: Types.ObjectId | string,
     teamIds: (Types.ObjectId | string)[],

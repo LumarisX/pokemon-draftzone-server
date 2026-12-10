@@ -52,6 +52,7 @@ import {
   SetDraftStateDto,
   SetDraftTimerDto,
   SetPicksDto,
+  SetClockTimezoneDto,
   SetRoundPickDto,
   SetSkipCountDto,
   UpdateDraftSettingsDto,
@@ -763,6 +764,51 @@ export class DraftService {
               label: `${team.teamName} skips`,
               before,
               after: dto.skipCount,
+            },
+          ],
+        },
+      });
+
+    const { tournament: freshTournament, draft: freshDraft } =
+      await this.loadContext(leagueSlug, tournamentSlug, poolSlug);
+    return getDraftDetails(freshTournament, freshDraft, sub);
+  }
+
+  async setClockTimezone(
+    leagueSlug: string,
+    tournamentSlug: string,
+    poolSlug: string,
+    teamId: string,
+    sub: string,
+    dto: SetClockTimezoneDto,
+  ) {
+    const { tournament, draft } = await this.loadContext(
+      leagueSlug,
+      tournamentSlug,
+      poolSlug,
+    );
+    assertCan(tournament, sub, "manageDrafts");
+    const team = await this.draftRepo.findTeamInDraftOrThrow(draft, teamId);
+
+    const before = team.clockTimezone ?? null;
+    await this.draftEngine.setClockTimezone(
+      tournament,
+      draft,
+      team,
+      dto.timezone,
+    );
+    if (before !== dto.timezone)
+      await this.logWriter.record(tournament, sub, {
+        type: "pool.changed",
+        summary: `Set ${team.teamName}'s clock timezone to ${dto.timezone} in ${draft.name}`,
+        target: { kind: "pool", id: draft.slug, name: draft.name },
+        details: {
+          changes: [
+            {
+              field: "clockTimezone",
+              label: `${team.teamName} timezone`,
+              before,
+              after: dto.timezone,
             },
           ],
         },

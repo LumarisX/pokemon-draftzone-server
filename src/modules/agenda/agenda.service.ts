@@ -10,6 +10,7 @@ import {
   PopulatedTournament,
 } from "@modules/draft/draft.repository";
 import { DraftDocument } from "@modules/draft/draft.schema";
+import { ClockInterval, wallTimeBefore } from "@modules/draft/domain/clock";
 import { DiscordService } from "@modules/discord/discord.service";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
@@ -494,15 +495,21 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
       retryCount: 0,
     });
 
-    await this.syncSkipReminder(tournament, draftId, skipTime);
+    await this.syncSkipReminder(
+      tournament,
+      draftId,
+      skipTime,
+      draft.turnPauses ?? [],
+    );
   }
 
   private async syncSkipReminder(
     tournament: Pick<PopulatedTournament, "id">,
     draftId: string,
     skipTime: Date,
+    pauses: readonly ClockInterval[],
   ) {
-    const reminderTime = new Date(skipTime.getTime() - ONE_HOUR_MS);
+    const reminderTime = wallTimeBefore(skipTime, ONE_HOUR_MS / 1000, pauses);
     if (reminderTime.getTime() <= Date.now()) {
       await this.removeDraftJobs(SKIP_REMINDER_JOB, draftId);
       return;

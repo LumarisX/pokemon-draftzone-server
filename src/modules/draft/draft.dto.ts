@@ -7,6 +7,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsTimeZone,
   Matches,
   Max,
   MaxLength,
@@ -156,6 +157,11 @@ export class SetSkipCountDto {
   @Min(0)
   @Max(100)
   skipCount!: number;
+}
+
+export class SetClockTimezoneDto {
+  @IsTimeZone()
+  timezone!: string;
 }
 
 export class CreatePoolDto {
