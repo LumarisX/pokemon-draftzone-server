@@ -280,12 +280,12 @@ describe("PowerRankingService.getBallot", () => {
 describe("seasonCrowd", () => {
   it("ranks only teams with enough ballots, out of the ranked count", () => {
     const cutoff = new Date(Date.UTC(2026, 10, 1));
-    const row = (team: string, rank: number | null) => ({
+    const row = (team: string, ballots: number, score: number, rank: number) => ({
       team,
       pool: "p",
-      ballots: rank === null ? 1 : 5,
-      mean: 5,
-      median: 5,
+      ballots,
+      mean: score,
+      median: score,
       distribution: [],
       factors: {},
       rank,
@@ -293,7 +293,7 @@ describe("seasonCrowd", () => {
     const crowd = seasonCrowd({
       cutoff,
       grades: [],
-      teams: [row("a", 1), row("b", null), row("c", 2)],
+      teams: [row("a", 5, 4, 2), row("b", 1, 5, 1), row("c", 5, 3, 3)],
     })!;
 
     expect(crowd.cutoff).toBe(cutoff);

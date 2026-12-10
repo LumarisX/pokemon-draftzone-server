@@ -11,7 +11,9 @@ import {
   CountedGrade,
   crowdFor,
   gradesAt,
+  MIN_BALLOTS,
   preseasonCutoff,
+  rankCrowd,
   TeamCrowd,
 } from "./power-ranking.domain";
 import { PowerRankingRepository } from "./power-ranking.repository";
@@ -31,7 +33,9 @@ export type LockedCrowd = {
 
 export function seasonCrowd(locked: LockedCrowd | null): SeasonCrowd | null {
   if (!locked) return null;
-  const ranked = locked.teams.filter((team) => team.rank !== null);
+  const ranked = rankCrowd(locked.teams, MIN_BALLOTS).filter(
+    (team) => team.rank !== null,
+  );
   return {
     cutoff: locked.cutoff,
     teams: new Map(

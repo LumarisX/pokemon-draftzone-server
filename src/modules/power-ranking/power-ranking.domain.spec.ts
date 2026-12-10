@@ -10,6 +10,7 @@ import {
   oracleAccounts,
   preseasonCutoff,
   punditPools,
+  rankCrowd,
   spearman,
 } from "./power-ranking.domain";
 
@@ -136,23 +137,35 @@ describe("crowdFor", () => {
     expect(row.distribution).toEqual([0, 0, 1, 0, 1, 0]);
   });
 
-  it("ranks only teams with enough ballots, by median then mean", () => {
-    const enough = (team: string, grades: number[]) =>
-      counted(team, grades.slice(0, MIN_BALLOTS));
+  it("ranks every graded team by median then mean", () => {
     const rows = crowdFor(
-      ["low", "high", "thin", "tie"],
+      ["low", "high", "thin", "tie", "none"],
       [
-        ...enough("low", [2, 2, 2, 2, 2]),
-        ...enough("high", [4, 4, 4, 3, 5]),
+        ...counted("low", [2, 2, 2, 2, 2]),
+        ...counted("high", [4, 4, 4, 3, 5]),
         ...counted("thin", [5]),
-        ...enough("tie", [4, 4, 4, 3, 4]),
+        ...counted("tie", [4, 4, 4, 3, 4]),
       ],
     );
     const rank = (team: string) => rows.find((row) => row.team === team)!.rank;
-    expect(rank("high")).toBe(1);
-    expect(rank("tie")).toBe(2);
-    expect(rank("low")).toBe(3);
-    expect(rank("thin")).toBeNull();
+    expect(rank("thin")).toBe(1);
+    expect(rank("high")).toBe(2);
+    expect(rank("tie")).toBe(3);
+    expect(rank("low")).toBe(4);
+    expect(rank("none")).toBeNull();
+  });
+
+  it("reranks only teams with enough ballots when asked", () => {
+    const rows = crowdFor(
+      ["thin", "a", "b"],
+      [
+        ...counted("thin", [5]),
+        ...counted("a", [4, 4, 4, 4, 4].slice(0, MIN_BALLOTS)),
+        ...counted("b", [3, 3, 3, 3, 3].slice(0, MIN_BALLOTS)),
+      ],
+    );
+    const ranks = rankCrowd(rows, MIN_BALLOTS).map((row) => row.rank);
+    expect(ranks).toEqual([null, 1, 2]);
   });
 
   it("shares a rank when median and mean match", () => {

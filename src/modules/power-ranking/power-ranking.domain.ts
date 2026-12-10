@@ -110,11 +110,17 @@ export function crowdFor(
     };
   });
 
-  const ranked = rows
-    .filter((row) => row.ballots >= MIN_BALLOTS)
-    .sort(
-      (a, b) => b.median! - a.median! || b.mean! - a.mean!,
-    );
+  return rankCrowd(rows, 1);
+}
+
+export function rankCrowd<T extends TeamCrowd>(
+  rows: readonly T[],
+  minBallots: number,
+): T[] {
+  const result = rows.map((row) => ({ ...row, rank: null as number | null }));
+  const ranked = result
+    .filter((row) => row.ballots >= minBallots && row.ballots > 0)
+    .sort((a, b) => b.median! - a.median! || b.mean! - a.mean!);
   ranked.forEach((row, index) => {
     const previous = ranked[index - 1];
     row.rank =
@@ -124,8 +130,7 @@ export function crowdFor(
         ? previous.rank
         : index + 1;
   });
-
-  return rows;
+  return result;
 }
 
 export function gradeChanges(
