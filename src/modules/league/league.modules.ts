@@ -3,7 +3,6 @@ import { DraftCoreModule } from "@modules/draft/draft-core.module";
 import { LeagueMatchupModule } from "@modules/matchup/sub-modules/league-matchup/league-matchup.module";
 import { PowerRankingCoreModule } from "@modules/power-ranking/power-ranking-core.module";
 import { TeamModule } from "@modules/team/team.module";
-import { ExternalTournamentModule } from "@modules/tournament/sub-modules/external-tournament/external-tournament.module";
 import { HostedTournamentCoreModule } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament-core.module";
 import { HostingAccessModule } from "@modules/tournament/sub-modules/hosted-tournament/hosting-access.module";
 import { TierListModule } from "@modules/tier-list/tier-list.module";
@@ -49,7 +48,6 @@ import {
     UserModule,
     PowerRankingCoreModule,
     TournamentApplicationModule,
-    ExternalTournamentModule,
   ],
   controllers: [
     LeagueController,

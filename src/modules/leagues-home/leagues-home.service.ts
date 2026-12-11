@@ -1,5 +1,6 @@
 import { ArchiveRepository } from "@modules/archive/archive.repository";
 import { DraftRepository } from "@modules/draft/draft.repository";
+import { LeagueService } from "@modules/league/league.service";
 import { seasonPhase } from "@modules/league/my-league-entry";
 import { MySeasonsService } from "@modules/league/my-seasons.service";
 import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-matchup/league-matchup.repository";
@@ -13,15 +14,15 @@ import { HostedTournamentRepository } from "@modules/tournament/sub-modules/host
 import { Injectable } from "@nestjs/common";
 import {
   CoachFacts,
-  DashboardRow,
+  HomeRow,
   externalRow,
   HostedSeason,
   hostedRow,
   organizerRow,
   tournamentFacts,
-} from "./dashboard.domain";
-import { byUrgency, OrganizerInput } from "./dashboard.items";
-import { setupSteps } from "./dashboard.setup";
+} from "./leagues-home.domain";
+import { byUrgency, OrganizerInput } from "./leagues-home.items";
+import { setupSteps } from "./leagues-home.setup";
 
 type TournamentState = {
   phase: ReturnType<typeof seasonPhase>;
@@ -29,7 +30,7 @@ type TournamentState = {
 };
 
 @Injectable()
-export class DashboardService {
+export class LeaguesHomeService {
   constructor(
     private readonly seasons: MySeasonsService,
     private readonly hostedRepo: HostedTournamentRepository,
@@ -41,9 +42,10 @@ export class DashboardService {
     private readonly applicationRepo: TournamentApplicationRepository,
     private readonly preseason: PreseasonService,
     private readonly rankingRepo: PowerRankingRepository,
+    private readonly leagueService: LeagueService,
   ) {}
 
-  async getDashboard(sub: string) {
+  async getLeaguesHome(sub: string) {
     const [hosted, staffed, external, externalCompleted, legacyCompleted] =
       await Promise.all([
         this.seasons.hosted(sub, { includeCompleted: false }),
@@ -113,7 +115,7 @@ export class DashboardService {
       ];
     });
 
-    const rows: DashboardRow[] = [
+    const rows: HomeRow[] = [
       ...hostedRows,
       ...organizerRows,
       ...external.map((tournament) => externalRow(tournament, now)),
@@ -121,6 +123,12 @@ export class DashboardService {
 
     return {
       rows,
+      leagues: await this.leagueService.getMemberDirectory(
+        sub,
+        new Set(
+          rows.flatMap((row) => (row.hosted ? [row.hosted.leagueSlug] : [])),
+        ),
+      ),
       completedCount:
         hosted.completedCount + externalCompleted + legacyCompleted,
     };

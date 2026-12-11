@@ -2,12 +2,12 @@ import {
   byUrgency,
   CoachInput,
   coachItems,
-  DashboardItem,
+  HomeItem,
   organizerItems,
   sortItems,
   waitingItem,
   WaitingInput,
-} from "./dashboard.items";
+} from "./leagues-home.items";
 
 const NOW = new Date("2026-12-05T12:00:00Z").getTime();
 const at = (hours: number) => new Date(NOW + hours * 3600 * 1000).toISOString();
@@ -165,7 +165,7 @@ describe("waitingItem", () => {
 });
 
 describe("ordering", () => {
-  const item = (tier: DashboardItem["tier"], when: string | null): DashboardItem => ({
+  const item = (tier: HomeItem["tier"], when: string | null): HomeItem => ({
     kind: "match",
     tier,
     when,

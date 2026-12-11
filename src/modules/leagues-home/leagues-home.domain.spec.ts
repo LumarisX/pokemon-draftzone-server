@@ -1,6 +1,6 @@
 import { ExternalTournament } from "@modules/tournament/sub-modules/external-tournament/external-tournament.domain";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
-import { externalRow, tournamentFacts } from "./dashboard.domain";
+import { externalRow, tournamentFacts } from "./leagues-home.domain";
 
 const NOW = new Date("2026-12-05T12:00:00Z").getTime();
 const at = (hours: number) => new Date(NOW + hours * 3600 * 1000);

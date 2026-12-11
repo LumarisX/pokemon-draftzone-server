@@ -6,10 +6,10 @@ import { AdminModule } from "@modules/admin/admin.module";
 import { AgendaModule } from "@modules/agenda/agenda.module";
 import { ArchiveModule } from "@modules/archive/archive.module";
 import { ChatModule } from "@modules/chat/chat.module";
-import { DashboardModule } from "@modules/dashboard/dashboard.module";
 import { DataModule } from "@modules/data/data.module";
 import { DraftModule } from "@modules/draft/draft.module";
 import { ErrorReportModule } from "@modules/error-report/error-report.module";
+import { LeaguesHomeModule } from "@modules/leagues-home/leagues-home.module";
 import { LeagueModule } from "@modules/league/league.modules";
 import { MatchupModule } from "@modules/matchup/matchup.module";
 import { PlannerModule } from "@modules/planner/planner.module";
@@ -86,7 +86,7 @@ import { AuthModule } from "./modules/auth/auth.module";
     ArchiveModule,
     AuthModule,
     ChatModule,
-    DashboardModule,
+    LeaguesHomeModule,
     DataModule,
     DraftModule,
     ErrorReportModule,

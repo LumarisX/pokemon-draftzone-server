@@ -1,4 +1,4 @@
-import { setupSteps, SetupInput } from "./dashboard.setup";
+import { setupSteps, SetupInput } from "./leagues-home.setup";
 
 const future = new Date("2027-01-01T00:00:00Z");
 

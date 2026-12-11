@@ -2,7 +2,6 @@ import { CoachRepository } from "@modules/coach/coach.repository";
 import { DraftRepository } from "@modules/draft/draft.repository";
 import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-matchup/league-matchup.repository";
 import { TeamRepository } from "@modules/team/team.repository";
-import { ExternalTournamentRepository } from "@modules/tournament/sub-modules/external-tournament/external-tournament.repository";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { HostingAccessService } from "@modules/tournament/sub-modules/hosted-tournament/hosting-access.service";
@@ -26,7 +25,6 @@ function buildService(deps: {
   hosting?: HostingAccessService;
   uploads?: UploadsService;
   applicationRepo?: TournamentApplicationRepository;
-  externalRepo?: ExternalTournamentRepository;
 }) {
   const hostedTournamentRepo =
     deps.hostedTournamentRepo ?? ({} as HostedTournamentRepository);
@@ -60,10 +58,6 @@ function buildService(deps: {
       ({
         findAllByApplicant: jest.fn().mockResolvedValue([]),
       } as unknown as TournamentApplicationRepository),
-    deps.externalRepo ??
-      ({
-        findByOwner: jest.fn().mockResolvedValue([]),
-      } as unknown as ExternalTournamentRepository),
   );
 }
 
@@ -209,77 +203,52 @@ describe("LeagueService.getDirectory", () => {
   });
 });
 
-describe("LeagueService.getMyDirectory", () => {
-  it("lists leagues you run plus leagues you coach in, listed or not", async () => {
+describe("LeagueService.getMemberDirectory", () => {
+  it("lists leagues you run or coached in, minus the excluded, with their live seasons", async () => {
     const run = buildLeague({ name: "Run League", slug: "run" });
+    const busy = buildLeague({ name: "Busy League", slug: "busy" });
     const coached = buildLeague({ name: "Coached League", slug: "coached" });
     const leagueRepo = {
       findManagedBy: jest.fn().mockResolvedValue([run]),
-      findManyByIds: jest.fn().mockResolvedValue([coached]),
+      findManyByIds: jest.fn().mockResolvedValue([busy, coached]),
     } as unknown as LeagueRepository;
     const hostedTournamentRepo = {
       findByParticipant: jest.fn().mockResolvedValue([
         buildTournament({ leagueId: run._id.toString() }),
+        buildTournament({ leagueId: busy._id.toString() }),
         buildTournament({ leagueId: coached._id.toString() }),
       ]),
-      findActiveInLeagues: jest.fn().mockResolvedValue([]),
+      findActiveInLeagues: jest.fn().mockResolvedValue([
+        buildTournament({
+          id: "t-next",
+          slug: "season-5",
+          leagueSlug: "coached",
+          phase: "signups",
+          signUpDeadline: new Date("2099-01-01"),
+        }),
+      ]),
     } as unknown as HostedTournamentRepository;
-    const draftRepo = {
-      findAllByTournaments: jest.fn().mockResolvedValue([]),
-    } as unknown as DraftRepository;
 
     const result = await buildService({
       leagueRepo,
       hostedTournamentRepo,
-      draftRepo,
-    }).getMyDirectory("auth0|coach");
+    }).getMemberDirectory("auth0|owner", new Set(["busy"]));
 
     expect(leagueRepo.findManyByIds).toHaveBeenCalledWith([
+      busy._id.toString(),
       coached._id.toString(),
     ]);
-    expect(result.leagues.map((league) => league.leagueSlug)).toEqual([
+    expect(result.map((league) => league.leagueSlug)).toEqual([
       "coached",
       "run",
     ]);
-  });
-
-  it("lists the external leagues you track", async () => {
-    const externalRepo = {
-      findByOwner: jest.fn().mockResolvedValue([
-        {
-          slug: "ext-1",
-          leagueName: "Off-Site League",
-          teamName: "Rivals",
-          format: { name: "Singles" },
-          ruleset: { name: "Gen 9 NatDex" },
-        },
-      ]),
-    } as unknown as ExternalTournamentRepository;
-
-    const result = await buildService({
-      leagueRepo: {
-        findManagedBy: jest.fn().mockResolvedValue([]),
-        findManyByIds: jest.fn().mockResolvedValue([]),
-      } as unknown as LeagueRepository,
-      hostedTournamentRepo: {
-        findByParticipant: jest.fn().mockResolvedValue([]),
-        findActiveInLeagues: jest.fn().mockResolvedValue([]),
-      } as unknown as HostedTournamentRepository,
-      draftRepo: {
-        findAllByTournaments: jest.fn().mockResolvedValue([]),
-      } as unknown as DraftRepository,
-      externalRepo,
-    }).getMyDirectory("auth0|coach");
-
-    expect(externalRepo.findByOwner).toHaveBeenCalledWith("auth0|coach");
-    expect(result.external).toEqual([
-      {
-        slug: "ext-1",
-        leagueName: "Off-Site League",
-        teamName: "Rivals",
-        format: "Singles",
-        ruleset: "Gen 9 NatDex",
-      },
+    expect(result[0].tournaments).toEqual([
+      expect.objectContaining({
+        tournamentSlug: "season-5",
+        status: "signups",
+        teamSlug: null,
+        applied: false,
+      }),
     ]);
   });
 });

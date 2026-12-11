@@ -1,5 +1,6 @@
 import { ArchiveRepository } from "@modules/archive/archive.repository";
 import { DraftRepository } from "@modules/draft/draft.repository";
+import { LeagueService } from "@modules/league/league.service";
 import { MySeasonsService } from "@modules/league/my-seasons.service";
 import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-matchup/league-matchup.repository";
 import { PowerRankingRepository } from "@modules/power-ranking/power-ranking.repository";
@@ -9,7 +10,7 @@ import { TournamentApplicationRepository } from "@modules/tournament-application
 import { ExternalTournamentRepository } from "@modules/tournament/sub-modules/external-tournament/external-tournament.repository";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { Types } from "mongoose";
-import { DashboardService } from "./dashboard.service";
+import { LeaguesHomeService } from "./leagues-home.service";
 
 const STAGE = new Types.ObjectId();
 const TEAM = new Types.ObjectId().toString();
@@ -83,9 +84,10 @@ function external(overrides: Record<string, unknown> = {}) {
   };
 }
 
-describe("DashboardService.getDashboard", () => {
+describe("LeaguesHomeService.getLeaguesHome", () => {
   let seasons: { hosted: jest.Mock };
   let hostedRepo: { findByStaff: jest.Mock; findManyByIds: jest.Mock };
+  let leagueService: { getMemberDirectory: jest.Mock };
   let externalRepo: { findByOwner: jest.Mock; countCompletedByOwner: jest.Mock };
   let archiveRepo: { countByOwner: jest.Mock };
   let draftRepo: { findAllByTournaments: jest.Mock };
@@ -94,7 +96,7 @@ describe("DashboardService.getDashboard", () => {
   let applicationRepo: { countByTournaments: jest.Mock };
   let preseason: { cutoff: jest.Mock; field: jest.Mock };
   let rankingRepo: { findBallot: jest.Mock };
-  let service: DashboardService;
+  let service: LeaguesHomeService;
 
   beforeEach(() => {
     seasons = {
@@ -105,6 +107,9 @@ describe("DashboardService.getDashboard", () => {
     hostedRepo = {
       findByStaff: jest.fn().mockResolvedValue([]),
       findManyByIds: jest.fn().mockResolvedValue([]),
+    };
+    leagueService = {
+      getMemberDirectory: jest.fn().mockResolvedValue([]),
     };
     externalRepo = {
       findByOwner: jest.fn().mockResolvedValue([]),
@@ -133,7 +138,7 @@ describe("DashboardService.getDashboard", () => {
       field: jest.fn(),
     };
     rankingRepo = { findBallot: jest.fn().mockResolvedValue(null) };
-    service = new DashboardService(
+    service = new LeaguesHomeService(
       seasons as unknown as MySeasonsService,
       hostedRepo as unknown as HostedTournamentRepository,
       externalRepo as unknown as ExternalTournamentRepository,
@@ -144,11 +149,31 @@ describe("DashboardService.getDashboard", () => {
       applicationRepo as unknown as TournamentApplicationRepository,
       preseason as unknown as PreseasonService,
       rankingRepo as unknown as PowerRankingRepository,
+      leagueService as unknown as LeagueService,
     );
   });
 
+  it("lists your other leagues, leaving out the ones that have a row", async () => {
+    seasons.hosted.mockResolvedValue({
+      tournaments: [season()],
+      organizing: [],
+      completedCount: 0,
+    });
+    hostedRepo.findManyByIds.mockResolvedValue([tournament()]);
+    const other = { name: "Alpha", leagueSlug: "alpha", tournaments: [] };
+    leagueService.getMemberDirectory.mockResolvedValue([other]);
+
+    const { leagues } = await service.getLeaguesHome("auth0|coach");
+
+    expect(leagueService.getMemberDirectory).toHaveBeenCalledWith(
+      "auth0|coach",
+      new Set(["pdbl"]),
+    );
+    expect(leagues).toEqual([other]);
+  });
+
   it("asks for hosted seasons without the completed ones", async () => {
-    await service.getDashboard("auth0|coach");
+    await service.getLeaguesHome("auth0|coach");
     expect(seasons.hosted).toHaveBeenCalledWith("auth0|coach", {
       includeCompleted: false,
     });
@@ -162,7 +187,7 @@ describe("DashboardService.getDashboard", () => {
     });
     hostedRepo.findManyByIds.mockResolvedValue([tournament()]);
 
-    const { rows } = await service.getDashboard("auth0|coach");
+    const { rows } = await service.getLeaguesHome("auth0|coach");
 
     expect(rows).toEqual([
       expect.objectContaining({
@@ -193,7 +218,7 @@ describe("DashboardService.getDashboard", () => {
       tournament({ logo: undefined, leagueLogo: "crest.png" }),
     ]);
 
-    const { rows } = await service.getDashboard("auth0|coach");
+    const { rows } = await service.getLeaguesHome("auth0|coach");
 
     expect(rows[0].logo).toBe("crest.png");
   });
@@ -221,7 +246,7 @@ describe("DashboardService.getDashboard", () => {
     });
     hostedRepo.findManyByIds.mockResolvedValue([tournament()]);
 
-    const { rows } = await service.getDashboard("auth0|coach");
+    const { rows } = await service.getLeaguesHome("auth0|coach");
 
     expect(rows).toHaveLength(1);
     expect(rows[0].teams.map((team) => team.slug)).toEqual([
@@ -244,7 +269,7 @@ describe("DashboardService.getDashboard", () => {
       { stageId: STAGE.toString(), total: 4, played: 1, held: 2 },
     ]);
 
-    const { rows } = await service.getDashboard("auth0|both");
+    const { rows } = await service.getLeaguesHome("auth0|both");
 
     expect(rows).toHaveLength(1);
     expect(rows[0].roles).toEqual({ coach: true, organizer: true });
@@ -262,7 +287,7 @@ describe("DashboardService.getDashboard", () => {
       new Map([["t1", { total: 3, pending: 3 }]]),
     );
 
-    const { rows } = await service.getDashboard("auth0|organizer");
+    const { rows } = await service.getLeaguesHome("auth0|organizer");
 
     expect(rows.map((row) => row.id)).toEqual(["organizer:t1"]);
     expect(rows[0].teams).toEqual([]);
@@ -301,7 +326,7 @@ describe("DashboardService.getDashboard", () => {
       grades: [{ team: RIVAL, grade: 3 }],
     });
 
-    const { rows } = await service.getDashboard("auth0|coach");
+    const { rows } = await service.getLeaguesHome("auth0|coach");
 
     expect(rows[0].items).toEqual([
       { kind: "grade", tier: "soon", when: null, count: 1, total: 2 },
@@ -337,7 +362,7 @@ describe("DashboardService.getDashboard", () => {
     ]);
     externalRepo.findByOwner.mockResolvedValue([external()]);
 
-    const { rows } = await service.getDashboard("auth0|coach");
+    const { rows } = await service.getLeaguesHome("auth0|coach");
 
     expect(rows.map((row) => row.id)).toEqual([
       "hosted:t2",
@@ -355,7 +380,7 @@ describe("DashboardService.getDashboard", () => {
     externalRepo.countCompletedByOwner.mockResolvedValue(3);
     archiveRepo.countByOwner.mockResolvedValue(4);
 
-    const { completedCount } = await service.getDashboard("auth0|coach");
+    const { completedCount } = await service.getLeaguesHome("auth0|coach");
 
     expect(completedCount).toBe(9);
   });

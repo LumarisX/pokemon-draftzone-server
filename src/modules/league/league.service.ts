@@ -1,4 +1,3 @@
-import { ExternalTournamentRepository } from "@modules/tournament/sub-modules/external-tournament/external-tournament.repository";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { HostingAccessService } from "@modules/tournament/sub-modules/hosted-tournament/hosting-access.service";
 import { UploadFolder } from "@modules/upload/upload-folder.enum";
@@ -38,7 +37,6 @@ export class LeagueService {
     private readonly coachRepo: CoachRepository,
     private readonly teamRepo: TeamRepository,
     private readonly applicationRepo: TournamentApplicationRepository,
-    private readonly externalRepo: ExternalTournamentRepository,
   ) {}
 
   async getLeagues(sub: string) {
@@ -63,11 +61,10 @@ export class LeagueService {
     );
   }
 
-  async getMyDirectory(sub: string) {
-    const [managed, participating, external] = await Promise.all([
+  async getMemberDirectory(sub: string, exclude: ReadonlySet<string>) {
+    const [managed, participating] = await Promise.all([
       this.leagueRepo.findManagedBy(sub),
       this.hostedTournamentRepo.findByParticipant(sub),
-      this.externalRepo.findByOwner(sub),
     ]);
     const managedIds = new Set(managed.map((league) => league._id.toString()));
     const coached = [
@@ -76,24 +73,15 @@ export class LeagueService {
     const leagues = [
       ...managed,
       ...(await this.leagueRepo.findManyByIds(coached)),
-    ];
-    const directory = await this.directoryFor(
+    ].filter((league) => !exclude.has(league.slug));
+    const { leagues: directory } = await this.directoryFor(
       leagues,
       await this.hostedTournamentRepo.findActiveInLeagues(
         leagues.map((league) => league._id),
       ),
       sub,
     );
-    return {
-      ...directory,
-      external: external.map((tournament) => ({
-        slug: tournament.slug,
-        leagueName: tournament.leagueName,
-        teamName: tournament.teamName,
-        format: tournament.format?.name ?? null,
-        ruleset: tournament.ruleset?.name ?? null,
-      })),
-    };
+    return directory;
   }
 
   private async directoryFor(

@@ -5,19 +5,19 @@ import { ExternalTournament } from "@modules/tournament/sub-modules/external-tou
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import {
   coachItems,
-  DashboardItem,
+  HomeItem,
   organizerItems,
   OrganizerInput,
   sortItems,
   waitingItem,
-} from "./dashboard.items";
+} from "./leagues-home.items";
 import { TournamentPhase } from "@modules/tournament/tournament-phase";
 
 export type HostedSeason = Awaited<
   ReturnType<MySeasonsService["hosted"]>
 >["tournaments"][number];
 
-export type DashboardDraft = {
+export type HomeDraft = {
   picksMade: number;
   rosterSize: number | null;
   onClock: boolean;
@@ -25,7 +25,7 @@ export type DashboardDraft = {
   pick: number | null;
 };
 
-export type DashboardTeam = {
+export type HomeTeam = {
   slug: string | null;
   poolSlug: string | null;
   phase: SeasonPhase;
@@ -35,10 +35,10 @@ export type DashboardTeam = {
   record: { wins: number; draws: number; losses: number } | null;
   form: FormResult[];
   standing: { rank: number; of: number } | null;
-  draft: DashboardDraft | null;
+  draft: HomeDraft | null;
 };
 
-export type DashboardRow = {
+export type HomeRow = {
   id: string;
   kind: "hosted" | "external";
   roles: { coach: boolean; organizer: boolean };
@@ -49,10 +49,10 @@ export type DashboardRow = {
   format: string | null;
   ruleset: string | null;
   rosterSize: number | null;
-  teams: DashboardTeam[];
+  teams: HomeTeam[];
   hosted: { leagueSlug: string; tournamentSlug: string } | null;
   external: { slug: string } | null;
-  items: DashboardItem[];
+  items: HomeItem[];
 };
 
 export type TournamentFacts = {
@@ -92,11 +92,11 @@ export function tournamentFacts(
 }
 
 function withFallback(
-  items: DashboardItem[],
+  items: HomeItem[],
   phase: SeasonPhase,
   facts: TournamentFacts | null,
   now: number,
-): DashboardItem[] {
+): HomeItem[] {
   if (items.length) return sortItems(items);
   return [
     waitingItem(
@@ -118,7 +118,7 @@ function seasonItems(
   facts: TournamentFacts,
   grading: CoachFacts["grading"],
   now: number,
-): DashboardItem[] {
+): HomeItem[] {
   const draft = season.draftState;
   return coachItems(
     {
@@ -153,7 +153,7 @@ function seasonItems(
   );
 }
 
-function seasonTeam(season: HostedSeason): DashboardTeam {
+function seasonTeam(season: HostedSeason): HomeTeam {
   const draft = season.draftState;
   return {
     slug: season.teamSlug,
@@ -194,7 +194,7 @@ export function hostedRow(
   coach: CoachFacts,
   organizer: OrganizerInput | null,
   now = Date.now(),
-): DashboardRow {
+): HomeRow {
   const [first] = seasons;
   const items = [
     ...seasons.flatMap((season, index) =>
@@ -229,7 +229,7 @@ export function organizerRow(
   facts: TournamentFacts,
   organizer: OrganizerInput,
   now = Date.now(),
-): DashboardRow {
+): HomeRow {
   return {
     id: `organizer:${tournament.id}`,
     kind: "hosted",
@@ -254,7 +254,7 @@ export function organizerRow(
 export function externalRow(
   tournament: ExternalTournament,
   now = Date.now(),
-): DashboardRow {
+): HomeRow {
   const score = tournament.getScore();
   const next = tournament.getNextMatch(now);
   const played = score.wins + score.losses > 0;

@@ -1,10 +1,10 @@
 import { SeasonPhase } from "@modules/league/my-league-entry";
 import { TournamentPhase } from "@modules/tournament/tournament-phase";
-import { SetupStep, SetupStepId } from "./dashboard.setup";
+import { SetupStep, SetupStepId } from "./leagues-home.setup";
 
 export type ItemTier = "now" | "soon" | "waiting";
 
-export type DashboardItemKind =
+export type HomeItemKind =
   | "pick"
   | "reportScore"
   | "approveSignUps"
@@ -34,8 +34,8 @@ export type ItemMatchup = {
   opponent: ItemOpponent | null;
 };
 
-export type DashboardItem = {
-  kind: DashboardItemKind;
+export type HomeItem = {
+  kind: HomeItemKind;
   tier: ItemTier;
   when: string | null;
   exactTime?: boolean;
@@ -106,8 +106,8 @@ function matchupOf(match: ItemMatchup): ItemMatchup {
   };
 }
 
-export function coachItems(input: CoachInput, now = Date.now()): DashboardItem[] {
-  const items: DashboardItem[] = [];
+export function coachItems(input: CoachInput, now = Date.now()): HomeItem[] {
+  const items: HomeItem[] = [];
 
   if (input.onClock)
     items.push({ kind: "pick", tier: "now", when: input.pickDeadline });
@@ -151,8 +151,8 @@ export function coachItems(input: CoachInput, now = Date.now()): DashboardItem[]
   return items;
 }
 
-export function organizerItems(input: OrganizerInput): DashboardItem[] {
-  const items: DashboardItem[] = [];
+export function organizerItems(input: OrganizerInput): HomeItem[] {
+  const items: HomeItem[] = [];
   if (input.pendingSignUps)
     items.push({
       kind: "approveSignUps",
@@ -185,7 +185,7 @@ export function organizerItems(input: OrganizerInput): DashboardItem[] {
   return items;
 }
 
-export function waitingItem(input: WaitingInput, now = Date.now()): DashboardItem {
+export function waitingItem(input: WaitingInput, now = Date.now()): HomeItem {
   const upcoming =
     input.phase === "upcoming" ||
     input.tournamentPhase === "setup" ||
@@ -212,18 +212,18 @@ export function waitingItem(input: WaitingInput, now = Date.now()): DashboardIte
   return { kind: "noMatch", tier: "waiting", when: null };
 }
 
-export function sortItems(items: DashboardItem[]): DashboardItem[] {
+export function sortItems(items: HomeItem[]): HomeItem[] {
   return [...items].sort(
     (a, b) => TIER_RANK[a.tier] - TIER_RANK[b.tier] || time(a.when) - time(b.when),
   );
 }
 
-export function rowUrgency(items: DashboardItem[]): [number, number] {
+export function rowUrgency(items: HomeItem[]): [number, number] {
   const [top] = sortItems(items);
   return top ? [TIER_RANK[top.tier], time(top.when)] : [3, Number.POSITIVE_INFINITY];
 }
 
-export function byUrgency<T extends { items: DashboardItem[] }>(
+export function byUrgency<T extends { items: HomeItem[] }>(
   a: T,
   b: T,
 ): number {

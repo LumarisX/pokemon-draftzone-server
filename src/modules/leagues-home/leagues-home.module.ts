@@ -8,8 +8,8 @@ import { TournamentApplicationModule } from "@modules/tournament-application/tou
 import { ExternalTournamentModule } from "@modules/tournament/sub-modules/external-tournament/external-tournament.module";
 import { HostedTournamentCoreModule } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament-core.module";
 import { Module } from "@nestjs/common";
-import { DashboardController } from "./dashboard.controller";
-import { DashboardService } from "./dashboard.service";
+import { LeaguesHomeController } from "./leagues-home.controller";
+import { LeaguesHomeService } from "./leagues-home.service";
 
 @Module({
   imports: [
@@ -23,7 +23,7 @@ import { DashboardService } from "./dashboard.service";
     TournamentApplicationModule,
     PowerRankingCoreModule,
   ],
-  controllers: [DashboardController],
-  providers: [DashboardService],
+  controllers: [LeaguesHomeController],
+  providers: [LeaguesHomeService],
 })
-export class DashboardModule {}
+export class LeaguesHomeModule {}
