@@ -2,6 +2,7 @@ import { config } from "dotenv";
 import { Db, MongoClient, ObjectId } from "mongodb";
 import { join } from "path";
 import { generateSlug } from "../../src/core/slug";
+import { FACTORS } from "../../src/modules/power-ranking/power-ranking.domain";
 import { Rng } from "../draft-sim/rng";
 
 config({ path: join(__dirname, "..", "..", ".env") });
@@ -15,7 +16,6 @@ const ROUNDS = 7;
 const MAX_GRADE = 5;
 const LINEUP = 6;
 const FIRST_GAMES = 5;
-const FACTORS = ["speed", "hazards", "defense", "coverage", "wincons"] as const;
 const BLURBS = [
   "Speed control for days.",
   "Hazard stack looks scary.",
@@ -78,7 +78,9 @@ function parseArgs(argv: string[]): Options {
   const drafting =
     values.get("drafting") ?? (flags.has("drafting") ? "6" : null);
   if (drafting !== null && played !== null)
-    throw new Error("--drafting can't be combined with --played or --preseason");
+    throw new Error(
+      "--drafting can't be combined with --played or --preseason",
+    );
   return {
     drafting: drafting === null ? null : Math.max(1, Number(drafting)),
     until: Math.max(0, Number(values.get("until") ?? 2)),
@@ -134,9 +136,15 @@ async function removeExisting(db: Db): Promise<boolean> {
     $or: [{ teamId: { $in: teamIds } }, { tournamentId: { $in: ids } }],
   });
   await db.collection("leagueteams").deleteMany({ tournamentId: { $in: ids } });
-  await db.collection("leaguedrafts").deleteMany({ tournamentId: { $in: ids } });
-  await db.collection("leaguestages").deleteMany({ tournamentId: { $in: ids } });
-  await db.collection("leaguematchups").deleteMany({ tournamentId: { $in: ids } });
+  await db
+    .collection("leaguedrafts")
+    .deleteMany({ tournamentId: { $in: ids } });
+  await db
+    .collection("leaguestages")
+    .deleteMany({ tournamentId: { $in: ids } });
+  await db
+    .collection("leaguematchups")
+    .deleteMany({ tournamentId: { $in: ids } });
   for (const collection of [
     "rankingballots",
     "rankinggradeevents",
@@ -158,11 +166,7 @@ async function resolveMe(
   const matches = await db
     .collection("users")
     .find({
-      $or: [
-        { username: me },
-        { displayName: me },
-        { "discord.username": me },
-      ],
+      $or: [{ username: me }, { displayName: me }, { "discord.username": me }],
     })
     .collation({ locale: "en", strength: 2 })
     .sort({ lastLogin: -1 })
@@ -295,7 +299,8 @@ async function seedGrades(
     });
   }
 
-  if (events.length) await db.collection("rankinggradeevents").insertMany(events);
+  if (events.length)
+    await db.collection("rankinggradeevents").insertMany(events);
   if (ballots.length) await db.collection("rankingballots").insertMany(ballots);
   return { ballots: ballots.length, events: events.length };
 }
@@ -350,7 +355,8 @@ function playGame(rng: Rng, side1: SeededTeam, side2: SeededTeam) {
       else killer.kills.direct += 1;
     }
     for (const line of lines[side].values())
-      if (line.status === "survived" && rng.chance(0.2)) line.status = "brought";
+      if (line.status === "survived" && rng.chance(0.2))
+        line.status = "brought";
   }
 
   const sideResult = (side: 0 | 1) => ({
@@ -443,14 +449,16 @@ async function seedSchedule(
           status: "approved",
           updatedAt: playedAt,
         });
-        if (!firstResultAt || playedAt < firstResultAt) firstResultAt = playedAt;
+        if (!firstResultAt || playedAt < firstResultAt)
+          firstResultAt = playedAt;
         results += 1;
       }
       matchups.push(matchup);
     });
   });
 
-  if (matchups.length) await db.collection("leaguematchups").insertMany(matchups);
+  if (matchups.length)
+    await db.collection("leaguematchups").insertMany(matchups);
   return { stageId, matchups: matchups.length, results, firstResultAt };
 }
 
@@ -481,7 +489,8 @@ async function main() {
     const sourceTierList = await db
       .collection("leaguetierlists")
       .findOne({ _id: sourceTournament.tierList });
-    if (!sourceTierList) throw new Error(`The tier list of ${options.source} is missing`);
+    if (!sourceTierList)
+      throw new Error(`The tier list of ${options.source} is missing`);
 
     const rng = new Rng(options.seed);
     const me = options.me ? await resolveMe(db, options.me) : null;
@@ -761,20 +770,18 @@ async function main() {
             now,
           );
     if (schedule)
-      await db
-        .collection("leaguetournaments")
-        .updateOne(
-          { _id: tournamentId },
-          {
-            $set: {
-              stages: [schedule.stageId],
-              currentStageIndex: 0,
-              ...(schedule.firstResultAt
-                ? { firstResultAt: schedule.firstResultAt }
-                : {}),
-            },
+      await db.collection("leaguetournaments").updateOne(
+        { _id: tournamentId },
+        {
+          $set: {
+            stages: [schedule.stageId],
+            currentStageIndex: 0,
+            ...(schedule.firstResultAt
+              ? { firstResultAt: schedule.firstResultAt }
+              : {}),
           },
-        );
+        },
+      );
 
     console.log(
       [

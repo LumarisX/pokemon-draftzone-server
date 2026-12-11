@@ -181,11 +181,11 @@ describe("crowdFor", () => {
       ["t1"],
       [
         { account: "a", team: "t1", grade: 5, own: false, factors: { speed: 4 } },
-        { account: "b", team: "t1", grade: 5, own: false, factors: { speed: 2, hazards: 5 } },
+        { account: "b", team: "t1", grade: 5, own: false, factors: { speed: 2, utility: 5 } },
         { account: "c", team: "t1", grade: 5, own: false },
       ],
     );
-    expect(row.factors).toEqual({ speed: 3, hazards: 5 });
+    expect(row.factors).toEqual({ speed: 3, utility: 5 });
   });
 });
 
@@ -284,7 +284,7 @@ describe("preseasonCutoff", () => {
 describe("normalizeFactors", () => {
   it("keeps known factors with whole values from 1 to 5", () => {
     expect(
-      normalizeFactors({ speed: 5, hazards: 0, defense: 2.5, other: 3, coverage: 1 }),
+      normalizeFactors({ speed: 5, utility: 0, defense: 2.5, hazards: 3, coverage: 1 }),
     ).toEqual({ speed: 5, coverage: 1 });
   });
 

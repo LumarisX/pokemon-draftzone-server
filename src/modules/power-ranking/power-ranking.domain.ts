@@ -4,7 +4,7 @@ export const MAX_GRADE = GRADES.length - 1;
 
 export const FACTORS = [
   "speed",
-  "hazards",
+  "utility",
   "defense",
   "coverage",
   "wincons",
