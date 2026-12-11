@@ -1,6 +1,6 @@
 import { DiscordService } from "@modules/discord/discord.service";
 import { Injectable } from "@nestjs/common";
-import { DELETED_ACCOUNT_NAME, displayNameOrFallback } from "./user.identity";
+import { DELETED_ACCOUNT_NAME } from "./user.identity";
 import { UserService } from "./user.service";
 
 @Injectable()
@@ -22,7 +22,8 @@ export class DiscordTagService {
         accountId,
         person
           ? (this.discord.mention(person.discordId ?? undefined) ??
-              displayNameOrFallback(person.displayName, person.username))
+              person.displayName ??
+              "")
           : DELETED_ACCOUNT_NAME,
       );
     }
@@ -31,6 +32,6 @@ export class DiscordTagService {
 
   async tagOf(accountId: string | null | undefined): Promise<string | null> {
     if (!accountId) return null;
-    return (await this.tagsFor([accountId])).get(accountId) ?? null;
+    return (await this.tagsFor([accountId])).get(accountId) || null;
   }
 }

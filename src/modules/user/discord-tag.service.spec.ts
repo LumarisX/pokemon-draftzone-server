@@ -38,6 +38,13 @@ describe("DiscordTagService", () => {
     expect(tags.size).toBe(3);
   });
 
+  it("never falls back to the sign-in name", async () => {
+    const service = build({ a: person({ displayName: null, username: "Real Name" }) });
+
+    expect((await service.tagsFor(["a"])).get("a")).toBe("");
+    expect(await service.tagOf("a")).toBeNull();
+  });
+
   it("answers null without an account", async () => {
     expect(await build({}).tagOf(undefined)).toBeNull();
   });

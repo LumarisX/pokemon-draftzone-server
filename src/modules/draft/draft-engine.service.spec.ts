@@ -614,7 +614,7 @@ describe("DraftEngineService", () => {
       );
     });
 
-    it("names the coach's account as the tag service resolves it", async () => {
+    it("names the team, not the coach's Discord account", async () => {
       tagTable.set("auth0|ash", "<@123456789012345678>");
       const tierList = buildTierList();
       const team = buildTeam();
@@ -628,11 +628,10 @@ describe("DraftEngineService", () => {
         pokemonId: "pikachu",
       });
 
-      expect(discordTags.tagOf).toHaveBeenCalledWith("auth0|ash");
       expect(discordService.sendMessage).toHaveBeenCalledWith(
         "channel-1",
         expect.objectContaining({
-          content: "Pikachu was drafted by <@123456789012345678>.",
+          content: `Pikachu was drafted by ${team.teamName}.`,
         }),
       );
     });
@@ -2282,7 +2281,7 @@ describe("DraftEngineService", () => {
       await engine.setDraftState(tournament, draft, "play");
 
       expect(discordService.sendMessage).toHaveBeenCalledWith("channel-1", {
-        content: "The draft is now started. <@ash>, it is now your turn!",
+        content: "The draft is now started. **Team Rocket** (<@ash>), it is now your turn!",
       });
     });
 
@@ -2303,7 +2302,7 @@ describe("DraftEngineService", () => {
       await engine.setDraftState(tournament, draft, "play");
 
       expect(discordService.sendMessage).toHaveBeenCalledWith("channel-1", {
-        content: "The draft is now started. Team Rocket, it is now your turn!",
+        content: "The draft is now started. **Team Rocket**, it is now your turn!",
       });
     });
 

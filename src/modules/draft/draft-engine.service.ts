@@ -195,6 +195,10 @@ export class DraftEngineService {
     return this.discordTags.tagOf(team?.primaryCoach?.auth0Id);
   }
 
+  private turnCall(team: PopulatedTeam, tag: string | null | undefined) {
+    return tag ? `**${team.teamName}** (${tag})` : `**${team.teamName}**`;
+  }
+
   private async advanceTournamentPhase(
     tournament: PopulatedTournament,
     session: ClientSession,
@@ -362,12 +366,6 @@ export class DraftEngineService {
     const channelId = draft.channelId;
     const { round, pokemon, previous } = detail;
 
-    await team.populate<{ primaryCoach: CoachDocument; coaches: CoachDocument[] }>([
-      "primaryCoach",
-      "coaches",
-    ]);
-    const coachMention = await this.coachTag(team);
-
     const title = pokemon
       ? previous
         ? `${team.teamName}: ${previous.name} changed to ${pokemon.name}`
@@ -411,7 +409,7 @@ export class DraftEngineService {
       );
 
     await this.discordService.sendMessage(channelId, {
-      content: `An organizer updated ${coachMention ?? "a coach"}'s roster.`,
+      content: `An organizer updated ${team.teamName}'s roster.`,
       embeds: [embed],
     });
   }
@@ -631,6 +629,7 @@ export class DraftEngineService {
         pick,
         tier,
         snipeCount,
+        makeup,
         session,
       );
 
@@ -802,6 +801,7 @@ export class DraftEngineService {
     pick: TeamPickEntity,
     tier: { cost: number; name?: string } | undefined,
     snipeCount: number,
+    makeup: boolean,
     session: ClientSession | undefined,
   ): Promise<void> {
     if (!draft.channelId || picksAreBlind(draft)) return;
@@ -810,13 +810,10 @@ export class DraftEngineService {
     const pokemonName = getName(pick.pokemonId);
     const pokemonSpecie = getSpecies(pick.pokemonId);
 
-    await team.populate<{ primaryCoach: CoachDocument; coaches: CoachDocument[] }>([
-      "primaryCoach",
-      "coaches",
-    ]);
 
-    const coachMention = await this.coachTag(team);
-    const messageContent = `${pokemonName} was drafted by ${coachMention ?? "a coach"}.`;
+    const messageContent = makeup
+      ? `${pokemonName} was drafted by ${team.teamName} as a make-up pick.`
+      : `${pokemonName} was drafted by ${team.teamName}.`;
 
     const color = pokemonSpecie?.types[0]
       ? typeColorMap.get(pokemonSpecie.types[0])
@@ -849,7 +846,11 @@ export class DraftEngineService {
 
     queueSideEffect(session, () => {
       const embed = new EmbedBuilder()
-        .setTitle(`${team.teamName} drafted ${pokemonName}!`)
+        .setTitle(
+          makeup
+            ? `${team.teamName} made up a pick: ${pokemonName}!`
+            : `${team.teamName} drafted ${pokemonName}!`,
+        )
         .setColor(color ?? 0xffde00)
         .setURL(this.draftUrl(tournament, draft))
         .addFields(fields)
@@ -1027,7 +1028,7 @@ export class DraftEngineService {
     if (!draft.channelId) return;
     const tag = await this.coachTag(team);
     await this.discordService.sendMessage(draft.channelId, {
-      content: `${tag ?? team.teamName}, it is now your turn!${this.clockStartText(draft)}`,
+      content: `${this.turnCall(team, tag)}, it is now your turn!${this.clockStartText(draft)}`,
     });
   }
 
@@ -1506,8 +1507,8 @@ export class DraftEngineService {
     await this.discordService.sendMessage(channelId, {
       content:
         draft.status === "IN_PROGRESS"
-          ? `An organizer ${verb} — ${coachMention ?? "coach"}, it is now your turn!`
-          : `An organizer ${verb} to ${coachMention ?? "this coach"}'s turn.`,
+          ? `An organizer ${verb} — ${this.turnCall(currentTeam, coachMention)}, it is now your turn!`
+          : `An organizer ${verb} to ${currentTeam.teamName}'s turn.`,
       embeds: [embed],
     });
   }
@@ -1779,7 +1780,7 @@ export class DraftEngineService {
       "coaches",
     ]);
     const tag = await this.coachTag(currentTeam);
-    return ` ${tag ?? currentTeam.teamName}, it is now your turn!${this.clockStartText(draft)}`;
+    return ` ${this.turnCall(currentTeam, tag)}, it is now your turn!${this.clockStartText(draft)}`;
   }
 
   async updateSettings(
