@@ -157,6 +157,11 @@ export const ErrorCodes = {
       status: 409,
       message: "Trades changed while this was being saved. Please try again.",
     },
+    TRADE_ALREADY_PENDING: {
+      code: "STG-010",
+      status: 409,
+      message: "This trade is already waiting for approval.",
+    },
   },
   PLANNER: {
     STALE: {

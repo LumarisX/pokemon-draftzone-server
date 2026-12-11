@@ -905,7 +905,96 @@ describe("TournamentTradeService", () => {
     });
   });
 
+  describe("duplicate pending trades", () => {
+    it("refuses a coach's trade that is already waiting for approval", async () => {
+      const team = withRoster("pikachu");
+      tournamentRepo.findBySlug.mockResolvedValue(
+        buildTournament({
+          trades: [
+            buildTrade({
+              status: "PENDING",
+              side1: { team: team._id, pokemon: [{ id: "pikachu" }] },
+              side2: { team: undefined, pokemon: [{ id: "eevee" }] },
+            }),
+          ],
+        }),
+      );
+
+      await expect(
+        service.createTrade(
+          "league-1",
+          "tournament-1",
+          "auth0|giovanni",
+          tradeDto({
+            side1: {
+              team: team._id.toString(),
+              pokemon: [{ id: "pikachu", tera: false }],
+            },
+            side2: { pokemon: [{ id: "eevee", tera: false }] },
+          }),
+        ),
+      ).rejects.toMatchObject({ code: "STG-010" });
+      expect(tournamentRepo.pushTrade).not.toHaveBeenCalled();
+    });
+
+    it("accepts the same trade again once the earlier one was rejected", async () => {
+      const team = withRoster("pikachu");
+      tournamentRepo.findBySlug.mockResolvedValue(
+        buildTournament({
+          trades: [
+            buildTrade({
+              status: "REJECTED",
+              side1: { team: team._id, pokemon: [{ id: "pikachu" }] },
+              side2: { team: undefined, pokemon: [{ id: "eevee" }] },
+            }),
+          ],
+        }),
+      );
+
+      await expect(
+        service.createTrade(
+          "league-1",
+          "tournament-1",
+          "auth0|giovanni",
+          tradeDto({
+            side1: {
+              team: team._id.toString(),
+              pokemon: [{ id: "pikachu", tera: false }],
+            },
+            side2: { pokemon: [{ id: "eevee", tera: false }] },
+          }),
+        ),
+      ).resolves.toMatchObject({ status: "PENDING" });
+    });
+  });
+
   describe("getTrades", () => {
+    it("shows a rejected trade only to its coaches and organizers", async () => {
+      const coach = { _id: new Types.ObjectId(), auth0Id: "auth0|coach-a" };
+      const team = buildTeam({ teamName: "A", coaches: [coach] });
+      tournamentRepo.findBySlug.mockResolvedValue(
+        buildTournament({
+          trades: [
+            buildTrade({
+              status: "REJECTED",
+              side1: { team: team._id, pokemon: [], tradePoints: 0 },
+              side2: { team: undefined, pokemon: [], tradePoints: 0 },
+            }),
+          ],
+        }),
+      );
+      teamRepo.findManyByIds.mockResolvedValue([team]);
+
+      const countFor = async (sub?: string) =>
+        (await service.getTrades("league-1", "tournament-1", undefined, sub))
+          .rounds[0].trades.length;
+
+      expect(await countFor()).toBe(0);
+      expect(await countFor("auth0|stranger")).toBe(0);
+      expect(await countFor("auth0|coach-a")).toBe(1);
+      expect(await countFor("auth0|owner")).toBe(1);
+    });
+
     it("hides traded Pokémon of a blind pool from outsiders but not from the trading coaches or organizers", async () => {
       const pool = {
         _id: new Types.ObjectId(),

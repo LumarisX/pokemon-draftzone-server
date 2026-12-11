@@ -282,7 +282,7 @@ describe("planAfterPick", () => {
 
     expect(planAfterPick(tournament, buildDraft(), buildTeam(), { pokemonId: "s0" })).toEqual({
       feasible: false,
-      reason: "That leaves 20 points for 1 more pick; the cheapest 1 left cost 80",
+      reason: "That leaves 20 points for 1 more pick, but the cheapest 1 left cost 80",
     });
   });
 
@@ -320,7 +320,7 @@ describe("planAfterPick", () => {
 
     expect(planAfterPick(tournament, buildDraft(), buildTeam(), { pokemonId: "s0" })).toEqual({
       feasible: false,
-      reason: "That leaves 20 points for 2 more picks; the cheapest 2 left cost 30",
+      reason: "That leaves 20 points for 2 more picks, but the cheapest 2 left cost 30",
     });
   });
 
@@ -400,7 +400,7 @@ describe("teamDraftState", () => {
 
     expect(teamDraftState(tournament, draft, team)).toEqual({
       state: "stuck",
-      reason: "The team has 20 points for 1 more pick; the cheapest 1 left cost 80",
+      reason: "The team has 20 points for 1 more pick, but the cheapest 1 left cost 80",
     });
     expect(isTeamDoneDrafting(tournament, draft, team)).toBe(false);
     expect(stuckTeams(tournament, draft).map((entry) => entry.team)).toEqual([team]);

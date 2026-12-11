@@ -2189,14 +2189,14 @@ describe("DraftEngineService", () => {
             stuckTeams: [
               {
                 teamId: stuck._id.toString(),
-                reason: "The team has 10 points for 2 more picks; the cheapest 2 left cost 15",
+                reason: "The team has 10 points for 2 more picks, but the cheapest 2 left cost 15",
               },
             ],
           }),
         );
         expect(discordService.sendMessage).toHaveBeenCalledWith("channel-1", {
           content:
-            "Team Stuck can't finish a legal roster with what's left (The team has 10 points for 2 more picks; the cheapest 2 left cost 15). The draft is waiting for an organizer.",
+            "Team Stuck can't finish a legal roster with what's left (The team has 10 points for 2 more picks, but the cheapest 2 left cost 15). The draft is waiting for an organizer.",
         });
       });
 
@@ -2239,7 +2239,7 @@ describe("DraftEngineService", () => {
 
         expect(discordService.sendMessage).toHaveBeenCalledWith("channel-1", {
           content:
-            "Heads up: Team Stuck can no longer finish a legal roster (The team has 10 points for 2 more picks; the cheapest 2 left cost 15). An organizer should fix it before their turn.",
+            "Heads up: Team Stuck can no longer finish a legal roster (The team has 10 points for 2 more picks, but the cheapest 2 left cost 15). An organizer should fix it before their turn.",
         });
       });
     });

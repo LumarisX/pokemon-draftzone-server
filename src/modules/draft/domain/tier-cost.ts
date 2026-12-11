@@ -259,7 +259,7 @@ function planRoster(
     const lead = subject === "pick" ? "That leaves" : "The team has";
     return {
       feasible: false,
-      reason: `${lead} ${plural(left, "point")} for ${plural(added, "more pick")}; the cheapest ${added} left cost ${addedCost}`,
+      reason: `${lead} ${plural(left, "point")} for ${plural(added, "more pick")}, but the cheapest ${added} left cost ${addedCost}`,
     };
   }
   return { feasible: true };

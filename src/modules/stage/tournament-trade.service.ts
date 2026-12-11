@@ -129,9 +129,13 @@ export class TournamentTradeService {
       }
     }
 
+    const isOrganizer = can(tournament, sub, "manageTrades");
+
     for (const trade of tournament.trades) {
       const activeRound = tradeRoundIndex(trade, tournament.rounds);
       if (activeRound < 0 || activeRound >= rounds.length) continue;
+      if (trade.status === "REJECTED" && !isOrganizer && !involvesViewer(trade))
+        continue;
 
       if (
         teamSlug &&
@@ -239,6 +243,9 @@ export class TournamentTradeService {
       await this.assertTradeOpen(tournament, { side1, side2 });
 
       const status = isOrganizer ? "APPROVED" : "PENDING";
+      if (status === "PENDING")
+        this.assertNotAlreadyPending(tournament, { side1, side2 });
+
       const candidate = {
         side1,
         side2,
@@ -367,6 +374,30 @@ export class TournamentTradeService {
       if (result !== undefined) return result;
     }
     throw new PDZError(ErrorCodes.STAGE.TRADES_CHANGED);
+  }
+
+  private assertNotAlreadyPending(
+    tournament: HostedTournament,
+    trade: { side1: TradeLike["side1"]; side2: TradeLike["side2"] },
+  ) {
+    const sideKey = (side: TradeLike["side1"]) =>
+      [
+        this.sideTeamId(side) ?? "",
+        side.tradePoints ?? 0,
+        ...side.pokemon
+          .map((p) => `${p.id}:${[...(p.addons ?? [])].sort().join("+")}`)
+          .sort(),
+      ].join("|");
+    const tradeKey = ({ side1, side2 }: typeof trade) =>
+      [sideKey(side1), sideKey(side2)].sort().join("/");
+
+    const key = tradeKey(trade);
+    if (
+      (tournament.trades as TradeLike[]).some(
+        (other) => other.status === "PENDING" && tradeKey(other) === key,
+      )
+    )
+      throw new PDZError(ErrorCodes.STAGE.TRADE_ALREADY_PENDING);
   }
 
   private findPendingTrade(
