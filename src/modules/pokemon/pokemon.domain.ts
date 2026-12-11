@@ -40,6 +40,7 @@ export type DraftOptions = {
   shiny?: boolean;
   nickname?: string;
   draftFormes?: ID[];
+  bannedAbilities?: readonly string[];
   modifiers?: {
     abilities?: string[];
     moves?: string[];
@@ -165,6 +166,7 @@ export class PDZPokemon implements Specie, Pokemon, DraftOptions {
   nickname?: string;
   modifiers?: { abilities?: string[]; moves?: string[] };
   draftFormes?: ID[];
+  bannedAbilities: readonly string[] = [];
 
   toString: () => SpeciesName;
   toJSON: () => { [key: string]: any };
@@ -203,6 +205,7 @@ export class PDZPokemon implements Specie, Pokemon, DraftOptions {
       abilities: pokemonData.modifiers?.abilities,
     };
     this.draftFormes = pokemonData.draftFormes;
+    this.bannedAbilities = pokemonData.bannedAbilities ?? [];
     this.toString = specie.toString;
     this.toJSON = specie.toJSON;
     this.shiny = pokemonData.shiny;
@@ -218,7 +221,7 @@ export class PDZPokemon implements Specie, Pokemon, DraftOptions {
     }
     this.natDexTier = specie.natDexTier || specie.tier;
     this.bst = getBST(specie);
-    const entry = scoreEntry(this, ruleset.species);
+    const entry = scoreEntry(this, ruleset.species, this.bannedAbilities);
     this.scores = getScores(entry, rulesetScorePool(ruleset));
     this.scoreStats = effectiveStats(entry);
   }
@@ -287,9 +290,17 @@ export class PDZPokemon implements Specie, Pokemon, DraftOptions {
     };
   }
 
-  static tryCreate(id: ID, ruleset: Ruleset): PDZPokemon | undefined {
+  formeOf(id: ID): PDZPokemon | undefined {
+    return PDZPokemon.tryCreate(id, this.ruleset, this.bannedAbilities);
+  }
+
+  static tryCreate(
+    id: ID,
+    ruleset: Ruleset,
+    bannedAbilities: readonly string[] = [],
+  ): PDZPokemon | undefined {
     try {
-      return new PDZPokemon(id, ruleset);
+      return new PDZPokemon({ id, bannedAbilities }, ruleset);
     } catch {
       return undefined;
     }
@@ -343,9 +354,13 @@ export class PDZPokemon implements Specie, Pokemon, DraftOptions {
   }
 
   getAbilities(): string[] {
-    if (this.modifiers?.abilities?.length) return this.modifiers.abilities;
-    return Object.values(this.abilities).filter(
-      (ability): ability is string => !!ability,
+    const abilities = this.modifiers?.abilities?.length
+      ? this.modifiers.abilities
+      : Object.values(this.abilities).filter(
+          (ability): ability is string => !!ability,
+        );
+    return abilities.filter(
+      (ability) => !this.bannedAbilities.includes(ability),
     );
   }
 

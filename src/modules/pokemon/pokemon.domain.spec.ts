@@ -164,6 +164,25 @@ describe("PDZPokemon", () => {
 
       expect(pikachu.getAbilities()).toEqual(["Levitate"]);
     });
+
+    it("leaves out banned abilities, overrides included", () => {
+      expect(
+        mon({ id: "torkoal", bannedAbilities: ["Drought"] }).getAbilities(),
+      ).toEqual(["White Smoke", "Shell Armor"]);
+      expect(
+        mon({
+          id: "pikachu",
+          modifiers: { abilities: ["Levitate", "Static"] },
+          bannedAbilities: ["Levitate"],
+        }).getAbilities(),
+      ).toEqual(["Static"]);
+    });
+
+    it("hands its bans to the formes it builds", () => {
+      const rotom = mon({ id: "rotom", bannedAbilities: ["Levitate"] });
+
+      expect(rotom.formeOf("rotomwash" as any)?.getAbilities()).toEqual([]);
+    });
   });
 
   describe("typeWeak / typechart / getWeak / getResists / getImmune", () => {

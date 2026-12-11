@@ -367,10 +367,10 @@ function getSpeedTiers(pokemon: PDZPokemon, level: number): Tier[] {
 
 function getFormeSpeedTiers(
   id: ID,
-  ruleset: PDZPokemon["ruleset"],
+  pokemon: PDZPokemon,
   level: number,
 ): SpeedchartForme {
-  const forme = PDZPokemon.tryCreate(id, ruleset);
+  const forme = pokemon.formeOf(id);
   if (!forme) return { id, name: id };
   return {
     id,
@@ -390,7 +390,7 @@ export function speedchart(
       spe: pokemon.baseStats.spe,
       tiers: getSpeedTiers(pokemon, level),
       draftFormes: pokemon.draftFormes?.map((formeId) =>
-        getFormeSpeedTiers(formeId, pokemon.ruleset, level),
+        getFormeSpeedTiers(formeId, pokemon, level),
       ),
     })),
   );

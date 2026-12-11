@@ -6,8 +6,8 @@ function typeWeakPair(pokemon: PDZPokemon) {
   return [pokemon.typechart(), PDZPokemon.typeWeak(pokemon.types, pokemon.ruleset)] as const;
 }
 
-function getFormeTypechart(id: ID, ruleset: PDZPokemon["ruleset"]) {
-  const forme = PDZPokemon.tryCreate(id, ruleset);
+function getFormeTypechart(id: ID, pokemon: PDZPokemon) {
+  const forme = pokemon.formeOf(id);
   if (!forme) return { id, name: id };
   return {
     id,
@@ -27,7 +27,7 @@ export function getTeamTypechart(team: PDZPokemon[]) {
       weak: typeWeakPair(pokemon),
       types: pokemon.types,
       draftFormes: pokemon.draftFormes?.map((id) =>
-        getFormeTypechart(id, pokemon.ruleset),
+        getFormeTypechart(id, pokemon),
       ),
     })),
     teraTypes: teraTypes,

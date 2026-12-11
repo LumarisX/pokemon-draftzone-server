@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsString, MaxLength } from "class-validator";
+import { IsNotEmpty, IsOptional, IsString, MaxLength } from "class-validator";
 
 export class PlannerQueryDto {
   @IsString()
@@ -10,4 +10,10 @@ export class PlannerQueryDto {
   @IsNotEmpty()
   @MaxLength(600)
   team!: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  tierList?: string;
 }

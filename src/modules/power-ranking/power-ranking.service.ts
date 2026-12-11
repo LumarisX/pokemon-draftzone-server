@@ -179,7 +179,11 @@ export class PowerRankingService {
 
     const ruleset = tournament.tierList.ruleset;
     const pokemon = getLatestRoster(team, field.context).map(
-      (entry) => new PDZPokemon({ id: entry.id }, ruleset),
+      (entry) =>
+        new PDZPokemon(
+          { id: entry.id, bannedAbilities: tournament.tierList.banned.abilities },
+          ruleset,
+        ),
     );
     return {
       team: teamId,

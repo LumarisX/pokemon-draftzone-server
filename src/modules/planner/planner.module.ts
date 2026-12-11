@@ -1,4 +1,5 @@
 import { HostedTournamentCoreModule } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament-core.module";
+import { TierListModule } from "@modules/tier-list/tier-list.module";
 import { Module } from "@nestjs/common";
 import { MongooseModule } from "@nestjs/mongoose";
 import { PlannerPlansController } from "./planner-plans.controller";
@@ -17,6 +18,7 @@ import { PlannerService } from "./planner.service";
       { name: PlannerPlansEntity.name, schema: PlannerPlansSchema },
     ]),
     HostedTournamentCoreModule,
+    TierListModule,
   ],
   controllers: [PlannerPlansController, PlannerController],
   providers: [PlannerService, PlannerPlansService, PlannerPlansRepository],

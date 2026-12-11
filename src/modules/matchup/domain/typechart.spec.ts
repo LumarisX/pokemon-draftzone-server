@@ -34,10 +34,36 @@ describe("getTeamTypechart", () => {
 
     const result = getTeamTypechart([pikachu]);
 
-    // Raw type weakness says Electric-on-Electric is merely resisted (0.5x)...
     expect(PDZPokemon.typeWeak(pikachu.types, NAT_DEX).Electric).toBe(0.5);
-    // ...but Pikachu's own ability (Lightning Rod) grants full immunity instead.
     expect(result.team[0].weak[0].Electric).toBe(0);
+  });
+
+  it("drops the modifier of a banned ability", () => {
+    const pikachu = new PDZPokemon(
+      { id: "pikachu", bannedAbilities: ["Lightning Rod"] },
+      NAT_DEX,
+    );
+
+    const result = getTeamTypechart([pikachu]);
+
+    expect(result.team[0].weak[0].Electric).toBe(0.5);
+  });
+
+  it("carries banned abilities to draft formes", () => {
+    const rotom = new PDZPokemon(
+      {
+        id: "rotom",
+        draftFormes: ["rotomwash" as any],
+        bannedAbilities: ["Levitate"],
+      },
+      NAT_DEX,
+    );
+
+    const result = getTeamTypechart([rotom]);
+    const forme = result.team[0].draftFormes?.[0];
+
+    expect(result.team[0].weak[0].Ground).toBe(2);
+    expect(forme?.weak?.[0].Ground).toBe(2);
   });
 
   it("always returns an empty teraTypes object", () => {

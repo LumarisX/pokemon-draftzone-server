@@ -260,7 +260,11 @@ export class DraftService {
     const teams = await Promise.all(
       visible.map(async ({ team, index }) => {
         const draftTeam = getLatestRoster(team, roster).map(
-          (pokemon) => new PDZPokemon({ id: pokemon.id }, ruleset),
+          (pokemon) =>
+            new PDZPokemon(
+              { id: pokemon.id, bannedAbilities: tournament.tierList.banned.abilities },
+              ruleset,
+            ),
         );
         const typechart = getTeamTypechart(draftTeam);
         const summary = summarizeTeam(

@@ -49,8 +49,8 @@ type Scorer = (pokemon: PDZPokemon) => StatScores;
 
 const rulesetScores: Scorer = (pokemon) => pokemon.scores;
 
-function getFormeSummary(id: ID, ruleset: Ruleset, scoreOf: Scorer) {
-  const forme = PDZPokemon.tryCreate(id, ruleset);
+function getFormeSummary(id: ID, pokemon: PDZPokemon, scoreOf: Scorer) {
+  const forme = pokemon.formeOf(id);
   if (!forme) return { id, name: id };
   return {
     id,
@@ -96,7 +96,7 @@ export function summarizeTeam(
       index,
       types: pokemon.types,
       draftFormes: pokemon.draftFormes?.map((id) =>
-        getFormeSummary(id, pokemon.ruleset, scoreOf),
+        getFormeSummary(id, pokemon, scoreOf),
       ),
     })),
     stats: team.length ? computeStats(collections) : undefined,
