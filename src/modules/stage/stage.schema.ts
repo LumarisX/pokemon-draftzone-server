@@ -101,6 +101,9 @@ export class StageEntity {
 
   @Prop({ type: [StageSeedingSchema], default: [] })
   seedingLog!: StageSeedingEntity[];
+
+  @Prop({ type: [{ type: SchemaTypes.ObjectId, ref: "TeamEntity" }], default: [] })
+  drawPool!: Types.ObjectId[];
 }
 
 export const StageSchema = SchemaFactory.createForClass(StageEntity);

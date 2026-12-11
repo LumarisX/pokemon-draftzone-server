@@ -1,7 +1,15 @@
 import { User } from "@core/decorators/user.decorator";
 import { JwtAuthGuard } from "@modules/auth/jwt-auth.guard";
 import { OptionalAuth } from "@modules/auth/optional-auth.decorator";
-import { Body, Controller, Get, Param, Patch, UseGuards } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from "@nestjs/common";
 import { SetCurrentRoundDto } from "./stage.dto";
 import {
   ConfirmStageSeedsDto,
@@ -55,6 +63,22 @@ export class TournamentBracketController {
       sub,
       stageId,
       body,
+    );
+  }
+
+  @Post("stages/:stageId/draw")
+  @UseGuards(JwtAuthGuard)
+  async drawSeeds(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @Param("stageId") stageId: string,
+    @User() sub: string,
+  ) {
+    return this.bracketService.drawSeeds(
+      leagueSlug,
+      tournamentSlug,
+      sub,
+      stageId,
     );
   }
 

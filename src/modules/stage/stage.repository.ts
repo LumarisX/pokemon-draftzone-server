@@ -95,6 +95,7 @@ export class StageRepository {
       public: boolean;
       entrants: unknown[];
       seedingLog: unknown[];
+      drawPool: Types.ObjectId[];
     }[];
     updates: { _id: Types.ObjectId; set: Record<string, unknown> }[];
     deletes: Types.ObjectId[];
@@ -112,6 +113,18 @@ export class StageRepository {
     ];
     if (ops.length === 0) return;
     await this.stageModel.bulkWrite(ops as never);
+  }
+
+  async completeDraw(
+    stageId: Types.ObjectId,
+    pool: Types.ObjectId[],
+    set: { entrants: unknown[]; seedingLog: unknown[] },
+  ): Promise<boolean> {
+    const result = await this.stageModel.updateOne(
+      { _id: stageId, drawPool: pool },
+      { $set: { ...set, drawPool: [] } },
+    );
+    return result.modifiedCount === 1;
   }
 
   hydrate(raw: object): StageDocument {

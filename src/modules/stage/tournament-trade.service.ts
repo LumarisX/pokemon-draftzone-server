@@ -200,6 +200,10 @@ export class TournamentTradeService {
       );
       const isOrganizer = can(tournament, sub, "manageTrades");
 
+      if (tournament.rounds.length === 0)
+        throw new PDZError(ErrorCodes.STAGE.INVALID_TRADE, {
+          reason: "Trades open once the schedule has weeks.",
+        });
       if (dto.roundIndex < 0 || dto.roundIndex >= tournament.rounds.length)
         throw new PDZError(ErrorCodes.STAGE.INVALID_TRADE, {
           reason: `Round ${dto.roundIndex} is outside this tournament's ${tournament.rounds.length} round(s)`,

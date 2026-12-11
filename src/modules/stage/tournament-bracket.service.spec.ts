@@ -1180,4 +1180,138 @@ describe("TournamentBracketService", () => {
       });
     });
   });
+
+  describe("drawing seeds later", () => {
+    const pool = [
+      new Types.ObjectId().toString(),
+      new Types.ObjectId().toString(),
+    ];
+
+    const poolDto = (overrides: Record<string, unknown> = {}) =>
+      buildDto({
+        stages: [
+          {
+            key: "groups",
+            name: "Group A",
+            type: "round-robin",
+            drawPool: pool,
+            ...overrides,
+          },
+        ],
+      } as Partial<UpdateTournamentBracketDto>);
+
+    const draw = (stageId: string, sub = "auth0|owner") =>
+      service.drawSeeds("league-1", "tournament-1", sub, stageId);
+
+    beforeEach(() => {
+      (stageRepo as any).completeDraw = jest.fn().mockResolvedValue(true);
+    });
+
+    it("saves the pool with empty seeds and no teams in the matches", async () => {
+      await update(poolDto());
+
+      const created = stageRepo.applyStageDiff.mock.calls[0][0].creates[0];
+      expect(created.drawPool.map(String)).toEqual(pool);
+      expect(entrantTeams(created.entrants)).toEqual([undefined, undefined]);
+      expect(created.seedingLog).toEqual([]);
+      const [match] = matchupRepo.applyStructureDiff.mock.calls[0][0].creates;
+      expect(match.side1!.team).toBeUndefined();
+      expect(match.side2!.team).toBeUndefined();
+    });
+
+    it("keeps a saved pool when the stage is saved without seeding", async () => {
+      const stage = buildStage({
+        entrants: [{ kind: "team" }, { kind: "team" }],
+        drawPool: pool.map((id) => new Types.ObjectId(id)),
+      });
+      stageRepo.findAllByTournament.mockResolvedValue([stage]);
+
+      await update(
+        buildDto({
+          stages: [
+            {
+              _id: stage._id.toString(),
+              key: "groups",
+              name: "Group A",
+              type: "round-robin",
+            },
+          ],
+        } as Partial<UpdateTournamentBracketDto>),
+      );
+
+      const set = stageRepo.applyStageDiff.mock.calls[0][0].updates[0].set;
+      expect((set.drawPool as Types.ObjectId[]).map(String)).toEqual(pool);
+    });
+
+    it("refuses a team twice in the pool", async () => {
+      await expect(
+        update(poolDto({ drawPool: [pool[0], pool[0]] })),
+      ).rejects.toMatchObject({ code: "STG-004" });
+    });
+
+    it("refuses to turn a drawn live stage back into a pool", async () => {
+      const stage = buildDrawnStage(pool.map((id) => new Types.ObjectId(id)));
+      stageRepo.findAllByTournament.mockResolvedValue([stage]);
+      matchupRepo.countByStage.mockResolvedValue(1);
+
+      await expect(
+        update(poolDto({ _id: stage._id.toString() })),
+      ).rejects.toMatchObject({ code: "STG-006" });
+    });
+
+    it("draws once, logs it, and puts the teams into every match", async () => {
+      const stage = buildStage({
+        entrants: [{ kind: "team" }, { kind: "team" }],
+        drawPool: pool.map((id) => new Types.ObjectId(id)),
+      });
+      (stageRepo as any).findById = jest.fn().mockResolvedValue(stage);
+      matchupRepo.findStructureByStages.mockResolvedValue([
+        {
+          _id: new Types.ObjectId(),
+          stage: stage._id,
+          side1: { slot: { type: "seed", seed: 1 } },
+          side2: { slot: { type: "seed", seed: 2 } },
+          results: [],
+        },
+      ] as any);
+
+      await draw(stage._id.toString());
+
+      const [, claimedPool, set] = (stageRepo as any).completeDraw.mock.calls[0];
+      expect(claimedPool).toBe(stage.drawPool);
+      const drawn = entrantTeams(set.entrants);
+      expect([...drawn].sort()).toEqual([...pool].sort());
+      expect(set.seedingLog).toEqual([
+        expect.objectContaining({ method: "certified-random", seedFrom: 1, seedTo: 2 }),
+      ]);
+      const [matchUpdate] = matchupRepo.applyStructureDiff.mock.calls[0][0].updates;
+      expect(matchUpdate.set["side1.team"]!.toString()).toBe(drawn[0]);
+      expect(matchUpdate.set["side2.team"]!.toString()).toBe(drawn[1]);
+    });
+
+    it("refuses a second draw that lost the race", async () => {
+      const stage = buildStage({
+        drawPool: pool.map((id) => new Types.ObjectId(id)),
+      });
+      (stageRepo as any).findById = jest.fn().mockResolvedValue(stage);
+      (stageRepo as any).completeDraw = jest.fn().mockResolvedValue(false);
+
+      await expect(draw(stage._id.toString())).rejects.toMatchObject({
+        code: "STG-006",
+      });
+      expect(matchupRepo.applyStructureDiff).not.toHaveBeenCalled();
+    });
+
+    it("refuses a stage with nothing to draw, and a non-organizer", async () => {
+      const stage = buildDrawnStage(pool.map((id) => new Types.ObjectId(id)));
+      (stageRepo as any).findById = jest.fn().mockResolvedValue(stage);
+
+      await expect(draw(stage._id.toString())).rejects.toMatchObject({
+        code: "STG-004",
+      });
+      await expect(
+        draw(stage._id.toString(), "auth0|stranger"),
+      ).rejects.toMatchObject({ code: "AUTH-002" });
+    });
+  });
 });

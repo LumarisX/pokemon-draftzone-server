@@ -5,6 +5,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsMongoId,
   IsNumber,
   IsOptional,
   IsString,
@@ -76,6 +77,12 @@ export class TournamentBracketStageDto {
   @Type(() => StageEntrantDto)
   @IsOptional()
   entrants?: StageEntrantDto[];
+
+  @IsArray()
+  @ArrayMaxSize(512)
+  @IsMongoId({ each: true })
+  @IsOptional()
+  drawPool?: string[];
 }
 
 export class TournamentBracketMatchDto {

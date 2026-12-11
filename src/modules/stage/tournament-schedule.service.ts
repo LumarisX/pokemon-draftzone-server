@@ -194,6 +194,7 @@ export class TournamentScheduleService {
         ? view.filter((round) => round.stages.length > 0)
         : view,
       currentRoundIndex: currentIndex,
+      weekCount: axis.length,
     };
   }
 }
