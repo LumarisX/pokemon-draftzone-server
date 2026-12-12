@@ -15,6 +15,7 @@ export type Snapshot = {
     picks: { pokemonId: string; addons?: string[] }[];
     queue: string[][];
     skipCount: number;
+    bankSeconds: number | null;
   }[];
   pendingSkipJobs: { runAt: number; counter?: number }[];
   pendingReminderJobs: number;
@@ -176,6 +177,8 @@ export async function takeSnapshot(
           round.map((pick) => pick.pokemonId),
         ),
         skipCount: team.skipCount ?? 0,
+        bankSeconds:
+          typeof team.bankSeconds === "number" ? team.bankSeconds : null,
       })),
       pendingSkipJobs: mine
         .filter((job) => job.name === "skip-draft-pick")

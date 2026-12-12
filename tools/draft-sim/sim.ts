@@ -7,7 +7,7 @@ import { CoachBot, OrganizerBot, Personality, SimContext, View } from "./bots";
 import { Checker, Rules, Snapshot, takeSnapshot, turnsThrough } from "./check";
 import { SPENDING_STYLES, SpendingStyle } from "./plan";
 import { Rng } from "./rng";
-import { seedWorld, SimWorld } from "./seed";
+import { seedWorld, SimBank, SimWorld } from "./seed";
 import { SimServer } from "./server";
 
 type Options = {
@@ -28,8 +28,20 @@ type Options = {
   removals: boolean;
   pause: number;
   pauseAfter: number;
+  bank?: SimBank;
   keep: boolean;
 };
+
+function parseBank(value: string | undefined): SimBank | undefined {
+  if (!value) return undefined;
+  const [start, perPick, turnLimit] = value.split(",").map(Number);
+  if (!(start >= 60)) throw new Error("--bank needs START[,PERPICK[,TURNLIMIT]] in seconds, START at least 60");
+  return {
+    start,
+    perPick: perPick > 0 ? perPick : 0,
+    ...(turnLimit >= 60 ? { turnLimit } : {}),
+  };
+}
 
 const SERVER_ROOT = join(__dirname, "..", "..");
 const LOCAL_MONGO = "mongodb://127.0.0.1:27017/?directConnection=true";
@@ -65,6 +77,7 @@ function parseArgs(argv: string[]): Options {
     removals: flags.has("removals"),
     pause: number("pause", 0),
     pauseAfter: number("pause-after", 4),
+    bank: parseBank(values.get("bank")),
     keep: flags.has("keep"),
   };
 }
@@ -169,6 +182,7 @@ async function main(): Promise<void> {
   const client = await connect();
   const world: SimWorld = await seedWorld(client, {
     pause,
+    bank: options.bank,
     sourceDatabase: options.sourceDatabase,
     targetDatabase: options.database,
     source: options.source,
@@ -211,7 +225,13 @@ async function main(): Promise<void> {
   const checker = new Checker(rules, world);
   const poolPath = `/leagues/${world.leagueSlug}/tournaments/${world.tournamentSlug}/pools/${world.poolSlug}`;
   const streamPath = `/leagues/${world.leagueSlug}/tournaments/${world.tournamentSlug}/draft-events`;
-  const turnSeconds = Math.max(60, world.timerLength) * options.scale;
+  const turnSeconds =
+    Math.max(
+      60,
+      options.bank
+        ? Math.min(options.bank.start, options.bank.turnLimit ?? Infinity)
+        : world.timerLength,
+    ) * options.scale;
 
   let view: View | null = null;
   let snapshot: Snapshot | null = null;
@@ -479,6 +499,27 @@ async function main(): Promise<void> {
     skipGraceMs: 12_000,
   }, true);
 
+  if (options.bank) {
+    const { start, perPick } = options.bank;
+    for (const team of final.teams) {
+      const name = world.teams.find((t) => t.id === team.id)?.name ?? team.id;
+      if (team.bankSeconds === null) {
+        checker.flagExternal("bank-set", `${name} never got a bank`);
+        continue;
+      }
+      if (team.bankSeconds < 0)
+        checker.flagExternal("bank-never-negative", `${name} ended with ${team.bankSeconds}s`);
+      const ceiling = start + team.picks.length * perPick;
+      if (team.bankSeconds > ceiling)
+        checker.flagExternal(
+          "bank-earned",
+          `${name} ended with ${team.bankSeconds}s, more than ${ceiling}s from the start and ${team.picks.length} top-ups`,
+        );
+      if (team.skipCount > 0)
+        checker.flagExternal("bank-no-skip-count", `${name} has ${team.skipCount} skips in bank mode`);
+    }
+  }
+
   const boardWarnings: string[] = [];
   for (const stream of streams) {
     const last = new Map<string, string[]>();
@@ -521,6 +562,9 @@ async function main(): Promise<void> {
   lines.push(
     `Source ${options.source}, ${world.teams.length} teams (${options.coCoaches} co-coached), ${world.rounds} rounds, min ${world.minPicks}, ${world.pointTotal ?? "no"} points.`,
     `Turn ${world.timerLength}s scaled ×${options.scale} = ${turnSeconds.toFixed(1)}s; chaos ${options.chaos}; ${restarts} server restart(s); removals ${options.removals ? "on" : "off"}.`,
+    options.bank
+      ? `Time bank ${options.bank.start}s start, +${options.bank.perPick}s per pick${options.bank.turnLimit ? `, ${options.bank.turnLimit}s turn limit` : ""}; banks at the end: ${final.teams.map((team) => team.bankSeconds ?? "none").join(", ")}.`
+      : "Turn timer.",
     pause
       ? `Pause hours ${pause.start.toISOString().slice(11, 16)}–${pause.end.toISOString().slice(11, 16)} UTC; ${skipsInPause} skip(s) inside them.`
       : "No pause hours.",

@@ -1846,6 +1846,59 @@ describe("HostedTournamentService settings", () => {
       });
     });
 
+    it("refuses a clock type change once a pool has started, even unlocked", async () => {
+      poolStatuses = ["IN_PROGRESS"];
+
+      await expect(
+        service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+          draftClock: { mode: "bank" },
+          unlocked: ["draft"],
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCodes.TOURNAMENT.INVALID_SETTINGS.code,
+      });
+      expect(tournamentRepo.updateSettings).not.toHaveBeenCalled();
+    });
+
+    it("refuses a starting bank change once a pool has started", async () => {
+      poolStatuses = ["IN_PROGRESS"];
+
+      await expect(
+        service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+          draftClock: { bank: { start: 7200 } },
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCodes.TOURNAMENT.INVALID_SETTINGS.code,
+      });
+    });
+
+    it("lets the top-up and turn limit change while a pool drafts", async () => {
+      poolStatuses = ["IN_PROGRESS"];
+
+      await service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+        draftClock: { bank: { perPick: 600, turnLimit: 3600 } },
+      });
+
+      expect(tournamentRepo.updateSettings).toHaveBeenCalledWith(
+        tournament.id,
+        expect.objectContaining({
+          draftClock: expect.objectContaining({
+            bank: expect.objectContaining({ perPick: 600, turnLimit: 3600 }),
+          }),
+        }),
+      );
+    });
+
+    it("refuses a largest bank smaller than the starting bank", async () => {
+      await expect(
+        service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+          draftClock: { bank: { start: 7200, max: 3600 } },
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCodes.TOURNAMENT.INVALID_SETTINGS.code,
+      });
+    });
+
     it("lets standings change while a pool drafts but no result is in", async () => {
       poolStatuses = ["IN_PROGRESS"];
 

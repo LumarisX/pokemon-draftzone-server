@@ -1,5 +1,10 @@
 import {
+  bankChangeProblem,
+  bankRule,
+  bankTurnSeconds,
+  DEFAULT_BANK,
   DEFAULT_PAUSE_HOURS,
+  settleBank,
   describeTurnLength,
   draftClockRules,
   mergeDraftClock,
@@ -38,9 +43,11 @@ describe("turnLengthSeconds", () => {
 describe("draftClockRules", () => {
   it("defaults to halving with no wear-off", () => {
     expect(draftClockRules(undefined)).toEqual({
+      mode: "turn",
       skipPenalty: "half",
       penaltyWearsOff: false,
       pauseHours: DEFAULT_PAUSE_HOURS,
+      bank: DEFAULT_BANK,
     });
   });
 
@@ -48,9 +55,11 @@ describe("draftClockRules", () => {
     expect(
       draftClockRules({ skipPenalty: "none", penaltyWearsOff: true }),
     ).toEqual({
+      mode: "turn",
       skipPenalty: "none",
       penaltyWearsOff: true,
       pauseHours: DEFAULT_PAUSE_HOURS,
+      bank: DEFAULT_BANK,
     });
   });
 });
@@ -90,6 +99,111 @@ describe("mergeDraftClock", () => {
         },
       }).pauseHours,
     ).toEqual({ mode: "per-coach", start: "23:00", end: "07:00" });
+  });
+});
+
+describe("bankRule", () => {
+  it("keeps a valid bank", () => {
+    expect(
+      bankRule({ start: 7200, perPick: 1200, max: 14400, turnLimit: 3600 }),
+    ).toEqual({ start: 7200, perPick: 1200, max: 14400, turnLimit: 3600 });
+  });
+
+  it("drops values under the floor and a cap under the start", () => {
+    expect(bankRule({ start: 10, perPick: -5, max: 30, turnLimit: 20 })).toEqual(
+      DEFAULT_BANK,
+    );
+    expect(bankRule({ start: 7200, max: 3600 })).toEqual({
+      start: 7200,
+      perPick: 0,
+    });
+  });
+});
+
+describe("mergeDraftClock bank", () => {
+  const current = draftClockRules({
+    mode: "bank",
+    bank: { start: 3600, perPick: 600, max: 7200, turnLimit: 1800 },
+  });
+
+  it("keeps bank values the change leaves out", () => {
+    expect(mergeDraftClock(current, { bank: { perPick: 900 } }).bank).toEqual({
+      start: 3600,
+      perPick: 900,
+      max: 7200,
+      turnLimit: 1800,
+    });
+  });
+
+  it("clears the cap and the turn limit with null", () => {
+    expect(
+      mergeDraftClock(current, { bank: { max: null, turnLimit: null } }).bank,
+    ).toEqual({ start: 3600, perPick: 600 });
+  });
+
+  it("keeps the mode unless changed", () => {
+    expect(mergeDraftClock(current, { skipPenalty: "none" }).mode).toBe("bank");
+    expect(mergeDraftClock(current, { mode: "turn" }).mode).toBe("turn");
+  });
+});
+
+describe("bankChangeProblem", () => {
+  const current = bankRule({ start: 3600, perPick: 0, max: 7200 });
+
+  it("rejects a cap under the start", () => {
+    expect(bankChangeProblem(current, { max: 1800 })).not.toBeNull();
+    expect(bankChangeProblem(current, { start: 9000 })).not.toBeNull();
+  });
+
+  it("accepts a valid change or a cleared cap", () => {
+    expect(bankChangeProblem(current, { max: 3600 })).toBeNull();
+    expect(bankChangeProblem(current, { start: 9000, max: null })).toBeNull();
+  });
+});
+
+describe("bankTurnSeconds", () => {
+  it("gives the whole bank with no turn limit", () => {
+    expect(bankTurnSeconds(43200, { start: 3600, perPick: 0 })).toBe(43200);
+  });
+
+  it("stops at the turn limit", () => {
+    expect(
+      bankTurnSeconds(43200, { start: 3600, perPick: 0, turnLimit: 21600 }),
+    ).toBe(21600);
+  });
+
+  it("never goes under a minute", () => {
+    expect(bankTurnSeconds(0, { start: 3600, perPick: 0 })).toBe(
+      MIN_TURN_SECONDS,
+    );
+  });
+});
+
+describe("settleBank", () => {
+  const rules = { start: 3600, perPick: 1200, max: 7200 };
+
+  it("charges the time used", () => {
+    expect(settleBank(3600, 600, rules, false)).toBe(3000);
+  });
+
+  it("never banks the one-minute floor", () => {
+    expect(settleBank(30, 50, rules, false)).toBe(0);
+    expect(settleBank(0, 40, rules, false)).toBe(0);
+  });
+
+  it("tops up after the charge, up to the cap", () => {
+    expect(settleBank(3600, 0, rules, true)).toBe(4800);
+    expect(settleBank(7000, 0, rules, true)).toBe(7200);
+  });
+
+  it("never takes time away from a bank already over the cap", () => {
+    expect(settleBank(9000, 600, rules, true)).toBe(8400);
+  });
+
+  it("keeps the rest after a turn-limit skip", () => {
+    expect(
+      settleBank(43200, 21600, { start: 3600, perPick: 0, turnLimit: 21600 }, false),
+    ).toBe(21600);
   });
 });
 

@@ -13,7 +13,11 @@ import {
   canSeeTeamPicks,
   duplicatesAllowed,
 } from "@modules/draft/domain/pick-visibility";
-import { mergeDraftClock } from "@modules/draft/domain/draft-clock";
+import {
+  bankChangeProblem,
+  DraftClockChange,
+  mergeDraftClock,
+} from "@modules/draft/domain/draft-clock";
 import { isPreDraftStatus } from "@modules/draft/domain/pick-order";
 import { isTeamRosterValid } from "@modules/draft/domain/tier-cost";
 import { DraftDocument } from "@modules/draft/draft.schema";
@@ -2055,6 +2059,8 @@ export class HostedTournamentService {
     }
 
     if (dto.prizeSplit !== undefined) assertPrizeSplit(dto.prizeSplit);
+    if (dto.draftClock !== undefined)
+      await this.assertDraftClockChange(tournament, dto.draftClock);
 
     const changes = settingsChanges(
       tournament,
@@ -2185,6 +2191,29 @@ export class HostedTournamentService {
         });
     });
     return { message: "Settings saved." };
+  }
+
+  private async assertDraftClockChange(
+    tournament: HostedTournament,
+    change: DraftClockChange,
+  ) {
+    const current = tournament.draftClock;
+    const problem = bankChangeProblem(current.bank, change.bank);
+    if (problem)
+      throw new PDZError(ErrorCodes.TOURNAMENT.INVALID_SETTINGS, {
+        reason: problem,
+      });
+    const modeChanges =
+      change.mode !== undefined && change.mode !== current.mode;
+    const startChanges =
+      change.bank?.start !== undefined && change.bank.start !== current.bank.start;
+    if (!modeChanges && !startChanges) return;
+    const { draftStarted } = await this.lockFacts(tournament);
+    if (draftStarted)
+      throw new PDZError(ErrorCodes.TOURNAMENT.INVALID_SETTINGS, {
+        reason:
+          "The clock type and starting bank can't change once a pool has started drafting.",
+      });
   }
 
   private async lockFacts(tournament: HostedTournament): Promise<LockFacts> {

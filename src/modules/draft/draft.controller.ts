@@ -19,7 +19,9 @@ import {
   SetDraftStateDto,
   SetDraftTimerDto,
   SetPicksDto,
+  SetBankDto,
   SetClockTimezoneDto,
+  SetTimeLeftDto,
   SetRoundPickDto,
   SetSkipCountDto,
   UpdateDraftSettingsDto,
@@ -189,6 +191,42 @@ export class DraftController {
       tournamentSlug,
       poolSlug,
       teamId,
+      sub,
+      body,
+    );
+  }
+
+  @Post("teams/:teamId/bank")
+  async setBank(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @Param("poolSlug") poolSlug: string,
+    @Param("teamId") teamId: string,
+    @User() sub: string,
+    @Body() body: SetBankDto,
+  ) {
+    return this.draftService.setBank(
+      leagueSlug,
+      tournamentSlug,
+      poolSlug,
+      teamId,
+      sub,
+      body,
+    );
+  }
+
+  @Post("clock/time-left")
+  async setTimeLeft(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @Param("poolSlug") poolSlug: string,
+    @User() sub: string,
+    @Body() body: SetTimeLeftDto,
+  ) {
+    return this.draftService.setTimeLeft(
+      leagueSlug,
+      tournamentSlug,
+      poolSlug,
       sub,
       body,
     );

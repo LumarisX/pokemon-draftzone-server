@@ -157,6 +157,15 @@ export class HostedTournamentMapper {
         coachReporting: doc.matchSettings?.coachReporting,
       }),
       draftClock: {
+        mode: doc.draftClock?.mode,
+        bank: doc.draftClock?.bank
+          ? {
+              start: doc.draftClock.bank.start,
+              perPick: doc.draftClock.bank.perPick,
+              max: doc.draftClock.bank.max,
+              turnLimit: doc.draftClock.bank.turnLimit,
+            }
+          : undefined,
         skipPenalty: doc.draftClock?.skipPenalty,
         penaltyWearsOff: doc.draftClock?.penaltyWearsOff,
         pauseHours: doc.draftClock?.pauseHours

@@ -16,7 +16,7 @@ import {
   ValidateNested,
 } from "class-validator";
 import { Type } from "class-transformer";
-import { MIN_TURN_SECONDS } from "./domain/draft-clock";
+import { MAX_BANK_SECONDS, MIN_TURN_SECONDS } from "./domain/draft-clock";
 import { PICKS_VISIBLE_TO, PicksVisibleTo } from "./domain/pick-visibility";
 import { ORDER_PROGRESSIONS, OrderProgression } from "./domain/progression";
 
@@ -162,6 +162,30 @@ export class SetSkipCountDto {
 export class SetClockTimezoneDto {
   @IsTimeZone()
   timezone!: string;
+}
+
+export class SetBankDto {
+  @IsInt()
+  @Min(0)
+  @Max(MAX_BANK_SECONDS)
+  bankSeconds!: number;
+
+  @IsString()
+  @MaxLength(500)
+  @IsOptional()
+  reason?: string;
+}
+
+export class SetTimeLeftDto {
+  @IsInt()
+  @Min(MIN_TURN_SECONDS)
+  @Max(MAX_BANK_SECONDS)
+  seconds!: number;
+
+  @IsString()
+  @MaxLength(500)
+  @IsOptional()
+  reason?: string;
 }
 
 export class CreatePoolDto {

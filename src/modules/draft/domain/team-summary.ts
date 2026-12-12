@@ -8,7 +8,7 @@ import {
 } from "@modules/draft/draft.repository";
 import { TypeName } from "@pkmn/data";
 import { draftSeats } from "./progression";
-import { turnLengthSeconds } from "./draft-clock";
+import { teamBankSeconds, teamTurnSeconds } from "./draft-clock";
 import {
   getDocumentId,
   getDraftOrder,
@@ -56,6 +56,7 @@ export type TeamWithCoachStatus = {
   timezone?: string;
   skipCount: number;
   turnLength: number;
+  bankSeconds?: number;
   picksHidden: boolean;
   pickCount: number;
 };
@@ -151,11 +152,14 @@ export async function getTeamsWithCoachStatus(
         pointTotal: picksHidden ? 0 : pointTotal,
         timezone: team.clockTimezone ?? coach?.timezone,
         skipCount: team.skipCount || 0,
-        turnLength: turnLengthSeconds(
+        turnLength: teamTurnSeconds(
+          tournament.draftClock,
           draft.timerLength,
-          team.skipCount || 0,
-          tournament.draftClock.skipPenalty,
+          team,
         ),
+        ...(tournament.draftClock.mode === "bank"
+          ? { bankSeconds: teamBankSeconds(tournament.draftClock, team) }
+          : {}),
         picksHidden,
         pickCount: team.pickLog.length,
       };
@@ -237,6 +241,8 @@ export async function getDraftDetails(
     noTimer: draft.noTimer,
     timerLength: draft.timerLength,
     pauseMode: tournament.draftClock.pauseHours.mode,
+    clockMode: tournament.draftClock.mode,
+    turnLimit: tournament.draftClock.bank.turnLimit ?? null,
     draftStart: draft.draftStart,
     draftEnd: draft.draftEnd,
     canDraft,

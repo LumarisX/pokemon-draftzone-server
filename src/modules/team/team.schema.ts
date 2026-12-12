@@ -194,6 +194,9 @@ export class TeamEntity {
   @Prop({ type: String })
   clockTimezone?: string;
 
+  @Prop({ type: Number })
+  bankSeconds?: number;
+
   @Prop({ type: [TeamNameChangeSchema], default: [] })
   nameHistory!: TeamNameChangeEntity[];
 

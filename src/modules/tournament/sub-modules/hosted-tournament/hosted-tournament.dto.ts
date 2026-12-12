@@ -7,6 +7,10 @@ import {
 } from "./hosted-tournament.schema";
 import { DraftCountDto } from "@modules/tier-list/tier-list.dto";
 import {
+  CLOCK_MODES,
+  ClockMode,
+  MAX_BANK_SECONDS,
+  MIN_TURN_SECONDS,
   PAUSE_MODES,
   PauseMode,
   SKIP_PENALTIES,
@@ -487,7 +491,37 @@ export class TournamentPauseHoursDto {
   timezone?: string;
 }
 
+export class TournamentBankDto {
+  @IsInt()
+  @Min(MIN_TURN_SECONDS)
+  @Max(MAX_BANK_SECONDS)
+  @IsOptional()
+  start?: number;
+
+  @IsInt()
+  @Min(0)
+  @Max(MAX_BANK_SECONDS)
+  @IsOptional()
+  perPick?: number;
+
+  @ValidateIf((_dto, value) => value !== null && value !== undefined)
+  @IsInt()
+  @Min(MIN_TURN_SECONDS)
+  @Max(MAX_BANK_SECONDS)
+  max?: number | null;
+
+  @ValidateIf((_dto, value) => value !== null && value !== undefined)
+  @IsInt()
+  @Min(MIN_TURN_SECONDS)
+  @Max(MAX_BANK_SECONDS)
+  turnLimit?: number | null;
+}
+
 export class TournamentDraftClockDto {
+  @IsIn(CLOCK_MODES)
+  @IsOptional()
+  mode?: ClockMode;
+
   @IsIn(SKIP_PENALTIES)
   @IsOptional()
   skipPenalty?: SkipPenalty;
@@ -500,6 +534,11 @@ export class TournamentDraftClockDto {
   @Type(() => TournamentPauseHoursDto)
   @IsOptional()
   pauseHours?: TournamentPauseHoursDto;
+
+  @ValidateNested()
+  @Type(() => TournamentBankDto)
+  @IsOptional()
+  bank?: TournamentBankDto;
 }
 
 export class UpdateHostedTournamentSettingsDto {

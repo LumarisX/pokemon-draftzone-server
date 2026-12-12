@@ -187,6 +187,7 @@ describe("DraftEngineService", () => {
       findByIdOrNull: jest.fn(),
       isPokemonTakenInDraft: jest.fn().mockResolvedValue(false),
       setClockTimezone: jest.fn().mockResolvedValue(undefined),
+      setBankSeconds: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<TeamRepository>;
     discordService = {
       mention: jest.fn().mockReturnValue(null),
@@ -1758,6 +1759,284 @@ describe("DraftEngineService", () => {
       expect(b.skipCount).toBe(0);
       expect(draft.skipTime).toBe(skipTime);
       expect(agendaService.resumeSkipPick).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("time bank", () => {
+    function bankTournament(bank: Record<string, number> = {}) {
+      return buildTournament({
+        draftCount: new DraftCount({ min: 1, max: 2 }),
+        draftClock: draftClockRules({
+          mode: "bank",
+          bank: { start: 3600, perPick: 1200, ...bank },
+        }),
+      });
+    }
+
+    function onTheClock(options: {
+      bankSeconds: number;
+      turnLength: number;
+      usedSeconds: number;
+      channelId?: string;
+    }) {
+      const a = buildTeam({ teamName: "A", bankSeconds: options.bankSeconds });
+      const b = buildTeam({
+        teamName: "B",
+        coach: { _id: new Types.ObjectId(), auth0Id: "auth0|brock" },
+      });
+      const draft = buildDraft({
+        teams: [a, b],
+        counter: 0,
+        turnLength: options.turnLength,
+        skipTime: new Date(
+          Date.now() + (options.turnLength - options.usedSeconds) * 1000,
+        ),
+        turnPauses: [],
+        channelId: options.channelId,
+      });
+      return { a, b, draft };
+    }
+
+    it("charges the time used and tops up after a pick on the team's turn", async () => {
+      const tournament = bankTournament();
+      const { a, draft } = onTheClock({
+        bankSeconds: 3600,
+        turnLength: 3600,
+        usedSeconds: 600,
+      });
+
+      await engine.draftPokemon(tournament, draft, a, { pokemonId: "pikachu" });
+
+      expect(a.bankSeconds).toBe(4200);
+      expect(teamRepo.setBankSeconds).toHaveBeenCalledWith(
+        a._id,
+        4200,
+        fakeSession,
+      );
+    });
+
+    it("hands the next team the starting bank when its turn opens", async () => {
+      const tournament = bankTournament();
+      const { b, draft } = onTheClock({
+        bankSeconds: 3600,
+        turnLength: 3600,
+        usedSeconds: 0,
+        channelId: "channel-1",
+      });
+
+      await engine.draftPokemon(tournament, draft, draft.teams[0], {
+        pokemonId: "pikachu",
+      });
+
+      expect(b.bankSeconds).toBe(3600);
+      expect(draft.turnLength).toBe(3600);
+      expect(discordService.sendMessage).toHaveBeenCalledWith("channel-1", {
+        content: expect.stringContaining("it is now your turn! You have 1 hour."),
+      });
+    });
+
+    it("charges an organizer's pick without a top-up", async () => {
+      const tournament = bankTournament();
+      const { a, draft } = onTheClock({
+        bankSeconds: 3600,
+        turnLength: 3600,
+        usedSeconds: 600,
+      });
+
+      await engine.draftPokemon(
+        tournament,
+        draft,
+        a,
+        { pokemonId: "pikachu" },
+        undefined,
+        true,
+        "auth0|organizer",
+      );
+
+      expect(a.bankSeconds).toBe(3000);
+    });
+
+    it("never takes a skip off in bank mode", async () => {
+      const tournament = buildTournament({
+        draftCount: new DraftCount({ min: 1, max: 2 }),
+        draftClock: draftClockRules({ mode: "bank", penaltyWearsOff: true }),
+      });
+      const { a, draft } = onTheClock({
+        bankSeconds: 3600,
+        turnLength: 3600,
+        usedSeconds: 0,
+      });
+      a.skipCount = 1;
+
+      await engine.draftPokemon(tournament, draft, a, { pokemonId: "pikachu" });
+
+      expect(a.skipCount).toBe(1);
+    });
+
+    it("keeps the rest of the bank when the turn limit runs out", async () => {
+      const tournament = bankTournament({ turnLimit: 21600, perPick: 0 });
+      const { a, draft } = onTheClock({
+        bankSeconds: 43200,
+        turnLength: 21600,
+        usedSeconds: 21600,
+        channelId: "channel-1",
+      });
+      teamRepo.findByIdOrNull.mockResolvedValue(a);
+
+      await engine.skipCurrentPick(tournament, draft, "clock");
+
+      expect(a.bankSeconds).toBe(21600);
+      expect(a.skipCount).toBe(0);
+      expect(draftEvents.emitDraftSkip).toHaveBeenCalledWith(
+        expect.objectContaining({ bankSeconds: 21600, teamId: a._id.toString() }),
+      );
+      expect(discordService.sendMessage).toHaveBeenCalledWith("channel-1", {
+        content: "A (Ash) was skipped! They have 6 hours left in their bank.",
+      });
+    });
+
+    it("empties the bank when the whole bank runs out", async () => {
+      const tournament = bankTournament();
+      const { a, draft } = onTheClock({
+        bankSeconds: 1800,
+        turnLength: 1800,
+        usedSeconds: 1800,
+        channelId: "channel-1",
+      });
+      teamRepo.findByIdOrNull.mockResolvedValue(a);
+
+      await engine.skipCurrentPick(tournament, draft, "clock");
+
+      expect(a.bankSeconds).toBe(0);
+      expect(discordService.sendMessage).toHaveBeenCalledWith("channel-1", {
+        content:
+          "A (Ash) was skipped! Their bank is empty, so their turns are now 1 minute.",
+      });
+    });
+
+    it("charges an organizer skip for the time used, without a top-up", async () => {
+      const tournament = bankTournament();
+      const { a, draft } = onTheClock({
+        bankSeconds: 3600,
+        turnLength: 3600,
+        usedSeconds: 900,
+      });
+      teamRepo.findByIdOrNull.mockResolvedValue(a);
+
+      await engine.skipCurrentPick(tournament, draft, "organizer");
+
+      expect(a.bankSeconds).toBe(2700);
+    });
+
+    it("doesn't charge time the draft spent paused", () => {
+      const tournament = bankTournament();
+      const { a, draft } = onTheClock({
+        bankSeconds: 3600,
+        turnLength: 3600,
+        usedSeconds: 0,
+      });
+      draft.status = "PAUSED";
+      draft.skipTime = undefined;
+      draft.remainingTime = 3000;
+
+      expect(engine.liveBankSeconds(tournament, draft, a)).toBe(3000);
+    });
+
+    it("charges the team on the clock when an organizer moves the turn", async () => {
+      const tournament = bankTournament();
+      const { a, b, draft } = onTheClock({
+        bankSeconds: 3600,
+        turnLength: 3600,
+        usedSeconds: 600,
+      });
+
+      await engine.setCurrentPick(tournament, draft, 0, 1);
+
+      expect(a.bankSeconds).toBe(3000);
+      expect(b.bankSeconds).toBeUndefined();
+      expect(draft.turnLength).toBe(3600);
+    });
+
+    it("restarts a turn from the bank it opened with", async () => {
+      const tournament = bankTournament();
+      const { a, draft } = onTheClock({
+        bankSeconds: 3600,
+        turnLength: 3600,
+        usedSeconds: 3000,
+      });
+      const before = Date.now();
+
+      await engine.restartClock(tournament, draft);
+
+      expect(a.bankSeconds).toBe(3600);
+      expect(draft.skipTime.getTime()).toBeGreaterThanOrEqual(
+        before + 3_600_000,
+      );
+    });
+
+    it("restarts the clock from a bank an organizer sets", async () => {
+      const tournament = bankTournament();
+      const { a, draft } = onTheClock({
+        bankSeconds: 3600,
+        turnLength: 3600,
+        usedSeconds: 600,
+      });
+      const before = Date.now();
+
+      await engine.setBankSeconds(tournament, draft, a, 7200);
+
+      expect(a.bankSeconds).toBe(7200);
+      expect(teamRepo.setBankSeconds).toHaveBeenCalledWith(
+        a._id,
+        7200,
+        fakeSession,
+      );
+      expect(draft.turnLength).toBe(7200);
+      expect(draft.skipTime.getTime()).toBeGreaterThanOrEqual(
+        before + 7_200_000,
+      );
+      expect(agendaService.resumeSkipPick).toHaveBeenCalledWith(tournament, draft);
+    });
+
+    it("charges the time used before an organizer sets the time left", async () => {
+      const tournament = bankTournament({ turnLimit: 1800 });
+      const { a, draft } = onTheClock({
+        bankSeconds: 7200,
+        turnLength: 1800,
+        usedSeconds: 1200,
+      });
+      const before = Date.now();
+
+      await engine.setTimeLeft(tournament, draft, 3600);
+
+      expect(a.bankSeconds).toBe(6000);
+      expect(draft.turnLength).toBe(3600);
+      expect(draft.skipTime.getTime()).toBeGreaterThanOrEqual(
+        before + 3_600_000,
+      );
+    });
+  });
+
+  describe("setTimeLeft", () => {
+    it("sets only this turn's time in turn timer mode", async () => {
+      const team = buildTeam({ skipCount: 1 });
+      const tournament = buildTournament({
+        draftCount: new DraftCount({ min: 1, max: 2 }),
+      });
+      const draft = buildDraft({ teams: [team], timerLength: 3600 });
+
+      await engine.setTimeLeft(tournament, draft, 600);
+
+      expect(draft.turnLength).toBe(600);
+      expect(team.skipCount).toBe(1);
+      expect(teamRepo.setBankSeconds).not.toHaveBeenCalled();
+    });
+
+    it("refuses a pool with no timer", async () => {
+      const tournament = buildTournament();
+      const draft = buildDraft({ teams: [buildTeam()], noTimer: true });
+
+      await expect(engine.setTimeLeft(tournament, draft, 600)).rejects.toThrow();
     });
   });
 

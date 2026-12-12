@@ -102,6 +102,17 @@ export class TeamRepository {
       .exec();
   }
 
+  async setBankSeconds(
+    teamId: Types.ObjectId | string,
+    bankSeconds: number,
+    session?: ClientSession,
+  ): Promise<void> {
+    await this.teamModel
+      .updateOne({ _id: teamId }, { $set: { bankSeconds } })
+      .session(session ?? null)
+      .exec();
+  }
+
   async countInTournament(
     tournamentId: Types.ObjectId | string,
     teamIds: (Types.ObjectId | string)[],

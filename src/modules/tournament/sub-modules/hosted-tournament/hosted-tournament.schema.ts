@@ -1,5 +1,7 @@
 import { generateSlug } from "@core/slug";
 import {
+  CLOCK_MODES,
+  ClockMode,
   DEFAULT_SKIP_PENALTY,
   PAUSE_MODES,
   PauseMode,
@@ -332,7 +334,27 @@ export const TournamentPauseHoursSchema = SchemaFactory.createForClass(
 );
 
 @Schema({ _id: false })
+export class TournamentBankEntity {
+  @Prop({ type: Number })
+  start!: number;
+
+  @Prop({ type: Number, default: 0 })
+  perPick!: number;
+
+  @Prop({ type: Number })
+  max?: number;
+
+  @Prop({ type: Number })
+  turnLimit?: number;
+}
+export const TournamentBankSchema =
+  SchemaFactory.createForClass(TournamentBankEntity);
+
+@Schema({ _id: false })
 export class TournamentDraftClockEntity {
+  @Prop({ type: String, enum: CLOCK_MODES, default: "turn" })
+  mode!: ClockMode;
+
   @Prop({ type: String, enum: SKIP_PENALTIES, default: DEFAULT_SKIP_PENALTY })
   skipPenalty!: SkipPenalty;
 
@@ -341,6 +363,9 @@ export class TournamentDraftClockEntity {
 
   @Prop({ type: TournamentPauseHoursSchema })
   pauseHours?: TournamentPauseHoursEntity;
+
+  @Prop({ type: TournamentBankSchema })
+  bank?: TournamentBankEntity;
 }
 export const TournamentDraftClockSchema = SchemaFactory.createForClass(
   TournamentDraftClockEntity,

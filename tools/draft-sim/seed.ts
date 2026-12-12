@@ -49,8 +49,11 @@ export type SeedOptions = {
   points?: number;
   allowRemovals: boolean;
   pause?: { start: Date; end: Date };
+  bank?: SimBank;
   rng: Rng;
 };
+
+export type SimBank = { start: number; perPick: number; turnLimit?: number };
 
 const LEAGUE_SLUG = "draft-sim";
 const TOURNAMENT_SLUG = "sim-cup";
@@ -177,19 +180,20 @@ export async function seedWorld(
     signUpQuestions: [],
     signUpAccess: "open",
     signUpDeadline: new Date(now.getTime() - 24 * 60 * 60 * 1000),
-    ...(options.pause
-      ? {
-          draftClock: {
-            ...(tournamentRest.draftClock ?? {}),
+    draftClock: {
+      ...(tournamentRest.draftClock ?? {}),
+      ...(options.pause
+        ? {
             pauseHours: {
               mode: "fixed",
               start: options.pause.start.toISOString().slice(11, 16),
               end: options.pause.end.toISOString().slice(11, 16),
               timezone: "UTC",
             },
-          },
-        }
-      : {}),
+          }
+        : {}),
+      ...(options.bank ? { mode: "bank", bank: options.bank } : { mode: "turn" }),
+    },
     createdAt: now,
     updatedAt: now,
   });

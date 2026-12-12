@@ -33,6 +33,7 @@ import {
   isPreDraftStatus,
   orderHidden,
 } from "./domain/pick-order";
+import { describeTurnLength } from "./domain/draft-clock";
 import { roundOrder } from "./domain/progression";
 import { owedPicks } from "./domain/tier-cost";
 import { canSeeTeamPicks } from "./domain/pick-visibility";
@@ -52,7 +53,9 @@ import {
   SetDraftStateDto,
   SetDraftTimerDto,
   SetPicksDto,
+  SetBankDto,
   SetClockTimezoneDto,
+  SetTimeLeftDto,
   SetRoundPickDto,
   SetSkipCountDto,
   UpdateDraftSettingsDto,
@@ -817,6 +820,95 @@ export class DraftService {
           ],
         },
       });
+
+    const { tournament: freshTournament, draft: freshDraft } =
+      await this.loadContext(leagueSlug, tournamentSlug, poolSlug);
+    return getDraftDetails(freshTournament, freshDraft, sub);
+  }
+
+  async setBank(
+    leagueSlug: string,
+    tournamentSlug: string,
+    poolSlug: string,
+    teamId: string,
+    sub: string,
+    dto: SetBankDto,
+  ) {
+    const { tournament, draft } = await this.loadContext(
+      leagueSlug,
+      tournamentSlug,
+      poolSlug,
+    );
+    assertCan(tournament, sub, "manageDrafts");
+    if (tournament.draftClock.mode !== "bank")
+      throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
+        reason: "This tournament uses a turn timer, not a time bank.",
+      });
+    const team = await this.draftRepo.findTeamInDraftOrThrow(draft, teamId);
+
+    const before = this.draftEngine.liveBankSeconds(tournament, draft, team);
+    await this.draftEngine.setBankSeconds(
+      tournament,
+      draft,
+      team,
+      dto.bankSeconds,
+    );
+    await this.logWriter.record(tournament, sub, {
+      type: "pool.changed",
+      summary: `Set ${team.teamName}'s bank to ${describeTurnLength(dto.bankSeconds)} in ${draft.name}`,
+      target: { kind: "pool", id: draft.slug, name: draft.name },
+      details: {
+        changes: [
+          {
+            field: "bankSeconds",
+            label: `${team.teamName} bank`,
+            before,
+            after: dto.bankSeconds,
+          },
+        ],
+      },
+      reason: dto.reason,
+    });
+
+    const { tournament: freshTournament, draft: freshDraft } =
+      await this.loadContext(leagueSlug, tournamentSlug, poolSlug);
+    return getDraftDetails(freshTournament, freshDraft, sub);
+  }
+
+  async setTimeLeft(
+    leagueSlug: string,
+    tournamentSlug: string,
+    poolSlug: string,
+    sub: string,
+    dto: SetTimeLeftDto,
+  ) {
+    const { tournament, draft } = await this.loadContext(
+      leagueSlug,
+      tournamentSlug,
+      poolSlug,
+    );
+    assertCan(tournament, sub, "manageDrafts");
+    const team = getCurrentPickingTeam(draft, tournament.draftCount.max);
+
+    const before = this.draftEngine.timeLeftSeconds(draft) ?? null;
+    await this.draftEngine.setTimeLeft(tournament, draft, dto.seconds);
+    const name = team?.teamName ?? "the team on the clock";
+    await this.logWriter.record(tournament, sub, {
+      type: "pool.changed",
+      summary: `Set ${name}'s time left to ${describeTurnLength(dto.seconds)} in ${draft.name}`,
+      target: { kind: "pool", id: draft.slug, name: draft.name },
+      details: {
+        changes: [
+          {
+            field: "timeLeft",
+            label: `${name} time left`,
+            before,
+            after: dto.seconds,
+          },
+        ],
+      },
+      reason: dto.reason,
+    });
 
     const { tournament: freshTournament, draft: freshDraft } =
       await this.loadContext(leagueSlug, tournamentSlug, poolSlug);

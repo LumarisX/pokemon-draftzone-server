@@ -47,6 +47,7 @@ export type DraftAddedEvent = AudiencedEvent & {
     draft: DraftPickSummary[];
     skipCount: number;
     turnLength: number;
+    bankSeconds?: number;
   };
   currentPick: ReturnType<typeof calculateCurrentPick>;
 };
@@ -82,9 +83,11 @@ export type DraftCompletedEvent = AudiencedEvent & {
 };
 
 export type DraftSkipEvent = AudiencedEvent & {
+  teamId: string;
   teamName: string;
   skipCount: number;
   newTimerLength?: number;
+  bankSeconds?: number;
 };
 
 export type DraftStatusEvent = AudiencedEvent & {
