@@ -66,7 +66,7 @@ export function achievementsFingerprint(
   });
 }
 
-function teamCard(team: PopulatedTeam): TeamCard {
+export function teamCard(team: PopulatedTeam): TeamCard {
   return {
     teamSlug: team.slug,
     name: team.teamName,

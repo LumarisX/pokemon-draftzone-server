@@ -42,8 +42,18 @@ const WAITING_APPLICATIONS: TournamentApplicationStatus[] = [
   "waitlisted",
 ];
 
-export function isListed(signUpAccess: string, approvedTeams: number): boolean {
-  return signUpAccess !== "closed" || approvedTeams > 0;
+export function isAnnounced(phase: TournamentPhase): boolean {
+  return phase !== "setup";
+}
+
+export function isListed(
+  phase: TournamentPhase,
+  signUpAccess: string,
+  approvedTeams: number,
+): boolean {
+  return (
+    isAnnounced(phase) && (signUpAccess !== "closed" || approvedTeams > 0)
+  );
 }
 
 export function directoryViewer(

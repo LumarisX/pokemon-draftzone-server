@@ -16,11 +16,13 @@ import {
   DirectoryViewer,
   directoryStatus,
   directoryViewer,
+  isAnnounced,
   isListed,
   leagueStatus,
   orderDirectory,
 } from "./league-directory";
 import { seasonPhase } from "./my-league-entry";
+import { teamCard } from "./hall-of-fame.service";
 import { LeagueRepository } from "./league.repository";
 import { LeagueDocument } from "./league.schema";
 import { MySeasonsService } from "./my-seasons.service";
@@ -55,7 +57,11 @@ export class LeagueService {
     return this.directoryFor(
       leagues,
       active.filter((tournament) =>
-        isListed(tournament.signUpAccess, approved.get(tournament.id) ?? 0),
+        isListed(
+          tournament.phase,
+          tournament.signUpAccess,
+          approved.get(tournament.id) ?? 0,
+        ),
       ),
       sub,
     );
@@ -74,10 +80,15 @@ export class LeagueService {
       ...managed,
       ...(await this.leagueRepo.findManyByIds(coached)),
     ].filter((league) => !exclude.has(league.slug));
+    const active = await this.hostedTournamentRepo.findActiveInLeagues(
+      leagues.map((league) => league._id),
+    );
     const { leagues: directory } = await this.directoryFor(
       leagues,
-      await this.hostedTournamentRepo.findActiveInLeagues(
-        leagues.map((league) => league._id),
+      active.filter(
+        (tournament) =>
+          isAnnounced(tournament.phase) ||
+          managedIds.has(tournament.leagueId),
       ),
       sub,
     );
@@ -144,13 +155,32 @@ export class LeagueService {
     const tournaments = await this.hostedTournamentRepo.findAllByLeague(league);
 
     const now = Date.now();
+    const role = leagueRole(league, sub);
+    const visible = role
+      ? tournaments
+      : tournaments.filter((tournament) => isAnnounced(tournament.phase));
+    const [viewer, champions] = await Promise.all([
+      this.viewer(sub),
+      this.teamRepo.findChampionsByTournaments(
+        visible
+          .filter((tournament) => tournament.phase === "completed")
+          .map((tournament) => tournament.id),
+      ),
+    ]);
 
-    const tournamentSummaries = tournaments.map((tournament) => {
+    const tournamentSummaries = visible.map((tournament) => {
+      const teamSlug = viewer.teams.get(tournament.id) ?? null;
+      const champion = champions.get(tournament.id);
       return {
         phase: seasonPhase(tournament.phase),
-        signUpOpen:
-          directoryStatus(tournament.phase, tournament.publicSignUpsOpen(now)) ===
-          "signups",
+        status: directoryStatus(
+          tournament.phase,
+          tournament.publicSignUpsOpen(now),
+        ),
+        announced: isAnnounced(tournament.phase),
+        teamSlug,
+        applied: !teamSlug && viewer.applied.has(tournament.id),
+        champion: champion ? teamCard(champion) : null,
         name: tournament.name,
         tournamentSlug: tournament.slug,
         description: tournament.description,
@@ -167,7 +197,6 @@ export class LeagueService {
       };
     });
 
-    const role = leagueRole(league, sub);
     const isOwner = role === "owner";
     const latest = tournaments.at(-1);
     const hosting = isOwner && sub ? await this.hosting.access(sub) : null;

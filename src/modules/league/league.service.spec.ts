@@ -251,6 +251,53 @@ describe("LeagueService.getMemberDirectory", () => {
       }),
     ]);
   });
+
+  it("shows a season still in setup only in leagues you run", async () => {
+    const run = buildLeague({ name: "Run League", slug: "run", owner: "auth0|me" });
+    const coached = buildLeague({ name: "Coached League", slug: "coached" });
+    const leagueRepo = {
+      findManagedBy: jest.fn().mockResolvedValue([run]),
+      findManyByIds: jest.fn().mockResolvedValue([coached]),
+    } as unknown as LeagueRepository;
+    const hostedTournamentRepo = {
+      findByParticipant: jest
+        .fn()
+        .mockResolvedValue([
+          buildTournament({ leagueId: coached._id.toString() }),
+        ]),
+      findActiveInLeagues: jest.fn().mockResolvedValue([
+        buildTournament({
+          id: "t-run",
+          slug: "run-next",
+          leagueId: run._id.toString(),
+          leagueSlug: "run",
+          phase: "setup",
+        }),
+        buildTournament({
+          id: "t-coached",
+          slug: "coached-next",
+          leagueId: coached._id.toString(),
+          leagueSlug: "coached",
+          phase: "setup",
+        }),
+      ]),
+    } as unknown as HostedTournamentRepository;
+
+    const result = await buildService({
+      leagueRepo,
+      hostedTournamentRepo,
+    }).getMemberDirectory("auth0|me", new Set());
+
+    expect(
+      result.map((league) => [
+        league.leagueSlug,
+        league.tournaments.map((t) => t.tournamentSlug),
+      ]),
+    ).toEqual([
+      ["run", ["run-next"]],
+      ["coached", []],
+    ]);
+  });
 });
 
 function hostingMock(canHost = true) {
@@ -297,7 +344,7 @@ function buildTournament(overrides: Record<string, unknown> = {}) {
     logo: "tournament-logo",
     discord: "discord-invite",
     signUpAccess: "open",
-    phase: "setup",
+    phase: "signups",
     publicSignUpsOpen(now?: number) {
       return HostedTournament.prototype.publicSignUpsOpen.call(this, now);
     },
@@ -334,9 +381,11 @@ describe("LeagueService.getLeagueSummary", () => {
     tierListRepo = { findById: jest.fn() } as unknown as jest.Mocked<TierListRepository>;
     coachRepo = {
       findByAuth0Id: jest.fn(),
+      findRunningByAuth0Id: jest.fn().mockResolvedValue([]),
     } as unknown as jest.Mocked<CoachRepository>;
     teamRepo = {
-      findManyByIds: jest.fn(),
+      findManyByIds: jest.fn().mockResolvedValue([]),
+      findChampionsByTournaments: jest.fn().mockResolvedValue(new Map()),
     } as unknown as jest.Mocked<TeamRepository>;
     draftRepo = {
       findManyByIds: jest.fn(),
@@ -436,13 +485,68 @@ describe("LeagueService.getLeagueSummary", () => {
       result.tournaments.map((tournament) => [
         tournament.tournamentSlug,
         tournament.phase,
-        tournament.signUpOpen,
+        tournament.status,
       ]),
     ).toEqual([
-      ["late", "season", false],
-      ["open", "upcoming", true],
-      ["unopened", "upcoming", false],
-      ["done", "completed", false],
+      ["late", "season", "season"],
+      ["open", "upcoming", "signups"],
+      ["unopened", "upcoming", "upcoming"],
+      ["done", "completed", "between"],
+    ]);
+  });
+
+  it("hides a tournament still in setup from everyone but organizers", async () => {
+    leagueRepo.findBySlug.mockResolvedValue(buildLeague());
+    hostedTournamentRepo.findAllByLeague.mockResolvedValue([
+      buildTournament({ id: "t-live", slug: "live" }),
+      buildTournament({
+        id: "t-setup",
+        slug: "setup",
+        phase: "setup",
+        signUpDeadline: new Date(Date.now() + 86_400_000),
+      }),
+    ]);
+
+    const visitor = await service.getLeagueSummary("springleague");
+    const coach = await service.getLeagueSummary("springleague", "auth0|coach");
+    const owner = await service.getLeagueSummary("springleague", "auth0|owner");
+
+    expect(visitor.tournaments.map((t) => t.tournamentSlug)).toEqual(["live"]);
+    expect(coach.tournaments.map((t) => t.tournamentSlug)).toEqual(["live"]);
+    expect(
+      owner.tournaments.map((t) => [t.tournamentSlug, t.announced, t.status]),
+    ).toEqual([
+      ["live", true, "upcoming"],
+      ["setup", false, "upcoming"],
+    ]);
+  });
+
+  it("names each completed season's champion", async () => {
+    leagueRepo.findBySlug.mockResolvedValue(buildLeague());
+    hostedTournamentRepo.findAllByLeague.mockResolvedValue([
+      buildTournament({ id: "t-done", slug: "done", phase: "completed" }),
+      buildTournament({ id: "t-live", slug: "live" }),
+    ]);
+    teamRepo.findChampionsByTournaments.mockResolvedValue(
+      new Map([
+        [
+          "t-done",
+          {
+            slug: "gyms",
+            teamName: "Gym Leaders",
+            logo: "gym-logo",
+            primaryCoach: { name: "Brock" },
+          } as any,
+        ],
+      ]),
+    );
+
+    const result = await service.getLeagueSummary("springleague");
+
+    expect(teamRepo.findChampionsByTournaments).toHaveBeenCalledWith(["t-done"]);
+    expect(result.tournaments.map((t) => t.champion)).toEqual([
+      { teamSlug: "gyms", name: "Gym Leaders", logo: "gym-logo", coach: "Brock" },
+      null,
     ]);
   });
 
@@ -563,7 +667,11 @@ describe("LeagueService.getLeagueSummary", () => {
     expect(result.tournaments).toEqual([
       {
         phase: "upcoming",
-        signUpOpen: false,
+        status: "upcoming",
+        announced: true,
+        teamSlug: null,
+        applied: false,
+        champion: null,
         name: "Spring Cup",
         tournamentSlug: "springcup",
         description: "The spring cup",

@@ -347,6 +347,22 @@ export class TeamRepository {
       .exec();
   }
 
+  async findChampionsByTournaments(
+    tournamentIds: (Types.ObjectId | string)[],
+  ): Promise<Map<string, PopulatedTeam>> {
+    if (tournamentIds.length === 0) return new Map();
+    const teams = (await this.teamModel
+      .find({
+        tournamentId: {
+          $in: tournamentIds.map((id) => new Types.ObjectId(id.toString())),
+        },
+        "outcome.champion": true,
+      })
+      .populate<{ primaryCoach: CoachDocument }>("primaryCoach")
+      .exec()) as unknown as PopulatedTeam[];
+    return new Map(teams.map((team) => [team.tournamentId.toString(), team]));
+  }
+
   async countApprovedByTournaments(
     tournamentIds: (Types.ObjectId | string)[],
   ): Promise<Map<string, number>> {

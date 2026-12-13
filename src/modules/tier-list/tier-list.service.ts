@@ -372,14 +372,18 @@ export class TierListService {
       .find({
         league: { $in: leagues.map((league) => new Types.ObjectId(league.id)) },
       })
-      .select("name slug league signUpAccess")
+      .select("name slug league signUpAccess phase")
       .lean()
       .exec();
     const approved = await this.teamRepo.countApprovedByTournaments(
       docs.map((doc) => doc._id),
     );
     const live = docs.filter((doc) =>
-      isListed(doc.signUpAccess, approved.get(doc._id.toString()) ?? 0),
+      isListed(
+        doc.phase,
+        doc.signUpAccess,
+        approved.get(doc._id.toString()) ?? 0,
+      ),
     );
     return new Map(
       live.map((doc) => [
