@@ -1,9 +1,10 @@
-import {
-  MatchResultEntity,
-  MatchupReportEntity,
-} from "@modules/matchup/sub-modules/league-matchup/league-matchup.schema";
+import { MatchupReportEntity } from "@modules/matchup/sub-modules/league-matchup/league-matchup.schema";
 import { PopulatedTeam } from "@modules/team/team.repository";
-import { ScheduleViewOptions, toScheduleMatchup } from "./schedule-view";
+import {
+  matchResultsView,
+  ScheduleViewOptions,
+  toScheduleMatchup,
+} from "./schedule-view";
 import { PopulatedStageMatchup } from "./standings";
 
 export type MatchupSideKey = "side1" | "side2";
@@ -25,22 +26,6 @@ export interface MatchupDetailOptions extends ScheduleViewOptions {
   viewer: MatchupViewer;
   viewerSeated?: boolean;
   reporterName?: string;
-}
-
-function resultsView(results: MatchResultEntity[]) {
-  return results.map((result) => ({
-    link: result.replay,
-    team1: {
-      team: Object.fromEntries(result.side1.pokemon.entries()),
-      score: result.side1.score,
-      winner: result.winner === "side1",
-    },
-    team2: {
-      team: Object.fromEntries(result.side2.pokemon.entries()),
-      score: result.side2.score,
-      winner: result.winner === "side2",
-    },
-  }));
 }
 
 function contactFor(
@@ -70,7 +55,7 @@ function reportView(report: MatchupReportEntity, reporterName?: string) {
     notes: report.notes,
     side1Paste: report.side1Paste,
     side2Paste: report.side2Paste,
-    matches: resultsView(report.results ?? []),
+    matches: matchResultsView(report.results ?? []),
   };
 }
 
@@ -101,6 +86,10 @@ export function toMatchupDetail(
     notes: matchup.notes,
     scheduledDate: matchup.scheduledDate,
     forfeit: matchup.forfeit ?? false,
+    forfeitReason:
+      matchup.forfeit && (viewer.isOrganizer || viewer.side !== null)
+        ? matchup.forfeitReason
+        : undefined,
     status: matchup.status,
     stage: options.stage,
     round: options.round,

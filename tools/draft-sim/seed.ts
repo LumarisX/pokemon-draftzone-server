@@ -1,4 +1,5 @@
 import { Db, MongoClient, ObjectId } from "mongodb";
+import { OrderProgression } from "../../src/modules/draft/domain/progression";
 import { Rng } from "./rng";
 
 export type SimTeam = {
@@ -33,6 +34,7 @@ export type SimWorld = {
   minPicks: number;
   pointTotal: number | null;
   timerLength: number;
+  orderProgression: OrderProgression;
   tiers: SimTier[];
   pokemon: SimPokemon[];
   source: string;
@@ -50,6 +52,7 @@ export type SeedOptions = {
   allowRemovals: boolean;
   pause?: { start: Date; end: Date };
   bank?: SimBank;
+  orderProgression: OrderProgression;
   rng: Rng;
 };
 
@@ -273,7 +276,7 @@ export async function seedWorld(
     tournamentId,
     status: "PRE_DRAFT",
     sequentialTurns: true,
-    orderProgression: "snake",
+    orderProgression: options.orderProgression,
     counter: 0,
     pickVersion: 0,
     skipTimerPenalty: 30,
@@ -340,6 +343,7 @@ export async function seedWorld(
     minPicks,
     pointTotal,
     timerLength: options.timerLength,
+    orderProgression: options.orderProgression,
     tiers,
     pokemon,
     source: options.source,

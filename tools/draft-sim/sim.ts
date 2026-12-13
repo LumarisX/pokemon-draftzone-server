@@ -1,10 +1,14 @@
 import { createWriteStream, mkdirSync, writeFileSync } from "fs";
 import { MongoClient } from "mongodb";
 import { join } from "path";
+import {
+  ORDER_PROGRESSIONS,
+  OrderProgression,
+} from "../../src/modules/draft/domain/progression";
 import { Actor, EventStream, Recorder } from "./api";
 import { LocalIssuer, SIM_AUDIENCE } from "./auth";
 import { CoachBot, OrganizerBot, Personality, SimContext, View } from "./bots";
-import { Checker, Rules, Snapshot, takeSnapshot, turnsThrough } from "./check";
+import { Checker, Rules, slotOwner, Snapshot, takeSnapshot, turnsThrough } from "./check";
 import { SPENDING_STYLES, SpendingStyle } from "./plan";
 import { Rng } from "./rng";
 import { seedWorld, SimBank, SimWorld } from "./seed";
@@ -29,8 +33,16 @@ type Options = {
   pause: number;
   pauseAfter: number;
   bank?: SimBank;
+  order: OrderProgression;
   keep: boolean;
 };
+
+function parseOrder(value: string | undefined): OrderProgression {
+  if (!value) return "snake";
+  if (!(ORDER_PROGRESSIONS as readonly string[]).includes(value))
+    throw new Error(`--order needs one of ${ORDER_PROGRESSIONS.join(", ")}`);
+  return value as OrderProgression;
+}
 
 function parseBank(value: string | undefined): SimBank | undefined {
   if (!value) return undefined;
@@ -78,6 +90,7 @@ function parseArgs(argv: string[]): Options {
     pause: number("pause", 0),
     pauseAfter: number("pause-after", 4),
     bank: parseBank(values.get("bank")),
+    order: parseOrder(values.get("order")),
     keep: flags.has("keep"),
   };
 }
@@ -183,6 +196,7 @@ async function main(): Promise<void> {
   const world: SimWorld = await seedWorld(client, {
     pause,
     bank: options.bank,
+    orderProgression: options.order,
     sourceDatabase: options.sourceDatabase,
     targetDatabase: options.database,
     source: options.source,
@@ -387,16 +401,51 @@ async function main(): Promise<void> {
     restarting = false;
   };
 
+  const bankLedger: object[] = [];
+  const trackBank = (before: Snapshot, after: Snapshot, bank: SimBank) => {
+    const onClock = slotOwner(order, before.counter, world.orderProgression);
+    for (const team of after.teams) {
+      const was = before.teams.find((entry) => entry.id === team.id)?.bankSeconds ?? null;
+      if (was === null || team.bankSeconds === null || was === team.bankSeconds) continue;
+      const delta = team.bankSeconds - was;
+      const name = world.teams.find((entry) => entry.id === team.id)?.name ?? team.id;
+      bankLedger.push({
+        at: new Date(after.at).toISOString(),
+        team: name,
+        before: was,
+        after: team.bankSeconds,
+        delta,
+        counterBefore: before.counter,
+        counterAfter: after.counter,
+        wasOnClock: onClock === team.id,
+        picksBefore: before.teams.find((entry) => entry.id === team.id)?.picks.length,
+        picksAfter: team.picks.length,
+      });
+      const turns = Math.max(1, after.counter - before.counter);
+      if (bank.turnLimit !== undefined && -delta > bank.turnLimit * Math.min(turns, 2) + 2)
+        checker.flagExternal(
+          "bank-charge-capped",
+          `${name} lost ${-delta}s in one step (${was}→${team.bankSeconds}), more than the ${bank.turnLimit}s turn limit`,
+        );
+      if (delta > bank.perPick * Math.min(turns, 2) + 2)
+        checker.flagExternal(
+          "bank-top-up-capped",
+          `${name} gained ${delta}s in one step (${was}→${team.bankSeconds}), more than the ${bank.perPick}s top-up`,
+        );
+    }
+  };
+
   const snapshotLoop = (async () => {
     while (!done) {
       try {
         const next = await takeSnapshot(client, world);
+        if (options.bank && snapshot) trackBank(snapshot, next, options.bank);
         snapshot = next;
         if (next.skipTime) noteDeadline(next.skipTime);
         if (order.length && next.status !== "PRE_DRAFT") {
           const through =
             next.status === "COMPLETED" ? totalSlots : Math.min(next.counter + 1, totalSlots);
-          const turns = turnsThrough(order, through);
+          const turns = turnsThrough(order, through, world.orderProgression);
           for (const [teamId, count] of turns)
             highWater.set(teamId, Math.max(highWater.get(teamId) ?? 0, count));
         }
@@ -561,7 +610,7 @@ async function main(): Promise<void> {
   lines.push(`# Draft simulation, seed ${options.seed}`, "");
   lines.push(
     `Source ${options.source}, ${world.teams.length} teams (${options.coCoaches} co-coached), ${world.rounds} rounds, min ${world.minPicks}, ${world.pointTotal ?? "no"} points.`,
-    `Turn ${world.timerLength}s scaled ×${options.scale} = ${turnSeconds.toFixed(1)}s; chaos ${options.chaos}; ${restarts} server restart(s); removals ${options.removals ? "on" : "off"}.`,
+    `Turn ${world.timerLength}s scaled ×${options.scale} = ${turnSeconds.toFixed(1)}s; chaos ${options.chaos}; ${restarts} server restart(s); removals ${options.removals ? "on" : "off"}; ${world.orderProgression} order.`,
     options.bank
       ? `Time bank ${options.bank.start}s start, +${options.bank.perPick}s per pick${options.bank.turnLimit ? `, ${options.bank.turnLimit}s turn limit` : ""}; banks at the end: ${final.teams.map((team) => team.bankSeconds ?? "none").join(", ")}.`
       : "Turn timer.",
@@ -640,6 +689,12 @@ async function main(): Promise<void> {
       2,
     ),
   );
+
+  if (bankLedger.length)
+    writeFileSync(
+      join(reportDir, "bank.jsonl"),
+      bankLedger.map((entry) => JSON.stringify(entry)).join("\n"),
+    );
 
   if (!options.keep) await client.db(options.database).dropDatabase();
   await client.close();

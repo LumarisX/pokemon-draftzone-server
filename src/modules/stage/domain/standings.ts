@@ -1,3 +1,4 @@
+import { playedInGame } from "@modules/matchup/domain/played";
 import { StageDocument } from "@modules/stage/stage.schema";
 import { LeagueMatchupDocument } from "@modules/matchup/sub-modules/league-matchup/league-matchup.schema";
 import { PopulatedTeam } from "@modules/team/team.repository";
@@ -102,9 +103,12 @@ export async function calculatePokemonStandings(
             };
             tallies.set(key, tally);
           }
-          const games = stats.status ? 1 : 0;
           const kills =
             (stats.kills?.direct ?? 0) + (stats.kills?.indirect ?? 0);
+          const games =
+            playedInGame(stats.status, kills + (stats.kills?.teammate ?? 0))
+              ? 1
+              : 0;
           const deaths = stats.status === "fainted" ? 1 : 0;
           tally.brought += games;
           tally.kills += kills;

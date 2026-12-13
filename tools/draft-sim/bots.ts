@@ -244,7 +244,7 @@ export class CoachBot {
 
   private async takeTurn(view: View): Promise<void> {
     const owedOnly = view.counter >= view.teamOrder.length * this.context.world.rounds ||
-      slotOwner(view.teamOrder, view.counter) !== this.team.id;
+      slotOwner(view.teamOrder, view.counter, this.context.world.orderProgression) !== this.team.id;
     if (this.personality === "afk" && this.rng.chance(owedOnly ? 0.4 : 0.85)) {
       bump(this.context, "turns.ignored");
       return;
@@ -302,7 +302,8 @@ export class CoachBot {
   private async outOfTurn(view: View): Promise<void> {
     const order = view.teamOrder;
     const upSoon = [0, 1, 2].some(
-      (ahead) => slotOwner(order, view.counter + ahead) === this.team.id,
+      (ahead) =>
+        slotOwner(order, view.counter + ahead, this.context.world.orderProgression) === this.team.id,
     );
     if (upSoon) return;
     const choice = this.choose(view);
@@ -567,7 +568,9 @@ export class OrganizerBot {
         await this.actor.call("timer-on", "POST", `${path}/timer`, { noTimer: false });
         return;
       case "fill-owed": {
-        const owed = view.canDraft.filter((teamId) => slotOwner(order, view.counter) !== teamId);
+        const owed = view.canDraft.filter(
+          (teamId) => slotOwner(order, view.counter, this.context.world.orderProgression) !== teamId,
+        );
         const teamId = owed.length ? this.rng.pick(owed) : view.canDraft[0];
         if (!teamId) return;
         const picks = view.rosters.get(teamId) ?? [];
@@ -596,7 +599,7 @@ export class OrganizerBot {
     const order = view.teamOrder;
     const onClockId =
       snapshot.counter < order.length * this.context.world.rounds
-        ? slotOwner(order, snapshot.counter)
+        ? slotOwner(order, snapshot.counter, this.context.world.orderProgression)
         : null;
     const team = snapshot.teams.find((entry) => entry.id === onClockId);
     const taken = new Set(snapshot.teams.flatMap((entry) => entry.picks.map((pick) => pick.pokemonId)));

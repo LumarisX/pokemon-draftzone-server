@@ -1,3 +1,5 @@
+import { Ko, KoRef, koCountsFor } from "@modules/matchup/domain/kos";
+import { playedInGame } from "@modules/matchup/domain/played";
 import {
   MatchWinner,
   PokemonResultStatus,
@@ -27,7 +29,7 @@ export function normalizePokemonMatchStat(
       : stat.brought || stat.kills || stat.indirect || stat.teammate
         ? "survived"
         : undefined);
-  const played = status === "survived" || status === "fainted";
+  const played = playedInGame(status);
 
   return {
     kills: stat.kills ?? 0,
@@ -39,21 +41,9 @@ export function normalizePokemonMatchStat(
   };
 }
 
-export interface MatchPokemonRef {
-  team: MatchWinner;
-  pokemon: string;
-}
+export type MatchPokemonRef = KoRef<MatchWinner>;
 
-export interface MatchKo {
-  victim: MatchPokemonRef;
-  attacker?: MatchPokemonRef;
-  indirect: boolean;
-  note?: string;
-}
-
-function isSameRef(a: MatchPokemonRef, b: MatchPokemonRef): boolean {
-  return a.team === b.team && a.pokemon === b.pokemon;
-}
+export type MatchKo = Ko<MatchWinner>;
 
 export function teamWithKoCounts(
   team: TeamMatchStat,
@@ -63,16 +53,16 @@ export function teamWithKoCounts(
   return {
     score: team.score,
     stats: team.stats.map(([pokemonId, stat]) => {
-      const self: MatchPokemonRef = { team: side, pokemon: pokemonId };
-      const counts = { kills: 0, indirect: 0, teammate: 0 };
-      for (const ko of kos) {
-        if (!ko.attacker || !isSameRef(ko.attacker, self)) continue;
-        if (isSameRef(ko.victim, self)) continue;
-        if (ko.victim.team === side) counts.teammate += 1;
-        else if (ko.indirect) counts.indirect += 1;
-        else counts.kills += 1;
-      }
-      return [pokemonId, normalizePokemonMatchStat({ ...stat, ...counts })];
+      const counts = koCountsFor(kos, side, pokemonId);
+      return [
+        pokemonId,
+        normalizePokemonMatchStat({
+          ...stat,
+          kills: counts.direct,
+          indirect: counts.indirect,
+          teammate: counts.teammate,
+        }),
+      ];
     }),
   };
 }

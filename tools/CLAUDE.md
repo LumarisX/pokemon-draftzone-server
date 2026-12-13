@@ -25,7 +25,9 @@ npm run sim:draft -- --seed 42 --teams 6 --rounds 4 --restarts 0 --chaos 0
 Flags: `--source league/tournament`, `--teams`, `--cocoaches`, `--rounds`, `--points`
 (override the budget, e.g. to force stuck teams), `--timer` (seconds, before scaling),
 `--scale` (default 0.03), `--restarts`, `--chaos` (0 turns the organizer off), `--minutes`,
-`--removals`, `--keep` (leave `draftzone_sim`). A seed replays the same personalities and
+`--removals`, `--order snake|linear|thuemorse`, `--bank START[,PERPICK[,TURNLIMIT]]` (time bank
+mode, seconds before scaling; writes every bank change to `bank.jsonl` and flags a step past the
+turn limit or top-up), `--keep` (leave `draftzone_sim`). A seed replays the same personalities and
 chaos plan, not the same timings.
 
 It needs the local Mongo as a replica set (draft writes are transactions);

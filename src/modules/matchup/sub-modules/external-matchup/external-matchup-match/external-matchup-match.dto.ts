@@ -12,15 +12,11 @@ import {
   MaxLength,
   MinLength,
   IsIn,
-  registerDecorator,
-  ValidationOptions,
 } from "class-validator";
+import { KO_NOTE_MAX_LENGTH, MAX_KOS_PER_GAME } from "@modules/matchup/domain/kos";
+import { HasUniqueVictims } from "@modules/matchup/domain/kos.dto";
 import { IsMatchStatTuple, MatchStatData } from "../external-matchup.dto";
-import {
-  KO_NOTE_MAX_LENGTH,
-  MATCH_WINNERS,
-  MatchWinner,
-} from "./external-matchup-match.schema";
+import { MATCH_WINNERS, MatchWinner } from "./external-matchup-match.schema";
 
 export class TeamStatDataDto {
   @IsMatchStatTuple()
@@ -61,29 +57,6 @@ export class MatchKoDto {
   note?: string;
 }
 
-function HasUniqueVictims(validationOptions?: ValidationOptions) {
-  return function (object: Object, propertyName: string) {
-    registerDecorator({
-      name: "hasUniqueVictims",
-      target: object.constructor,
-      propertyName,
-      options: validationOptions,
-      validator: {
-        validate(value: unknown) {
-          if (!Array.isArray(value)) return true;
-          const victims = value.map(
-            (ko) => `${ko?.victim?.team}:${ko?.victim?.pokemon}`,
-          );
-          return new Set(victims).size === victims.length;
-        },
-        defaultMessage() {
-          return "Each Pokémon can only be knocked out once per game.";
-        },
-      },
-    });
-  };
-}
-
 export class ExternalMatchDto {
   @ValidateNested()
   @Type(() => TeamStatDataDto)
@@ -105,7 +78,7 @@ export class ExternalMatchDto {
   winner?: MatchWinner;
 
   @IsArray()
-  @ArrayMaxSize(60)
+  @ArrayMaxSize(MAX_KOS_PER_GAME)
   @IsOptional()
   @ValidateNested({ each: true })
   @HasUniqueVictims()

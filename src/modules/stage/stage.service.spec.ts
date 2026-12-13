@@ -576,6 +576,54 @@ describe("StageService", () => {
       expect(advancement.applyToTournament).toHaveBeenCalledWith(TOURNAMENT_ID);
     });
 
+    it("refuses a coach's forfeit with no reason", async () => {
+      const matchup = setup();
+
+      await expect(
+        service.submitMatchupReport(
+          "league-1",
+          "tournament-1",
+          matchup.slug,
+          "auth0|coach-1",
+          { matches: [], winner: "side1", forfeit: true, notes: "  " },
+        ),
+      ).rejects.toMatchObject({ code: "MU-010" });
+      expect(matchup.save).not.toHaveBeenCalled();
+    });
+
+    it("lets an organizer record a forfeit without a reason", async () => {
+      const matchup = setup();
+
+      await service.submitMatchupReport(
+        "league-1",
+        "tournament-1",
+        matchup.slug,
+        "auth0|owner",
+        { matches: [], winner: "side1", forfeit: true },
+      );
+
+      expect(matchup).toMatchObject({ forfeit: true, winner: "side1" });
+      expect(matchup.forfeitReason).toBeUndefined();
+    });
+
+    it("keeps an organizer's forfeit reason on the result", async () => {
+      const matchup = setup();
+
+      await service.submitMatchupReport(
+        "league-1",
+        "tournament-1",
+        matchup.slug,
+        "auth0|owner",
+        { matches: [], winner: "side1", forfeit: true, notes: " No show " },
+      );
+
+      expect(matchup).toMatchObject({
+        forfeit: true,
+        forfeitReason: "No show",
+        winner: "side1",
+      });
+    });
+
     it("rejecting a report on an unplayed match leaves it unplayed", async () => {
       const matchup = setup({ status: "pending", report: storedReport() });
 

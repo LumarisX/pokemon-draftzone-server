@@ -1,3 +1,5 @@
+import { copyKos } from "@modules/matchup/domain/kos";
+import { MatchResultEntity } from "@modules/matchup/sub-modules/league-matchup/league-matchup.schema";
 import { MatchupAdvancement, Walkover } from "./advancement";
 import { MatchLabel } from "./match-labels";
 import { getRosterByRound } from "./roster";
@@ -14,6 +16,23 @@ export interface ScheduleViewOptions {
   matchLabels?: Map<string, MatchLabel>;
   walkovers?: ReadonlyMap<string, Walkover>;
   feeding?: ReadonlySet<string>;
+}
+
+export function matchResultsView(results: readonly MatchResultEntity[]) {
+  return results.map((result) => ({
+    link: result.replay,
+    team1: {
+      team: Object.fromEntries(result.side1.pokemon.entries()),
+      score: result.side1.score,
+      winner: result.winner === "side1",
+    },
+    team2: {
+      team: Object.fromEntries(result.side2.pokemon.entries()),
+      score: result.side2.score,
+      winner: result.winner === "side2",
+    },
+    ...(result.kos ? { kos: copyKos(result.kos) } : {}),
+  }));
 }
 
 function rosterFor(
@@ -129,19 +148,7 @@ export function toScheduleMatchup(
     scheduledDate: matchup.scheduledDate ?? null,
     team1: side("side1"),
     team2: side("side2"),
-    matches: matchup.results.map((result) => ({
-      link: result.replay,
-      team1: {
-        team: Object.fromEntries(result.side1.pokemon.entries()),
-        score: result.side1.score,
-        winner: result.winner === "side1",
-      },
-      team2: {
-        team: Object.fromEntries(result.side2.pokemon.entries()),
-        score: result.side2.score,
-        winner: result.winner === "side2",
-      },
-    })),
+    matches: matchResultsView(matchup.results),
     score: { team1: matchup.side1.score, team2: matchup.side2.score },
     advances: (matchup.advances ?? null) as MatchupAdvancement | null,
     walkover,

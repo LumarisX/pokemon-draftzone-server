@@ -1,4 +1,8 @@
+import { KO_NOTE_MAX_LENGTH, MAX_KOS_PER_GAME } from "@modules/matchup/domain/kos";
+import { HasUniqueVictims } from "@modules/matchup/domain/kos.dto";
 import {
+  LeagueMatchupSide,
+  MATCH_SIDES,
   POKEMON_STATUSES,
   PokemonResultStatus,
 } from "@modules/matchup/sub-modules/league-matchup/league-matchup.schema";
@@ -106,6 +110,35 @@ export class MatchTeamResultDto {
   pokemon!: Map<string, PokemonResultDto>;
 }
 
+export class LeagueKoRefDto {
+  @IsIn(MATCH_SIDES)
+  team!: LeagueMatchupSide;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  pokemon!: string;
+}
+
+export class LeagueKoDto {
+  @ValidateNested()
+  @Type(() => LeagueKoRefDto)
+  victim!: LeagueKoRefDto;
+
+  @ValidateNested()
+  @IsOptional()
+  @Type(() => LeagueKoRefDto)
+  attacker?: LeagueKoRefDto;
+
+  @IsBoolean()
+  indirect!: boolean;
+
+  @IsString()
+  @MaxLength(KO_NOTE_MAX_LENGTH)
+  @IsOptional()
+  note?: string;
+}
+
 export class MatchResultDto {
   @Transform(({ value }) =>
     typeof value === "string" ? value.trim() || undefined : value,
@@ -128,6 +161,14 @@ export class MatchResultDto {
   @ValidateNested()
   @Type(() => MatchTeamResultDto)
   team2!: MatchTeamResultDto;
+
+  @IsArray()
+  @ArrayMaxSize(MAX_KOS_PER_GAME)
+  @IsOptional()
+  @ValidateNested({ each: true })
+  @HasUniqueVictims()
+  @Type(() => LeagueKoDto)
+  kos?: LeagueKoDto[];
 }
 
 export class SetMatchupAdvancementDto {

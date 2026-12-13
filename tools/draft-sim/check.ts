@@ -1,4 +1,8 @@
 import { MongoClient, ObjectId } from "mongodb";
+import {
+  OrderProgression,
+  roundSeats,
+} from "../../src/modules/draft/domain/progression";
 import { SimPokemon, SimWorld } from "./seed";
 
 export type Snapshot = {
@@ -106,18 +110,25 @@ export class Rules {
   }
 }
 
-export function slotOwner(order: string[], counter: number): string | null {
+export function slotOwner(
+  order: string[],
+  counter: number,
+  progression: OrderProgression,
+): string | null {
   const n = order.length;
   if (!n) return null;
   const round = Math.floor(counter / n);
-  const position = counter % n;
-  return round % 2 === 1 ? order[n - 1 - position] : order[position];
+  return order[roundSeats(n, round, progression)[counter % n]];
 }
 
-export function turnsThrough(order: string[], counter: number): Map<string, number> {
+export function turnsThrough(
+  order: string[],
+  counter: number,
+  progression: OrderProgression,
+): Map<string, number> {
   const turns = new Map(order.map((id) => [id, 0]));
   for (let slot = 0; slot < counter; slot++) {
-    const owner = slotOwner(order, slot)!;
+    const owner = slotOwner(order, slot, progression)!;
     turns.set(owner, (turns.get(owner) ?? 0) + 1);
   }
   return turns;
@@ -375,7 +386,9 @@ export class Checker {
 
     const taken = new Set(snapshot.teams.flatMap((team) => team.picks.map((pick) => pick.pokemonId)));
     const onClockId =
-      snapshot.counter < totalSlots ? slotOwner(order, snapshot.counter) : null;
+      snapshot.counter < totalSlots
+        ? slotOwner(order, snapshot.counter, this.world.orderProgression)
+        : null;
     const timed = snapshot.status === "IN_PROGRESS" && !snapshot.noTimer && onClockId !== null;
     const onClockTeam = snapshot.teams.find((team) => team.id === onClockId);
     const onClockStuck =
@@ -436,7 +449,8 @@ export class Checker {
         snapshot,
       );
     if (snapshot.status === "IN_PROGRESS" && onClockId !== null && !onClockStuck) {
-      const owed = (turnsThrough(order, snapshot.counter).get(onClockId) ?? 0) + 1;
+      const owed =
+        (turnsThrough(order, snapshot.counter, this.world.orderProgression).get(onClockId) ?? 0) + 1;
       const held = snapshot.teams.find((team) => team.id === onClockId)?.picks.length ?? 0;
       if (held >= owed)
         this.flag(

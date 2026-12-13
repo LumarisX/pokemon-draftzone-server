@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
 import { Schema as MongooseSchema } from "mongoose";
+import { KO_NOTE_MAX_LENGTH } from "@modules/matchup/domain/kos";
 
 export const POKEMON_STATUSES = ["brought", "survived", "fainted"] as const;
 export type PokemonResultStatus = (typeof POKEMON_STATUSES)[number];
@@ -30,8 +31,6 @@ export class PokemonStatsEntity {
   @Prop({ type: String, enum: POKEMON_STATUSES })
   status?: PokemonResultStatus;
 }
-
-export const KO_NOTE_MAX_LENGTH = 200;
 
 @Schema({ _id: false })
 export class MatchPokemonRefEntity {

@@ -24,7 +24,14 @@ import { UserService } from "@modules/user/user.service";
 import { Injectable } from "@nestjs/common";
 import { DraftRepository } from "@modules/draft/draft.repository";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
+import { copyKos } from "@modules/matchup/domain/kos";
 import { MatchupAdvancement } from "./domain/advancement";
+import {
+  copyMatchResult,
+  keepUnchangedKos,
+  koOutsideGame,
+  withKoCounts,
+} from "./domain/match-results";
 import { rosterVisibilityFor } from "./domain/roster-visibility";
 import { MatchupViewer, toMatchupDetail } from "./domain/matchup-view";
 import { getRosterByRound } from "./domain/roster";
@@ -382,8 +389,17 @@ export class StageService {
     if (!viewer.isOrganizer)
       await this.assertBothRostersVisible(tournament, matchupDoc, sub);
     const pools = await this.assertMatchPlayable(tournament, matchupDoc);
+    const notes = dto.notes?.trim() || undefined;
+    if (dto.forfeit && !notes && !viewer.isOrganizer)
+      throw new PDZError(ErrorCodes.MATCHUP.FORFEIT_REASON_REQUIRED);
 
-    const results = this.buildMatchResults(dto.matches);
+    const results = keepUnchangedKos(
+      this.buildMatchResults(dto.matches),
+      viewer.isOrganizer
+        ? matchupDoc.results
+        : (matchupDoc.report?.results ?? matchupDoc.results),
+    );
+    this.assertKosInGame(results);
     this.assertResultsOnRoster(
       results,
       matchupDoc,
@@ -404,6 +420,7 @@ export class StageService {
       matchupDoc.side2.paste = side2Paste;
       matchupDoc.winner = winner;
       matchupDoc.forfeit = dto.forfeit ?? false;
+      matchupDoc.forfeitReason = dto.forfeit ? notes : undefined;
       matchupDoc.status = "approved";
       matchupDoc.report = undefined;
       await this.saveAndAdvance(matchupDoc, undefined, () =>
@@ -429,7 +446,7 @@ export class StageService {
       side2Score: score.team2,
       winner,
       forfeit: dto.forfeit || undefined,
-      notes: dto.notes?.trim() || undefined,
+      notes,
       side1Paste,
       side2Paste,
     };
@@ -495,18 +512,7 @@ export class StageService {
       return { message: "Report rejected.", status: "rejected" as const };
     }
 
-    matchupDoc.results = report.results.map((result) => ({
-      replay: result.replay,
-      winner: result.winner,
-      side1: {
-        score: result.side1.score,
-        pokemon: new Map(result.side1.pokemon),
-      },
-      side2: {
-        score: result.side2.score,
-        pokemon: new Map(result.side2.pokemon),
-      },
-    }));
+    matchupDoc.results = report.results.map(copyMatchResult);
     matchupDoc.side1.score = report.side1Score ?? 0;
     matchupDoc.side2.score = report.side2Score ?? 0;
     matchupDoc.side1.paste = report.side1Paste ?? matchupDoc.side1.paste;
@@ -518,6 +524,7 @@ export class StageService {
         team2: report.side2Score ?? 0,
       });
     matchupDoc.forfeit = report.forfeit ?? false;
+    matchupDoc.forfeitReason = report.forfeit ? report.notes : undefined;
     matchupDoc.status = "approved";
     matchupDoc.report = undefined;
     await this.saveAndAdvance(matchupDoc, sameReport, () =>
@@ -547,12 +554,32 @@ export class StageService {
         ]),
       );
 
-    return matches.map((match) => ({
-      replay: match.link,
-      winner: match.winner,
-      side1: { score: match.team1.score, pokemon: toStats(match.team1.pokemon) },
-      side2: { score: match.team2.score, pokemon: toStats(match.team2.pokemon) },
-    }));
+    return matches.map((match) =>
+      withKoCounts({
+        replay: match.link,
+        winner: match.winner,
+        side1: {
+          score: match.team1.score,
+          pokemon: toStats(match.team1.pokemon),
+        },
+        side2: {
+          score: match.team2.score,
+          pokemon: toStats(match.team2.pokemon),
+        },
+        ...(match.kos ? { kos: copyKos(match.kos) } : {}),
+      }),
+    );
+  }
+
+  private assertKosInGame(results: MatchResultEntity[]) {
+    for (const result of results) {
+      const ref = koOutsideGame(result);
+      if (ref)
+        throw new PDZError(ErrorCodes.MATCHUP.KO_NOT_IN_GAME, {
+          side: ref.team,
+          pokemon: ref.pokemon,
+        });
+    }
   }
 
   private matchupRound(

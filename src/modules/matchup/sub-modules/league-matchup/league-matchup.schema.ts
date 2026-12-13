@@ -1,8 +1,10 @@
 import { generateSlug } from "@core/slug";
+import { KO_NOTE_MAX_LENGTH } from "@modules/matchup/domain/kos";
 import { Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
 import { HydratedDocument, SchemaTypes, Types } from "mongoose";
 
-const MATCH_SIDES = ["side1", "side2"] as const;
+export const MATCH_SIDES = ["side1", "side2"] as const;
+export type LeagueMatchupSide = (typeof MATCH_SIDES)[number];
 const MATCH_WINNERS = [...MATCH_SIDES, "draw"] as const;
 const MATCH_STATUSES = ["pending", "approved"] as const;
 const MATCH_ADVANCEMENTS = ["side1", "side2", "none"] as const;
@@ -53,9 +55,38 @@ export const MatchSideResultSchema = SchemaFactory.createForClass(
 );
 
 @Schema({ _id: false })
+export class LeagueKoRefEntity {
+  @Prop({ type: String, enum: MATCH_SIDES, required: true })
+  team!: LeagueMatchupSide;
+
+  @Prop({ type: String, required: true })
+  pokemon!: string;
+}
+const LeagueKoRefSchema = SchemaFactory.createForClass(LeagueKoRefEntity);
+
+@Schema({ _id: false })
+export class LeagueKoEntity {
+  @Prop({ type: LeagueKoRefSchema, required: true })
+  victim!: LeagueKoRefEntity;
+
+  @Prop({ type: LeagueKoRefSchema })
+  attacker?: LeagueKoRefEntity;
+
+  @Prop({ type: Boolean, default: false })
+  indirect!: boolean;
+
+  @Prop({ type: String, maxlength: KO_NOTE_MAX_LENGTH })
+  note?: string;
+}
+const LeagueKoSchema = SchemaFactory.createForClass(LeagueKoEntity);
+
+@Schema({ _id: false })
 export class MatchResultEntity {
   @Prop({ trim: true })
   replay?: string;
+
+  @Prop({ type: [LeagueKoSchema], default: undefined })
+  kos?: LeagueKoEntity[];
 
   @Prop({ type: String, enum: MATCH_WINNERS, required: true })
   winner!: LeagueMatchupWinner;
@@ -188,6 +219,9 @@ export class LeagueMatchupEntity {
 
   @Prop()
   forfeit?: boolean;
+
+  @Prop({ trim: true })
+  forfeitReason?: string;
 
   @Prop({ type: String, enum: MATCH_STATUSES })
   status?: LeagueMatchupStatus;

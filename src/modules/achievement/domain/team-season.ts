@@ -1,3 +1,4 @@
+import { playedInGame } from "@modules/matchup/domain/played";
 import { GamePokemon, TeamGame, TeamMatch, TeamSeason } from "./achievement";
 
 type Side = "side1" | "side2";
@@ -5,7 +6,7 @@ const SIDES: readonly Side[] = ["side1", "side2"];
 
 type PokemonStats = {
   status?: string;
-  kills?: { direct?: number; indirect?: number };
+  kills?: { direct?: number; indirect?: number; teammate?: number };
 };
 
 type PokemonEntries =
@@ -51,7 +52,14 @@ function entries(pokemon: PokemonEntries): [string, PokemonStats][] {
 
 function gamePokemon(pokemon: PokemonEntries): GamePokemon[] {
   return entries(pokemon)
-    .filter(([, stats]) => !!stats?.status)
+    .filter(([, stats]) =>
+      playedInGame(
+        stats?.status,
+        (stats?.kills?.direct ?? 0) +
+          (stats?.kills?.indirect ?? 0) +
+          (stats?.kills?.teammate ?? 0),
+      ),
+    )
     .map(([id, stats]) => ({
       id,
       kills: (stats.kills?.direct ?? 0) + (stats.kills?.indirect ?? 0),

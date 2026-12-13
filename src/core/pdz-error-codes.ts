@@ -505,6 +505,16 @@ export const ErrorCodes = {
       message:
         "This result changed while you were looking at it. Check the latest report before deciding.",
     },
+    KO_NOT_IN_GAME: {
+      code: "MU-009",
+      status: 400,
+      message: "A KO names a Pokémon that wasn't in that game.",
+    },
+    FORFEIT_REASON_REQUIRED: {
+      code: "MU-010",
+      status: 400,
+      message: "A forfeit needs a reason.",
+    },
   },
   CHAT: {
     FORBIDDEN: {

@@ -1,7 +1,7 @@
+import { copyKos } from "@modules/matchup/domain/kos";
 import {
   ExternalMatch,
   MatchKo,
-  MatchPokemonRef,
   TeamMatchStat,
   normalizePokemonMatchStat,
 } from "./external-matchup-match.domain";
@@ -77,19 +77,6 @@ export class MatchMapper {
   private static mapKos(
     kos: readonly (MatchKo | MatchKoDto | ExternalMatchKoEntity)[],
   ): MatchKo[] {
-    return kos.map((ko) => {
-      const mapped: MatchKo = {
-        victim: MatchMapper.mapRef(ko.victim),
-        indirect: !!ko.indirect,
-      };
-      if (ko.attacker) mapped.attacker = MatchMapper.mapRef(ko.attacker);
-      const note = ko.note?.trim();
-      if (note) mapped.note = note;
-      return mapped;
-    });
-  }
-
-  private static mapRef(ref: MatchPokemonRef): MatchPokemonRef {
-    return { team: ref.team, pokemon: ref.pokemon };
+    return copyKos(kos);
   }
 }
