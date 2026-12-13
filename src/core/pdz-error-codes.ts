@@ -54,6 +54,12 @@ export const ErrorCodes = {
       status: 400,
       message: "The league owner is always an organizer.",
     },
+    NOT_DELETABLE: {
+      code: "LR-011",
+      status: 409,
+      message:
+        "A season in this league has started drafting, so the league can't be deleted.",
+    },
   },
   TEAM: {
     NOT_FOUND: {
@@ -736,6 +742,12 @@ export const ErrorCodes = {
       code: "TRN-030",
       status: 409,
       message: "The tournament isn't ready to move on yet",
+    },
+    NOT_DELETABLE: {
+      code: "TRN-031",
+      status: 409,
+      message:
+        "This tournament has started drafting, so it can't be deleted.",
     },
   },
   TEAMBUILDER: {

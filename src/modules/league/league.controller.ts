@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -16,11 +17,15 @@ import { OptionalAuth } from "@modules/auth/optional-auth.decorator";
 import { User } from "@core/decorators/user.decorator";
 import { SkipGlobalThrottle } from "@core/guards/skip-global-throttle.decorator";
 import { UserThrottlerGuard } from "@core/guards/user-throttler.guard";
+import { TournamentDeletionService } from "@modules/tournament/sub-modules/hosted-tournament/tournament-deletion.service";
 import { CreateLeagueDto, UpdateLeagueDto } from "./league.dto";
 
 @Controller("leagues")
 export class LeagueController {
-  constructor(private readonly leagueService: LeagueService) {}
+  constructor(
+    private readonly leagueService: LeagueService,
+    private readonly deletion: TournamentDeletionService,
+  ) {}
 
   @Get()
   @UseGuards(JwtAuthGuard)
@@ -64,6 +69,16 @@ export class LeagueController {
     @Body() body: UpdateLeagueDto,
   ) {
     return this.leagueService.updateLeague(leagueSlug, sub, body);
+  }
+
+  @Delete(":leagueSlug")
+  @UseGuards(JwtAuthGuard)
+  async deleteLeague(
+    @Param("leagueSlug") leagueSlug: string,
+    @User() sub: string,
+  ) {
+    await this.deletion.deleteLeague(leagueSlug, sub);
+    return { message: "League deleted" };
   }
 
   @Get(":leagueSlug")

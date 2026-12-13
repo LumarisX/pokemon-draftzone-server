@@ -163,6 +163,10 @@ export const PHASE_RULES = {
   trades: { phases: ["drafting", "matches"], pools: ["done", "playing"] },
   "post-chat": { phases: OPEN },
   "read-chat": { phases: ALL },
+  "delete-tournament": {
+    phases: ["setup", "signups", "roster-locked"],
+    pools: ["forming"],
+  },
 } as const satisfies Record<string, PhaseRule>;
 
 export type PhaseAction = keyof typeof PHASE_RULES;

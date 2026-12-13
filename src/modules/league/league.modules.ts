@@ -5,6 +5,7 @@ import { PowerRankingCoreModule } from "@modules/power-ranking/power-ranking-cor
 import { TeamModule } from "@modules/team/team.module";
 import { HostedTournamentCoreModule } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament-core.module";
 import { HostingAccessModule } from "@modules/tournament/sub-modules/hosted-tournament/hosting-access.module";
+import { TournamentDeletionModule } from "@modules/tournament/sub-modules/hosted-tournament/tournament-deletion.module";
 import { TierListModule } from "@modules/tier-list/tier-list.module";
 import { TournamentApplicationModule } from "@modules/tournament-application/tournament-application.module";
 import { UploadsModule } from "@modules/upload/upload.module";
@@ -48,6 +49,7 @@ import {
     UserModule,
     PowerRankingCoreModule,
     TournamentApplicationModule,
+    TournamentDeletionModule,
   ],
   controllers: [
     LeagueController,

@@ -21,6 +21,7 @@ import { HostedTournamentService } from "./hosted-tournament.service";
 import { TeamIdentityLibraryController } from "./team-identity-library.controller";
 import { TournamentCreationController } from "./tournament-creation.controller";
 import { TournamentCreationService } from "./tournament-creation.service";
+import { TournamentDeletionModule } from "./tournament-deletion.module";
 import {
   DiscordServerLinkController,
   TournamentDiscordController,
@@ -48,6 +49,7 @@ import { TournamentOpenGuard } from "./tournament-open.guard";
     TeamIdentityModule,
     UserModule,
     PowerRankingCoreModule,
+    TournamentDeletionModule,
   ],
   controllers: [
     HostedTournamentController,

@@ -31,6 +31,7 @@ import {
   UpdateRulesDto,
 } from "./hosted-tournament.dto";
 import { HostedTournamentService } from "./hosted-tournament.service";
+import { TournamentDeletionService } from "./tournament-deletion.service";
 import { TournamentLifecycleService } from "./tournament-lifecycle.service";
 import { AllowWhileCompleted } from "./tournament-open.guard";
 
@@ -39,6 +40,7 @@ export class HostedTournamentController {
   constructor(
     private readonly tournamentService: HostedTournamentService,
     private readonly lifecycle: TournamentLifecycleService,
+    private readonly deletion: TournamentDeletionService,
   ) {}
 
   @Get(":tournamentSlug")
@@ -68,6 +70,17 @@ export class HostedTournamentController {
     @User() sub: string,
   ) {
     return this.tournamentService.getRoles(leagueSlug, tournamentSlug, sub);
+  }
+
+  @Delete(":tournamentSlug")
+  @UseGuards(JwtAuthGuard)
+  async deleteTournament(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @User() sub: string,
+  ) {
+    await this.deletion.deleteTournament(leagueSlug, tournamentSlug, sub);
+    return { message: "Tournament deleted" };
   }
 
   @Delete(":tournamentSlug/coaches/:coachId")
@@ -380,7 +393,19 @@ export class HostedTournamentController {
     @Param("tournamentSlug") tournamentSlug: string,
     @User() sub: string | undefined,
   ) {
-    return this.tournamentService.getSettings(leagueSlug, tournamentSlug, sub);
+    const settings = await this.tournamentService.getSettings(
+      leagueSlug,
+      tournamentSlug,
+      sub,
+    );
+    return {
+      ...settings,
+      deletion: await this.deletion.tournamentDeletion(
+        leagueSlug,
+        tournamentSlug,
+        sub,
+      ),
+    };
   }
 
   @Get(":tournamentSlug/final-results")

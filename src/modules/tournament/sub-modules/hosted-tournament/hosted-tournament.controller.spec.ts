@@ -1,5 +1,6 @@
 import { HostedTournamentController } from "./hosted-tournament.controller";
 import { HostedTournamentService } from "./hosted-tournament.service";
+import { TournamentDeletionService } from "./tournament-deletion.service";
 import { TournamentLifecycleService } from "./tournament-lifecycle.service";
 
 describe("HostedTournamentController signup routes", () => {
@@ -14,6 +15,7 @@ describe("HostedTournamentController signup routes", () => {
     controller = new HostedTournamentController(
       service,
       {} as TournamentLifecycleService,
+      {} as TournamentDeletionService,
     );
   });
 

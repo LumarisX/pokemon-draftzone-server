@@ -10,6 +10,7 @@ import { TierListRepository } from "@modules/tier-list/tier-list.repository";
 import { UploadsService } from "@modules/upload/upload.service";
 import { Types } from "mongoose";
 import { LeagueRepository } from "./league.repository";
+import { TournamentDeletionService } from "@modules/tournament/sub-modules/hosted-tournament/tournament-deletion.service";
 import { LeagueService } from "./league.service";
 import { MySeasonsService } from "./my-seasons.service";
 import { SeasonRanksService } from "./season-ranks.service";
@@ -58,6 +59,11 @@ function buildService(deps: {
       ({
         findAllByApplicant: jest.fn().mockResolvedValue([]),
       } as unknown as TournamentApplicationRepository),
+    {
+      leagueDeletion: jest
+        .fn()
+        .mockResolvedValue({ allowed: false, reason: null }),
+    } as unknown as TournamentDeletionService,
   );
 }
 
@@ -431,6 +437,7 @@ describe("LeagueService.getLeagueSummary", () => {
       listed: false,
       tournaments: [],
       isOwner: false,
+      deletion: null,
       role: null,
       newTournamentDefaults: null,
       hosting: null,

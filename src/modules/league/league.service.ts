@@ -1,5 +1,6 @@
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { HostingAccessService } from "@modules/tournament/sub-modules/hosted-tournament/hosting-access.service";
+import { TournamentDeletionService } from "@modules/tournament/sub-modules/hosted-tournament/tournament-deletion.service";
 import { UploadFolder } from "@modules/upload/upload-folder.enum";
 import { UploadsService } from "@modules/upload/upload.service";
 import { PDZError } from "@core/pdz-error";
@@ -39,6 +40,7 @@ export class LeagueService {
     private readonly coachRepo: CoachRepository,
     private readonly teamRepo: TeamRepository,
     private readonly applicationRepo: TournamentApplicationRepository,
+    private readonly deletion: TournamentDeletionService,
   ) {}
 
   async getLeagues(sub: string) {
@@ -200,6 +202,9 @@ export class LeagueService {
     const isOwner = role === "owner";
     const latest = tournaments.at(-1);
     const hosting = isOwner && sub ? await this.hosting.access(sub) : null;
+    const deletion = role
+      ? await this.deletion.leagueDeletion(league, tournaments, sub)
+      : null;
 
     return {
       name: league.name,
@@ -209,6 +214,7 @@ export class LeagueService {
       listed: league.listed === true,
       tournaments: tournamentSummaries,
       isOwner,
+      deletion,
       role,
       newTournamentDefaults: role
         ? {
