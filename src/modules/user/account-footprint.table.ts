@@ -19,6 +19,7 @@ export const ACCOUNT_FOOTPRINT: readonly FootprintSource[] = [
       "trades.submittedBy",
       "trades.resolvedBy",
       "discordLinkCode.createdBy",
+      "viewers.sub",
     ],
   },
   { collection: "organizerinvites", fields: ["createdBy", "acceptedBy"] },

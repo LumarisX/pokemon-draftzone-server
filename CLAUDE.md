@@ -95,6 +95,11 @@ Palafin-Hero (162 stored picks) and Aegislash-Blade are deliberately drafted: ne
   @everyone or roles (`allowedMentions` on the client).
 - Tier lists never match a tier by name; Banned and Untiered are built-in groups (see
   `src/modules/tier-list/CLAUDE.md`).
+- **Who can see a tournament is one rule:** `viewVerdict` in
+  `tournament-visibility.ts`, enforced on every `:leagueSlug/:tournamentSlug` route by
+  `TournamentAudienceGuard` (Setup → 404 for non-organizers, Private → 403
+  `TOURNAMENT.PRIVATE` for non-members). Anything that lists or shows tournaments outside those
+  routes (league page, profiles, Hall of Fame, directory) must apply the same rule.
 - **Every drop writes a `teamdrops` row** (`TeamDropRepository`): a coach leaving
   (`leaveTournament`) or an organizer setting a team to dropped, with source, phase and
   reason; a restore stamps `restoredAt`. It is the record for drop statistics, so any new

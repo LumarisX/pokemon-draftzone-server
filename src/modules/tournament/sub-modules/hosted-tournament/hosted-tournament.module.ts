@@ -31,6 +31,7 @@ import { TournamentDiscordService } from "./tournament-discord.service";
 import { TournamentLifecycleService } from "./tournament-lifecycle.service";
 import { TournamentNotificationsService } from "./tournament-notifications.service";
 import { TournamentOpenGuard } from "./tournament-open.guard";
+import { TournamentAudienceGuard } from "./tournament-audience.guard";
 
 @Module({
   imports: [
@@ -67,6 +68,7 @@ import { TournamentOpenGuard } from "./tournament-open.guard";
     TournamentDiscordService,
     TournamentNotificationsService,
     { provide: APP_GUARD, useClass: TournamentOpenGuard },
+    { provide: APP_GUARD, useClass: TournamentAudienceGuard },
   ],
   exports: [HostedTournamentCoreModule],
 })

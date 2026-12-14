@@ -1,4 +1,5 @@
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
+import { TournamentAudienceService } from "@modules/tournament/sub-modules/hosted-tournament/tournament-audience.service";
 import { HostingAccessService } from "@modules/tournament/sub-modules/hosted-tournament/hosting-access.service";
 import { TournamentDeletionService } from "@modules/tournament/sub-modules/hosted-tournament/tournament-deletion.service";
 import { UploadFolder } from "@modules/upload/upload-folder.enum";
@@ -41,6 +42,7 @@ export class LeagueService {
     private readonly teamRepo: TeamRepository,
     private readonly applicationRepo: TournamentApplicationRepository,
     private readonly deletion: TournamentDeletionService,
+    private readonly audience: TournamentAudienceService,
   ) {}
 
   async getLeagues(sub: string) {
@@ -49,16 +51,20 @@ export class LeagueService {
   }
 
   async getDirectory(sub?: string) {
-    const leagues = await this.leagueRepo.findListed();
-    const active = await this.hostedTournamentRepo.findActiveInLeagues(
-      leagues.map((league) => league._id),
-    );
+    const listed = await this.listedTournaments(sub);
+    const leagues = await this.leagueRepo.findManyByIds([
+      ...new Set(listed.map((tournament) => tournament.leagueId)),
+    ]);
+    return this.directoryFor(leagues, listed, sub);
+  }
+
+  async listedTournaments(sub?: string): Promise<HostedTournament[]> {
+    const advertised = await this.hostedTournamentRepo.findAdvertisedActive();
     const approved = await this.teamRepo.countApprovedByTournaments(
-      active.map((tournament) => tournament.id),
+      advertised.map((tournament) => tournament.id),
     );
-    return this.directoryFor(
-      leagues,
-      active.filter((tournament) =>
+    return this.audience.visible(
+      advertised.filter((tournament) =>
         isListed(
           tournament.phase,
           tournament.signUpAccess,
@@ -87,14 +93,22 @@ export class LeagueService {
     );
     const { leagues: directory } = await this.directoryFor(
       leagues,
-      active.filter(
-        (tournament) =>
-          isAnnounced(tournament.phase) ||
-          managedIds.has(tournament.leagueId),
-      ),
+      await this.visibleToLeagueViewer(active, sub, managedIds),
       sub,
     );
     return directory;
+  }
+
+  private async visibleToLeagueViewer(
+    tournaments: HostedTournament[],
+    sub: string | undefined,
+    managedLeagueIds: ReadonlySet<string>,
+  ): Promise<HostedTournament[]> {
+    const ids = await this.audience.visibleIds(tournaments, sub);
+    return tournaments.filter(
+      (tournament) =>
+        managedLeagueIds.has(tournament.leagueId) || ids.has(tournament.id),
+    );
   }
 
   private async directoryFor(
@@ -160,7 +174,7 @@ export class LeagueService {
     const role = leagueRole(league, sub);
     const visible = role
       ? tournaments
-      : tournaments.filter((tournament) => isAnnounced(tournament.phase));
+      : await this.audience.visible(tournaments, sub);
     const [viewer, champions] = await Promise.all([
       this.viewer(sub),
       this.teamRepo.findChampionsByTournaments(
@@ -211,7 +225,6 @@ export class LeagueService {
       leagueSlug: league.slug,
       description: league.description,
       logo: league.logo,
-      listed: league.listed === true,
       tournaments: tournamentSummaries,
       isOwner,
       deletion,
@@ -301,7 +314,6 @@ export class LeagueService {
       description:
         dto.description === undefined ? undefined : dto.description || null,
       logo: dto.logo,
-      listed: dto.listed,
     };
     if (Object.values(changes).some((value) => value !== undefined))
       await this.leagueRepo.update(league._id, changes);

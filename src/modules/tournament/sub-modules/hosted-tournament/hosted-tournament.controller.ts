@@ -26,6 +26,7 @@ import {
   ReplaceCoachDto,
   SeatAtRandomDto,
   SignUpDto,
+  TournamentAccessDto,
   UpdateCoachDetailsDto,
   UpdateHostedTournamentSettingsDto,
   UpdateTeamDto,
@@ -35,6 +36,7 @@ import { HostedTournamentService } from "./hosted-tournament.service";
 import { TournamentDeletionService } from "./tournament-deletion.service";
 import { TournamentLifecycleService } from "./tournament-lifecycle.service";
 import { AllowWhileCompleted } from "./tournament-open.guard";
+import { AllowPrivate } from "./tournament-audience.guard";
 
 @Controller("leagues/:leagueSlug/tournaments")
 export class HostedTournamentController {
@@ -145,6 +147,27 @@ export class HostedTournamentController {
     );
   }
 
+  @Post(":tournamentSlug/access")
+  @UseGuards(JwtAuthGuard, UserThrottlerGuard)
+  @SkipGlobalThrottle()
+  @Throttle({ default: { ttl: 10 * 60_000, limit: 10 } })
+  @HttpCode(HttpStatus.OK)
+  @AllowPrivate()
+  @AllowWhileCompleted()
+  async grantTournamentAccess(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @User() sub: string,
+    @Body() body: TournamentAccessDto,
+  ) {
+    return this.tournamentService.grantAccess(
+      leagueSlug,
+      tournamentSlug,
+      sub,
+      body.token,
+    );
+  }
+
   @Post(":tournamentSlug/signup/rejoin")
   @UseGuards(JwtAuthGuard, UserThrottlerGuard)
   @SkipGlobalThrottle()
@@ -180,6 +203,7 @@ export class HostedTournamentController {
   }
 
   @Post(":tournamentSlug/signup-token/rotate")
+  @AllowWhileCompleted()
   @UseGuards(JwtAuthGuard)
   async rotateSignUpToken(
     @Param("leagueSlug") leagueSlug: string,
@@ -486,11 +510,13 @@ export class HostedTournamentController {
       sub,
       body.action,
       body.reason,
+      body.visibility,
     );
   }
 
   @Patch(":tournamentSlug/settings")
   @UseGuards(JwtAuthGuard)
+  @AllowWhileCompleted()
   async updateTournamentSettings(
     @Param("leagueSlug") leagueSlug: string,
     @Param("tournamentSlug") tournamentSlug: string,

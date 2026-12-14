@@ -771,6 +771,16 @@ export const ErrorCodes = {
       message:
         "You can only rejoin a tournament you left yourself, while sign-ups are open. Ask an organizer instead.",
     },
+    PRIVATE: {
+      code: "TRN-036",
+      status: 403,
+      message: "This tournament is private. Ask an organizer for the invite link.",
+    },
+    INVALID_INVITE: {
+      code: "TRN-037",
+      status: 404,
+      message: "This invite link is invalid or has been replaced.",
+    },
     PRIMARY_COACH_ONLY: {
       code: "TRN-035",
       status: 403,

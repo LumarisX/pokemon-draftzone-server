@@ -8,8 +8,18 @@ describe("HallOfFameService", () => {
     entrants: [],
   };
 
-  function build() {
+  function build(league: Record<string, unknown> = {}) {
+    const audience = {
+      visible: jest.fn(
+        async (tournaments: { visibility: string }[], sub?: string) =>
+          tournaments.filter(
+            (tournament) =>
+              tournament.visibility !== "private" || sub === "auth0|member",
+          ),
+      ),
+    };
     const tournament = {
+      visibility: "public",
       id: "t1",
       slug: "spring-cup",
       name: "Spring Cup",
@@ -29,7 +39,9 @@ describe("HallOfFameService", () => {
     };
     const service = new HallOfFameService(
       {
-        findBySlug: jest.fn().mockResolvedValue({ name: "PDZ", slug: "pdz" }),
+        findBySlug: jest
+          .fn()
+          .mockResolvedValue({ name: "PDZ", slug: "pdz", owner: "auth0|owner", ...league }),
       } as never,
       { findAllByLeague: jest.fn().mockResolvedValue([tournament]) } as never,
       {
@@ -43,8 +55,9 @@ describe("HallOfFameService", () => {
       matchupRepo as never,
       { crowd: jest.fn().mockResolvedValue(null) } as never,
       { displayNamesFor: jest.fn().mockResolvedValue(new Map()) } as never,
+      audience as never,
     );
-    return { service, matchupRepo, fingerprint, tournament };
+    return { service, matchupRepo, fingerprint, tournament, audience };
   }
 
   it("reuses a running season's achievements until its matchups change", async () => {
@@ -57,6 +70,49 @@ describe("HallOfFameService", () => {
     fingerprint.latest = new Date("2026-11-02T00:00:00Z");
     await service.getHallOfFame("pdz");
     expect(matchupRepo.findByStages).toHaveBeenCalledTimes(2);
+  });
+
+  describe("a private season", () => {
+    it("is hidden from a signed-out visitor and a stranger", async () => {
+      const { service, tournament, matchupRepo } = build();
+      tournament.visibility = "private";
+
+      const signedOut = await service.getHallOfFame("pdz");
+      const stranger = await service.getHallOfFame("pdz", "auth0|stranger");
+
+      expect(matchupRepo.findByStages).not.toHaveBeenCalled();
+      expect(signedOut.seasons).toEqual([]);
+      expect(signedOut.achievements.earned).toEqual([]);
+      expect(stranger.seasons).toEqual([]);
+    });
+
+    it("is kept for a member", async () => {
+      const { service, tournament, matchupRepo } = build();
+      tournament.visibility = "private";
+
+      await service.getHallOfFame("pdz", "auth0|member");
+
+      expect(matchupRepo.findByStages).toHaveBeenCalled();
+    });
+
+    it("skips the audience filter for a league organizer", async () => {
+      const { service, tournament, audience, matchupRepo } = build();
+      tournament.visibility = "private";
+
+      await service.getHallOfFame("pdz", "auth0|owner");
+
+      expect(audience.visible).not.toHaveBeenCalled();
+      expect(matchupRepo.findByStages).toHaveBeenCalled();
+    });
+
+    it("does not compute a hidden season", async () => {
+      const { service, tournament, matchupRepo } = build();
+      tournament.visibility = "private";
+
+      await service.getHallOfFame("pdz", "auth0|stranger");
+
+      expect(matchupRepo.findByStages).not.toHaveBeenCalled();
+    });
   });
 
   it("recomputes when a trade is approved", async () => {

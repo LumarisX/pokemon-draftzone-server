@@ -202,7 +202,7 @@ describe("TournamentLifecycleService", () => {
     await expect(run("return-to-setup")).resolves.toEqual({ phase: "setup" });
   });
 
-  it("locks the roster and closes sign-ups", async () => {
+  it("locks the roster but leaves sign-ups open for substitutes", async () => {
     build(buildTournament("signups"));
 
     await run("lock-roster");
@@ -214,7 +214,7 @@ describe("TournamentLifecycleService", () => {
       "tournament-1",
       "signups",
       "roster-locked",
-      { signUpAccess: "closed" },
+      {},
     );
   });
 
@@ -317,6 +317,7 @@ describe("TournamentLifecycleService", () => {
           { sub: OWNER, owner: true },
           { sub: "auth0|brock", owner: false },
         ],
+        visibility: "public",
       },
     );
     expect(teamRepo.setOutcomes).toHaveBeenCalledWith(
@@ -324,6 +325,35 @@ describe("TournamentLifecycleService", () => {
       new Map([
         [TEAM_ID, { teamId: TEAM_ID, placement: 1, of: 2, champion: true }],
       ]),
+    );
+  });
+
+  it("makes a private tournament public on completion unless kept private", async () => {
+    (computeTournamentOutcomes as jest.Mock).mockResolvedValue({ results: [] });
+
+    build(buildTournament("matches", { visibility: "private" }));
+    await service.transition("springleague", "spring-cup", OWNER, "complete");
+    expect(tournamentRepo.transitionPhase).toHaveBeenLastCalledWith(
+      "tournament-1",
+      "matches",
+      "completed",
+      expect.objectContaining({ visibility: "public" }),
+    );
+
+    build(buildTournament("matches", { visibility: "private" }));
+    await service.transition(
+      "springleague",
+      "spring-cup",
+      OWNER,
+      "complete",
+      undefined,
+      "private",
+    );
+    expect(tournamentRepo.transitionPhase).toHaveBeenLastCalledWith(
+      "tournament-1",
+      "matches",
+      "completed",
+      expect.objectContaining({ visibility: "private" }),
     );
   });
 

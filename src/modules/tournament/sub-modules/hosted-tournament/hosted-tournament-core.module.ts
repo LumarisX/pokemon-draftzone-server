@@ -8,7 +8,9 @@ import {
 } from "@modules/tier-list/tier-list.schema";
 import { Module } from "@nestjs/common";
 import { MongooseModule } from "@nestjs/mongoose";
+import { TournamentApplicationModule } from "@modules/tournament-application/tournament-application.module";
 import { HostedTournamentRepository } from "./hosted-tournament.repository";
+import { TournamentAudienceService } from "./tournament-audience.service";
 import {
   HostedTournamentEntity,
   HostedTournamentSchema,
@@ -24,8 +26,9 @@ import {
     StageCoreModule,
     CoachModule,
     TeamModule,
+    TournamentApplicationModule,
   ],
-  providers: [HostedTournamentRepository],
-  exports: [HostedTournamentRepository],
+  providers: [HostedTournamentRepository, TournamentAudienceService],
+  exports: [HostedTournamentRepository, TournamentAudienceService],
 })
 export class HostedTournamentCoreModule {}

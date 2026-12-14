@@ -9,6 +9,7 @@ import { LeagueRepository } from "@modules/league/league.repository";
 import { LeagueDocument } from "@modules/league/league.schema";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
+import { TournamentAudienceService } from "@modules/tournament/sub-modules/hosted-tournament/tournament-audience.service";
 import { can } from "@modules/tournament/tournament-policy";
 import { UserService } from "@modules/user/user.service";
 import { Injectable } from "@nestjs/common";
@@ -42,6 +43,7 @@ export class TierListAccessService {
     private readonly tournamentRepo: HostedTournamentRepository,
     private readonly leagueRepo: LeagueRepository,
     private readonly userService: UserService,
+    private readonly audience: TournamentAudienceService,
   ) {}
 
   async resolve(
@@ -101,8 +103,18 @@ export class TierListAccessService {
     );
   }
 
-  async listedLeagues(): Promise<OwningLeague[]> {
-    return (await this.leagueRepo.findListed()).map(toOwningLeague);
+  async visibleTournamentIds(
+    tournamentIds: string[],
+    sub: string | undefined,
+  ): Promise<Set<string>> {
+    const tournaments = await this.tournamentRepo.findManyByIds(tournamentIds);
+    return this.audience.visibleIds(tournaments, sub);
+  }
+
+  async leaguesByIds(ids: string[]): Promise<OwningLeague[]> {
+    return (await this.leagueRepo.findManyByIds([...new Set(ids)])).map(
+      toOwningLeague,
+    );
   }
 
   async leaguesById(ids: string[]): Promise<Map<string, OwningLeague>> {
@@ -136,6 +148,8 @@ export class TierListAccessService {
       .catch(() => null);
     if (!tournament)
       return { tierList, access: "view", tournament: null, league: null };
+    if (!(await this.audience.canView(tournament, sub)))
+      return { tierList, access: "none", tournament: null, league: null };
 
     const organizer = can(tournament, sub, "manageSettings");
     const writable = organizer && !tierList.retiredAt && !tournament.completed;

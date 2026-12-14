@@ -57,6 +57,7 @@ import { actingCoach, isActiveCoach } from "@modules/tournament/membership";
 import { assertCan, can } from "@modules/tournament/tournament-policy";
 import { assertPhase, phaseAllows } from "@modules/tournament/tournament-phase";
 import { TeamDropRepository } from "@modules/team-drop/team-drop.repository";
+import { visibilityProblem } from "./tournament-visibility";
 import { Injectable } from "@nestjs/common";
 import { UserService } from "@modules/user/user.service";
 import { EventEmitter2 } from "@nestjs/event-emitter";
@@ -129,6 +130,8 @@ import {
   TeamsDroppedEvent,
   TOURNAMENT_EVENTS,
 } from "./tournament-events";
+
+const COMPLETED_EDITABLE = new Set(["visibility", "reason"]);
 
 const WITHDRAWABLE: readonly TournamentApplicationStatus[] = [
   "pending",
@@ -589,6 +592,8 @@ export class HostedTournamentService {
       completedAt: tournament.completedAt ?? null,
       phase: tournament.phase,
       signUpOpen: tournament.publicSignUpsOpen(),
+      subSignUpOpen: tournament.publicSubSignUpsOpen(),
+      signUpMode: tournament.signUpMode(),
       logo: tournament.logo,
       pools: drafts.map((draft) => ({
         poolSlug: draft.slug,
@@ -944,7 +949,8 @@ export class HostedTournamentService {
       });
     }
 
-    this.assertSignUpsOpen(tournament, invite);
+    const mode = this.assertSignUpsOpen(tournament, invite);
+    const intent = mode === "sub" ? "sub" : (dto.intent ?? "team");
 
     const blocking = await this.applicationRepo.findBlockingApplication(
       tournament.id,
@@ -1009,14 +1015,14 @@ export class HostedTournamentService {
       preferredTeamName: teamName,
       preferredLogo: logo,
       preferredIdentityId,
-      intent: dto.intent ?? "team",
+      intent,
       status: "pending",
       answers,
     });
 
     this.events.emit(TOURNAMENT_EVENTS.applicationSubmitted, {
       tournament,
-      signUp: { ...dto, name, discordName, discordId, teamName, logo },
+      signUp: { ...dto, intent, name, discordName, discordId, teamName, logo },
       answers,
     } satisfies ApplicationSubmittedEvent);
 
@@ -1162,10 +1168,8 @@ export class HostedTournamentService {
     team: { _id: Types.ObjectId; status?: string },
   ): Promise<boolean> {
     if (team.status !== "dropped") return false;
-    if (!phaseAllows(tournament, "submit-application")) return false;
-    if (tournament.signUpAccess === "closed") return false;
-    const deadline = tournament.signUpDeadline?.getTime();
-    if (deadline !== undefined && Date.now() > deadline) return false;
+    if (tournament.phase !== "signups") return false;
+    if (tournament.signUpMode() !== "team") return false;
     const drop = await this.drops.latestOpen(team._id);
     return drop?.source === "coach";
   }
@@ -1258,6 +1262,7 @@ export class HostedTournamentService {
       );
     }
 
+    assertPhase(tournament, "seat-team");
     const pool = await this.seatingPool(tournament, dto.poolSlug);
 
     const outcome = await this.transactions.run(async () => {
@@ -1304,6 +1309,7 @@ export class HostedTournamentService {
       tournamentSlug,
     );
     assertCan(tournament, sub, "manageParticipants");
+    assertPhase(tournament, "seat-team");
 
     const applicationIds = [...new Set(dto.applicationIds)];
     const applications = await Promise.all(
@@ -1587,26 +1593,21 @@ export class HostedTournamentService {
   private assertSignUpsOpen(
     tournament: HostedTournament,
     invite: string | undefined,
-  ) {
+  ): "team" | "sub" {
     const invited =
       !!tournament.signUpToken && invite === tournament.signUpToken;
-
-    if (tournament.signUpAccess === "closed")
-      throw new PDZError(ErrorCodes.TOURNAMENT.SIGNUP_CLOSED, {
-        tournamentId: tournament.id,
-      });
 
     if (tournament.signUpAccess === "invite" && !invited)
       throw new PDZError(ErrorCodes.TOURNAMENT.INVITE_REQUIRED, {
         tournamentId: tournament.id,
       });
 
-    const deadline = tournament.signUpDeadline?.getTime();
-    if (deadline !== undefined && Date.now() > deadline && !invited)
+    const mode = tournament.signUpMode(Date.now(), invited);
+    if (mode === "closed")
       throw new PDZError(ErrorCodes.TOURNAMENT.SIGNUP_CLOSED, {
         tournamentId: tournament.id,
-        signUpDeadline: tournament.signUpDeadline,
       });
+    return mode;
   }
 
   async rotateSignUpToken(
@@ -1627,6 +1628,24 @@ export class HostedTournamentService {
     });
 
     return { signUpToken, signUpTokenRotatedAt: new Date() };
+  }
+
+  async grantAccess(
+    leagueSlug: string,
+    tournamentSlug: string,
+    sub: string,
+    token: string,
+  ) {
+    const tournament = await this.tournamentRepo.findBySlug(
+      leagueSlug,
+      tournamentSlug,
+    );
+    if (tournament.visibility === "private") {
+      if (!tournament.signUpToken || token !== tournament.signUpToken)
+        throw new PDZError(ErrorCodes.TOURNAMENT.INVALID_INVITE);
+      await this.tournamentRepo.addViewer(tournament.id, sub);
+    }
+    return { leagueSlug, tournamentSlug };
   }
 
   private async seatingPool(
@@ -2296,6 +2315,27 @@ export class HostedTournamentService {
     );
     assertCan(tournament, sub, "manageSettings");
 
+    if (tournament.completed) {
+      const others = Object.entries(dto).filter(
+        ([field, value]) =>
+          value !== undefined && !COMPLETED_EDITABLE.has(field),
+      );
+      if (others.length)
+        throw new PDZError(ErrorCodes.TOURNAMENT.COMPLETED, {
+          tournamentSlug,
+        });
+    }
+
+    const problem = visibilityProblem({
+      visibility: dto.visibility ?? tournament.visibility,
+      signUpAccess: dto.signUpAccess ?? tournament.signUpAccess,
+      advertising: dto.advertised === true && !tournament.advertised,
+    });
+    if (problem)
+      throw new PDZError(ErrorCodes.TOURNAMENT.INVALID_SETTINGS, {
+        reason: problem,
+      });
+
     if (
       dto.tierListId !== undefined &&
       dto.tierListId !== tournament.tierListId
@@ -2399,12 +2439,16 @@ export class HostedTournamentService {
         options: question.options ?? [],
         archived: question.archived ?? false,
       }));
-    if (dto.signUpAccess !== undefined) {
+    if (dto.signUpAccess !== undefined)
       update["signUpAccess"] = dto.signUpAccess;
-      if (dto.signUpAccess === "invite" && !tournament.signUpToken) {
-        update["signUpToken"] = generateSlug(22);
-        update["signUpTokenRotatedAt"] = new Date();
-      }
+    if (dto.visibility !== undefined) update["visibility"] = dto.visibility;
+    if (dto.advertised !== undefined) update["advertised"] = dto.advertised;
+    if (dto.visibility === "private") update["advertised"] = false;
+    const needsLink =
+      dto.signUpAccess === "invite" || dto.visibility === "private";
+    if (needsLink && !tournament.signUpToken) {
+      update["signUpToken"] = generateSlug(22);
+      update["signUpTokenRotatedAt"] = new Date();
     }
     if (dto.requireDiscord !== undefined)
       update["requireDiscord"] = dto.requireDiscord;

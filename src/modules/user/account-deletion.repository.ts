@@ -217,6 +217,13 @@ export class AccountDeletionRepository {
         { "finalOrganizers.sub": { $eq: accountId } } as never,
         { $pull: { finalOrganizers: { sub: accountId } } } as never,
       );
+
+    await this.connection
+      .collection("leaguetournaments")
+      .updateMany(
+        { "viewers.sub": { $eq: accountId } } as never,
+        { $pull: { viewers: { sub: accountId } } } as never,
+      );
   }
 
   async recordPendingAuth0(signIns: string[], now: Date): Promise<void> {

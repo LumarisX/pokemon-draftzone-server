@@ -16,6 +16,7 @@ const PLAN_INVENTORY: Record<string, string[]> = {
     "trades.submittedBy",
     "trades.resolvedBy",
     "discordLinkCode.createdBy",
+    "viewers.sub",
   ],
   organizerinvites: ["createdBy", "acceptedBy"],
   leaguematchups: ["report.submittedBy"],
@@ -49,15 +50,15 @@ describe("ACCOUNT_FOOTPRINT", () => {
     expect(table).toEqual(expected);
   });
 
-  it("covers 42 fields in 26 collections once the users row is counted", () => {
+  it("covers 43 fields in 26 collections once the users row is counted", () => {
     const fields = ACCOUNT_FOOTPRINT.reduce(
       (total, source) => total + source.fields.length,
       1,
     );
 
-    expect(fields).toBe(42);
+    expect(fields).toBe(43);
     expect(ACCOUNT_FOOTPRINT.length + 1).toBe(26);
-    expect(Object.values(PLAN_INVENTORY).flat()).toHaveLength(42);
+    expect(Object.values(PLAN_INVENTORY).flat()).toHaveLength(43);
   });
 
   it("never lists a collection twice", () => {

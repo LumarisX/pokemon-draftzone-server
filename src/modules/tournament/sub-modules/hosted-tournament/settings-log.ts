@@ -189,6 +189,12 @@ const WATCHED: Watched[] = [
     after: (dto) => day(dto.seasonEnd),
   },
   { field: "signUpAccess", label: "Sign-up access", before: (t) => t.signUpAccess },
+  { field: "visibility", label: "Visibility", before: (t) => t.visibility },
+  {
+    field: "advertised",
+    label: "Advertise on Find a League",
+    before: (t) => t.advertised,
+  },
   {
     field: "requireDiscord",
     label: "Require Discord",

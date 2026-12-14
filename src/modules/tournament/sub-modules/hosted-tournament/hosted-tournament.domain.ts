@@ -1,6 +1,7 @@
 import {
   SignUpAccessMode,
   SignUpQuestionEntity,
+  TournamentVisibility,
 } from "./hosted-tournament.schema";
 import { getFormat, Format } from "@core/data/formats/formats";
 import { getRuleset, Ruleset } from "@core/data/rulesets/rulesets";
@@ -26,6 +27,10 @@ import {
   TournamentRoundEntity,
   TournamentTradeEntity,
 } from "./hosted-tournament.schema";
+
+export type SignUpMode = "team" | "sub" | "closed";
+
+const TEAM_SIGN_UP_PHASES: readonly TournamentPhase[] = ["setup", "signups"];
 
 export type FinalOrganizer = {
   sub: string;
@@ -232,6 +237,9 @@ export class HostedTournament {
   maxTeams?: number;
   signUpQuestions: SignUpQuestionEntity[];
   signUpAccess: SignUpAccessMode;
+  visibility: TournamentVisibility;
+  advertised: boolean;
+  viewers: string[];
   requireDiscord: boolean;
   signUpToken?: string;
   tradePointLimit?: number;
@@ -280,6 +288,9 @@ export class HostedTournament {
     maxTeams?: number;
     signUpQuestions?: SignUpQuestionEntity[];
     signUpAccess?: SignUpAccessMode;
+    visibility?: TournamentVisibility;
+    advertised?: boolean;
+    viewers?: string[];
     requireDiscord?: boolean;
     signUpToken?: string;
     tradePointLimit?: number;
@@ -327,6 +338,9 @@ export class HostedTournament {
     this.maxTeams = props.maxTeams;
     this.signUpQuestions = props.signUpQuestions ?? [];
     this.signUpAccess = props.signUpAccess ?? "open";
+    this.visibility = props.visibility ?? "public";
+    this.advertised = props.advertised === true;
+    this.viewers = props.viewers ?? [];
     this.requireDiscord = props.requireDiscord === true;
     this.signUpToken = props.signUpToken;
     this.tradePointLimit = props.tradePointLimit;
@@ -345,13 +359,26 @@ export class HostedTournament {
     return !!this.completedAt;
   }
 
+  signUpMode(now = Date.now(), invited = false): SignUpMode {
+    if (this.completedAt || this.phase === "completed") return "closed";
+    if (this.signUpAccess === "closed") return "closed";
+    const deadline = this.signUpDeadline?.getTime();
+    const teamsClosed =
+      !TEAM_SIGN_UP_PHASES.includes(this.phase) ||
+      (deadline !== undefined && now > deadline && !invited);
+    return teamsClosed ? "sub" : "team";
+  }
+
   publicSignUpsOpen(now = Date.now()): boolean {
     return (
-      !this.completedAt &&
       this.signUpAccess === "open" &&
       !!this.signUpDeadline &&
-      this.signUpDeadline.getTime() > now
+      this.signUpMode(now) === "team"
     );
+  }
+
+  publicSubSignUpsOpen(now = Date.now()): boolean {
+    return this.signUpAccess === "open" && this.signUpMode(now) === "sub";
   }
 
   effectiveStandingsRules() {

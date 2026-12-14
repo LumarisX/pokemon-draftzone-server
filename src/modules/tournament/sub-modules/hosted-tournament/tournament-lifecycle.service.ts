@@ -17,6 +17,7 @@ import {
 import { Injectable } from "@nestjs/common";
 import { HostedTournament } from "./hosted-tournament.domain";
 import { HostedTournamentRepository } from "./hosted-tournament.repository";
+import { TournamentVisibility } from "./hosted-tournament.schema";
 import {
   computeTournamentOutcomes,
   findUnresolvedMatchups,
@@ -57,6 +58,7 @@ export class TournamentLifecycleService {
     sub: string,
     action: PhaseTransition,
     reason?: string,
+    visibility?: TournamentVisibility,
   ): Promise<{ phase: string }> {
     const tournament = await this.tournamentRepo.findBySlug(
       leagueSlug,
@@ -68,10 +70,7 @@ export class TournamentLifecycleService {
     let outcomes: Awaited<ReturnType<typeof computeTournamentOutcomes>>["results"] = [];
 
     if (action === "return-to-setup") await this.assertNoApplications(tournament);
-    if (action === "lock-roster") {
-      await this.assertRosterReady(tournament);
-      set["signUpAccess"] = "closed";
-    }
+    if (action === "lock-roster") await this.assertRosterReady(tournament);
     if (action === "unlock-roster") await this.assertNoPoolStarted(tournament);
     if (action === "complete") {
       await this.assertMatchesResolved(tournament);
@@ -88,6 +87,7 @@ export class TournamentLifecycleService {
       ).results;
       set["completedAt"] = new Date();
       set["finalOrganizers"] = tournament.organizersNow();
+      set["visibility"] = visibility ?? "public";
     }
 
     const to = TRANSITION_TARGET[action];
@@ -120,6 +120,16 @@ export class TournamentLifecycleService {
               before: PHASE_LABELS[tournament.phase],
               after: PHASE_LABELS[to],
             },
+            ...(set["visibility"] && set["visibility"] !== tournament.visibility
+              ? [
+                  {
+                    field: "visibility",
+                    label: "Visibility",
+                    before: tournament.visibility,
+                    after: set["visibility"],
+                  },
+                ]
+              : []),
           ],
         },
         reason,

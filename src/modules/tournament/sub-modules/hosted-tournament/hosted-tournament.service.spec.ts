@@ -419,16 +419,61 @@ describe("HostedTournamentService signup", () => {
       });
     });
 
-    it("enforces the sign-up deadline", async () => {
+    it("takes a sign-up after the deadline as a substitute", async () => {
       tournamentRepo.findBySlug.mockResolvedValue(
         buildTournament({ signUpDeadline: new Date("2020-01-01") }),
       );
+      applicationRepo.create.mockResolvedValue({
+        _id: new Types.ObjectId(),
+        status: "pending",
+      } as any);
 
-      await expect(
-        service.createSignup(LEAGUE_KEY, TOURNAMENT_KEY, SUB, buildSignUpDto()),
-      ).rejects.toMatchObject({
-        code: ErrorCodes.TOURNAMENT.SIGNUP_CLOSED.code,
-      });
+      await service.createSignup(
+        LEAGUE_KEY,
+        TOURNAMENT_KEY,
+        SUB,
+        buildSignUpDto({ intent: "team" }),
+      );
+
+      expect(applicationRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ intent: "sub" }),
+      );
+    });
+
+    it("keeps taking sign-ups as substitutes once the roster is locked", async () => {
+      for (const phase of ["roster-locked", "drafting", "matches"] as const) {
+        applicationRepo.create.mockClear();
+        tournamentRepo.findBySlug.mockResolvedValue(buildTournament({ phase }));
+        applicationRepo.create.mockResolvedValue({
+          _id: new Types.ObjectId(),
+          status: "pending",
+        } as any);
+
+        await service.createSignup(
+          LEAGUE_KEY,
+          TOURNAMENT_KEY,
+          SUB,
+          buildSignUpDto(),
+        );
+
+        expect(applicationRepo.create).toHaveBeenCalledWith(
+          expect.objectContaining({ intent: "sub" }),
+        );
+      }
+    });
+
+    it("refuses sign-ups an organizer closed, and after completion", async () => {
+      for (const overrides of [
+        { signUpAccess: "closed" as const },
+        { phase: "completed" as const },
+      ]) {
+        tournamentRepo.findBySlug.mockResolvedValue(buildTournament(overrides));
+        await expect(
+          service.createSignup(LEAGUE_KEY, TOURNAMENT_KEY, SUB, buildSignUpDto()),
+        ).rejects.toMatchObject({
+          code: ErrorCodes.TOURNAMENT.SIGNUP_CLOSED.code,
+        });
+      }
     });
 
     it("lets a valid invite bypass a passed deadline", async () => {
@@ -592,7 +637,10 @@ describe("HostedTournamentService signup", () => {
 
       expect(events.emit).toHaveBeenCalledWith(
         "tournament.application.submitted",
-        expect.objectContaining({ tournament, signUp: dto }),
+        expect.objectContaining({
+          tournament,
+          signUp: expect.objectContaining({ ...dto, intent: "team" }),
+        }),
       );
       expect(discordService.sendMessage).not.toHaveBeenCalled();
     });
@@ -899,9 +947,9 @@ describe("HostedTournamentService signup", () => {
       });
     });
 
-    it("refuses once drafting has started", async () => {
+    it("refuses once the tournament is completed", async () => {
       tournamentRepo.findBySlug.mockResolvedValue(
-        buildTournament({ phase: "drafting" }),
+        buildTournament({ phase: "completed" }),
       );
       applicationRepo.findBlockingApplication.mockResolvedValue(application());
 
@@ -911,6 +959,41 @@ describe("HostedTournamentService signup", () => {
         code: ErrorCodes.TOURNAMENT.WRONG_PHASE.code,
       });
       expect(applicationRepo.delete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("grantAccess", () => {
+    beforeEach(() => {
+      tournamentRepo.addViewer = jest.fn().mockResolvedValue(undefined);
+    });
+
+    it("records a viewer who opens a private tournament's link", async () => {
+      tournamentRepo.findBySlug.mockResolvedValue(
+        buildTournament({ visibility: "private", signUpToken: "secret" }),
+      );
+
+      await service.grantAccess(LEAGUE_KEY, TOURNAMENT_KEY, SUB, "secret");
+
+      expect(tournamentRepo.addViewer).toHaveBeenCalledWith("tournament-1", SUB);
+    });
+
+    it("refuses a wrong or replaced link", async () => {
+      tournamentRepo.findBySlug.mockResolvedValue(
+        buildTournament({ visibility: "private", signUpToken: "secret" }),
+      );
+
+      await expect(
+        service.grantAccess(LEAGUE_KEY, TOURNAMENT_KEY, SUB, "old"),
+      ).rejects.toMatchObject({
+        code: ErrorCodes.TOURNAMENT.INVALID_INVITE.code,
+      });
+      expect(tournamentRepo.addViewer).not.toHaveBeenCalled();
+    });
+
+    it("records nothing for a public tournament", async () => {
+      await service.grantAccess(LEAGUE_KEY, TOURNAMENT_KEY, SUB, "anything");
+
+      expect(tournamentRepo.addViewer).not.toHaveBeenCalled();
     });
   });
 
@@ -1162,6 +1245,41 @@ describe("HostedTournamentService signup", () => {
       tournamentRepo.findBySlug.mockResolvedValue(tournament);
       applicationRepo.decide.mockImplementation(
         async (_id, data) => ({ ...data }) as any,
+      );
+    });
+
+    it("adds no new team once the roster is locked, but still takes subs into the pool", async () => {
+      tournamentRepo.findBySlug.mockResolvedValue(
+        buildTournament({
+          phase: "drafting",
+          staff: [{ sub: SUB, role: "organizer" }],
+        }),
+      );
+      applicationRepo.findInTournament.mockResolvedValue(
+        buildApplication({ intent: "sub" }),
+      );
+
+      await expect(
+        service.decideApplication(
+          LEAGUE_KEY,
+          TOURNAMENT_KEY,
+          APPLICATION_ID.toString(),
+          SUB,
+          { status: "approved" },
+        ),
+      ).rejects.toMatchObject({ code: ErrorCodes.TOURNAMENT.WRONG_PHASE.code });
+      expect(teamRepo.create).not.toHaveBeenCalled();
+
+      await service.decideApplication(
+        LEAGUE_KEY,
+        TOURNAMENT_KEY,
+        APPLICATION_ID.toString(),
+        SUB,
+        { status: "waitlisted" },
+      );
+      expect(applicationRepo.decide).toHaveBeenCalledWith(
+        APPLICATION_ID.toString(),
+        expect.objectContaining({ status: "waitlisted" }),
       );
     });
 
@@ -2510,6 +2628,68 @@ describe("HostedTournamentService settings", () => {
         channelIds: [discordSettings.signUpChannelId],
       });
       expect(tournamentRepo.updateSettings).not.toHaveBeenCalled();
+    });
+
+    describe("visibility", () => {
+      it("refuses a private tournament with open sign-ups", async () => {
+        await expect(
+          service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+            visibility: "private",
+          }),
+        ).rejects.toMatchObject({
+          code: ErrorCodes.TOURNAMENT.INVALID_SETTINGS.code,
+        });
+        expect(tournamentRepo.updateSettings).not.toHaveBeenCalled();
+      });
+
+      it("advertises only a public tournament with open sign-ups", async () => {
+        tournamentRepo.findBySlug.mockResolvedValue(
+          buildTournament({ signUpAccess: "invite" }),
+        );
+        await expect(
+          service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+            advertised: true,
+          }),
+        ).rejects.toMatchObject({
+          code: ErrorCodes.TOURNAMENT.INVALID_SETTINGS.code,
+        });
+      });
+
+      it("makes a private tournament's link when it has none", async () => {
+        tournamentRepo.findBySlug.mockResolvedValue(
+          buildTournament({ signUpAccess: "invite", signUpToken: undefined }),
+        );
+
+        await service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+          visibility: "private",
+        });
+
+        const [, update] = tournamentRepo.updateSettings.mock.calls[0];
+        expect(update).toMatchObject({ visibility: "private" });
+        expect(update["signUpToken"]).toEqual(expect.any(String));
+      });
+
+      it("still lets a completed tournament change only its visibility", async () => {
+        tournamentRepo.findBySlug.mockResolvedValue(
+          buildTournament({
+            phase: "completed",
+            completedAt: new Date(),
+            signUpAccess: "closed",
+          }),
+        );
+
+        await service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+          visibility: "private",
+          reason: "Keeping it in-house",
+        });
+        expect(tournamentRepo.updateSettings).toHaveBeenCalled();
+
+        await expect(
+          service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+            name: "Renamed",
+          }),
+        ).rejects.toMatchObject({ code: ErrorCodes.TOURNAMENT.COMPLETED.code });
+      });
     });
 
     it("writes only the editable Discord fields, never the linked server", async () => {

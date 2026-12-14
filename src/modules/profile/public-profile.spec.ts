@@ -41,6 +41,7 @@ function season(overrides: Record<string, unknown> = {}) {
     tournamentSlug: "spring-cup",
     teamSlug: "rockets",
     teamId: "team-1",
+    tournamentId: "t-open",
     draft: [{ id: "pikachu", name: "Pikachu" }],
     score: { wins: 6, draws: 0, losses: 1, diff: 4 },
     ...overrides,
@@ -65,6 +66,7 @@ describe("ProfileService public profiles", () => {
   let merges: { keptProfileFor: jest.Mock };
   let ballots: { findBallotsByAccount: jest.Mock };
   let tournaments: { findManyByIds: jest.Mock };
+  let audience: { visibleIds: jest.Mock; visible: jest.Mock };
   let service: ProfileService;
 
   beforeEach(() => {
@@ -110,7 +112,17 @@ describe("ProfileService public profiles", () => {
     users = { findPublicCard: jest.fn().mockResolvedValue(card()) };
     merges = { keptProfileFor: jest.fn().mockResolvedValue(null) };
     ballots = { findBallotsByAccount: jest.fn().mockResolvedValue([]) };
-    tournaments = { findManyByIds: jest.fn().mockResolvedValue([]) };
+    tournaments = {
+      findManyByIds: jest.fn(async (ids: string[]) =>
+        ids.map((id) => ({ id, name: id })),
+      ),
+    };
+    audience = {
+      visibleIds: jest.fn(
+        async (list: { id: string }[]) => new Set(list.map((t) => t.id)),
+      ),
+      visible: jest.fn(async (list: unknown[]) => list),
+    };
     service = new ProfileService(
       seasons as any,
       externalRepo as any,
@@ -120,6 +132,7 @@ describe("ProfileService public profiles", () => {
       ballots as any,
       tournaments as any,
       { forAccount: jest.fn().mockResolvedValue([]) } as any,
+      audience as any,
     );
   });
 
@@ -164,6 +177,93 @@ describe("ProfileService public profiles", () => {
       },
     ]);
     expect(tournaments.findManyByIds).toHaveBeenCalledWith(["t1"]);
+  });
+
+  it("hides a private tournament's season and its totals from a visitor who cannot see it", async () => {
+    seasons.hosted.mockResolvedValue({
+      tournaments: [
+        season(),
+        season({
+          teamId: "team-9",
+          teamSlug: "secret",
+          tournamentId: "t-private",
+          tournamentName: "Secret Cup",
+          score: { wins: 5, draws: 0, losses: 0, diff: 9 },
+          outcome: {
+            placement: 1,
+            of: 8,
+            label: "Champion",
+            champion: true,
+            achievements: [{ id: "undefeated", rarity: "gold" }],
+          },
+        }),
+      ],
+      organizing: [],
+      completedCount: 2,
+    });
+    audience.visibleIds.mockImplementation(
+      async (list: { id: string }[], sub: string | undefined) =>
+        new Set(
+          list
+            .filter((t) => t.id !== "t-private" || sub === "account-member")
+            .map((t) => t.id),
+        ),
+    );
+
+    for (const viewer of [STRANGER, undefined]) {
+      const { profile } = await service.getPublicProfile(PROFILE_ID, viewer);
+      expect(profile!.completed.map((entry) => entry.id)).toEqual([
+        "hosted:team-1",
+      ]);
+      expect(profile!.career).toMatchObject({ seasons: 1, wins: 6, titles: 1 });
+      expect(profile!.achievements.map((entry) => entry.id)).toEqual([
+        "victor",
+      ]);
+      expect(JSON.stringify(profile)).not.toContain("Secret Cup");
+      expect(audience.visibleIds).toHaveBeenLastCalledWith(
+        expect.any(Array),
+        viewer,
+      );
+    }
+
+    const member = await service.getPublicProfile(PROFILE_ID, "account-member");
+    expect(member.profile!.completed.map((entry) => entry.id).sort()).toEqual([
+      "hosted:team-1",
+      "hosted:team-9",
+    ]);
+    expect(member.profile!.career).toMatchObject({ seasons: 2, wins: 11 });
+
+    const own = await service.getPublicProfile(PROFILE_ID, OWNER);
+    expect(own.profile!.completed.map((entry) => entry.id)).toContain(
+      "hosted:team-9",
+    );
+  });
+
+  it("drops ranking entries for tournaments the visitor cannot see", async () => {
+    ballots.findBallotsByAccount.mockResolvedValue([
+      {
+        account: OWNER,
+        tournament: "t1",
+        updatedAt: null,
+        grades: [{ team: "a", pool: "p", grade: 9, order: 0 }],
+      },
+    ]);
+    tournaments.findManyByIds.mockResolvedValue([
+      {
+        id: "t1",
+        slug: "s",
+        name: "Secret Cup",
+        leagueSlug: "l",
+        leagueName: "L",
+      },
+    ]);
+    audience.visible.mockResolvedValue([]);
+
+    const stranger = await service.getPublicProfile(PROFILE_ID, STRANGER);
+    expect(stranger.profile!.rankings).toEqual([]);
+
+    const own = await service.getPublicProfile(PROFILE_ID, OWNER);
+    expect(own.profile!.rankings).toHaveLength(1);
   });
 
   it("answers a merged-away profile id with the kept account's profile", async () => {

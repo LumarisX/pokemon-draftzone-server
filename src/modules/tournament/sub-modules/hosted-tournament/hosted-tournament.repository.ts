@@ -1,6 +1,7 @@
 import { nullIfNotFound, PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
 import { CoachRepository } from "@modules/coach/coach.repository";
+import { LeagueMembers } from "@modules/league/league-access";
 import { LeagueRepository } from "@modules/league/league.repository";
 import { LeagueDocument } from "@modules/league/league.schema";
 import { StageRepository } from "@modules/stage/stage.repository";
@@ -26,8 +27,19 @@ import {
 import {
   HostedTournamentDocument,
   HostedTournamentEntity,
+  TournamentVisibility,
 } from "./hosted-tournament.schema";
 import { tournamentReadCache } from "./tournament-read-cache";
+
+export type TournamentAudience = {
+  league: LeagueMembers;
+  leagueName: string;
+  tournamentId: string;
+  tournamentName: string;
+  phase: TournamentPhase;
+  visibility: TournamentVisibility;
+  viewers: string[];
+};
 
 function phaseIn(phases: readonly TournamentPhase[]) {
   return phases.includes("setup")
@@ -136,6 +148,48 @@ export class HostedTournamentRepository {
       .lean()
       .exec();
     return !!doc?.completedAt || doc?.archived === true;
+  }
+
+  async findGatedAudience(
+    leagueSlug: string,
+    tournamentSlug: string,
+  ): Promise<TournamentAudience | null> {
+    const league = await nullIfNotFound(this.leagueRepo.findBySlug(leagueSlug));
+    if (!league) return null;
+    const doc = await this.hostedTournamentModel
+      .findOne(
+        {
+          slug: { $eq: tournamentSlug },
+          league: league._id,
+          $or: [
+            { phase: "setup" },
+            { phase: null },
+            { visibility: "private" },
+          ],
+        },
+        { _id: 1, name: 1, phase: 1, visibility: 1, viewers: 1 },
+      )
+      .lean()
+      .exec();
+    if (!doc) return null;
+    return {
+      league,
+      leagueName: league.name,
+      tournamentId: doc._id.toString(),
+      tournamentName: doc.name,
+      phase: doc.phase ?? "setup",
+      visibility: doc.visibility ?? "public",
+      viewers: (doc.viewers ?? []).map((viewer) => viewer.sub),
+    };
+  }
+
+  async addViewer(tournamentId: string, sub: string): Promise<void> {
+    await this.hostedTournamentModel
+      .updateOne(
+        { _id: tournamentId, "viewers.sub": { $ne: sub } },
+        { $push: { viewers: { sub, at: new Date() } } },
+      )
+      .exec();
   }
 
   async findFinishedIds(
@@ -278,6 +332,19 @@ export class HostedTournamentRepository {
       .sort({ createdAt: 1 })
       .exec();
 
+    return this.hydrate(docs);
+  }
+
+  async findAdvertisedActive(): Promise<HostedTournament[]> {
+    const docs = await this.hostedTournamentModel
+      .find({
+        advertised: true,
+        visibility: { $ne: "private" },
+        archived: { $ne: true },
+        completedAt: null,
+      })
+      .sort({ createdAt: 1 })
+      .exec();
     return this.hydrate(docs);
   }
 

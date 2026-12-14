@@ -39,10 +39,9 @@ export class LeagueRepository {
       name?: string;
       description?: string | null;
       logo?: string | null;
-      listed?: boolean;
     },
   ): Promise<void> {
-    const set: Record<string, string | boolean> = {};
+    const set: Record<string, string> = {};
     const unset: Record<string, ""> = {};
     for (const [key, value] of Object.entries(changes)) {
       if (value === undefined) continue;
@@ -65,10 +64,6 @@ export class LeagueRepository {
       .find({ owner: { $eq: owner } })
       .sort({ createdAt: -1 })
       .exec();
-  }
-
-  async findListed(): Promise<LeagueDocument[]> {
-    return this.leagueModel.find({ listed: true }).sort({ name: 1 }).exec();
   }
 
   async findManagedBy(sub: string): Promise<LeagueDocument[]> {

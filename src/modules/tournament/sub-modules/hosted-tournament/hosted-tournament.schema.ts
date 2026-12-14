@@ -153,6 +153,22 @@ export const SIGNUP_ACCESS_MODES = ["open", "invite", "closed"] as const;
 
 export type SignUpAccessMode = (typeof SIGNUP_ACCESS_MODES)[number];
 
+export const TOURNAMENT_VISIBILITIES = ["public", "private"] as const;
+
+export type TournamentVisibility = (typeof TOURNAMENT_VISIBILITIES)[number];
+
+@Schema({ _id: false })
+export class TournamentViewerEntity {
+  @Prop({ required: true })
+  sub!: string;
+
+  @Prop({ required: true, default: () => new Date() })
+  at!: Date;
+}
+export const TournamentViewerSchema = SchemaFactory.createForClass(
+  TournamentViewerEntity,
+);
+
 export const SIGNUP_QUESTION_TYPES = [
   "short",
   "long",
@@ -477,6 +493,20 @@ export class HostedTournamentEntity {
     default: "open",
   })
   signUpAccess!: SignUpAccessMode;
+
+  @Prop({
+    type: String,
+    enum: TOURNAMENT_VISIBILITIES,
+    required: true,
+    default: "public",
+  })
+  visibility!: TournamentVisibility;
+
+  @Prop({ type: Boolean, default: false })
+  advertised?: boolean;
+
+  @Prop({ type: [TournamentViewerSchema], default: [] })
+  viewers!: TournamentViewerEntity[];
 
   @Prop({ type: Boolean })
   requireDiscord?: boolean;

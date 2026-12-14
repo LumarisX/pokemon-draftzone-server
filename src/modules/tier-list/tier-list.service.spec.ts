@@ -5,6 +5,7 @@ import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writ
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { HostedTournamentDocument } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.schema";
+import { TournamentAudienceService } from "@modules/tournament/sub-modules/hosted-tournament/tournament-audience.service";
 import { Model, Types } from "mongoose";
 import { DraftRulesLockService } from "./draft-rules-lock.service";
 import { TierListAccessService } from "./tier-list-access.service";
@@ -55,6 +56,9 @@ function organizedBy(sub: string, overrides: Record<string, unknown> = {}) {
     owner: "auth0|league-owner",
     staff: [{ sub, role: "organizer" }],
     tierListId: "tierlist-1",
+    phase: "drafting",
+    visibility: "public",
+    viewers: [],
     tierRequirements: [],
     signUpAccess: "open",
     completed: false,
@@ -72,8 +76,14 @@ describe("TierListService", () => {
   let teamRepo: jest.Mocked<TeamRepository>;
   let service: TierListService;
   let tournamentModel: Model<HostedTournamentDocument>;
+  let coachRepo: { findByAuth0Id: jest.Mock };
+  let applicationRepo: { findAllByApplicant: jest.Mock };
+  let audienceTeamRepo: { findManyByIds: jest.Mock };
 
   beforeEach(() => {
+    coachRepo = { findByAuth0Id: jest.fn().mockResolvedValue([]) };
+    applicationRepo = { findAllByApplicant: jest.fn().mockResolvedValue([]) };
+    audienceTeamRepo = { findManyByIds: jest.fn().mockResolvedValue([]) };
     tierListRepo = {
       findById: jest.fn(),
       deleteById: jest.fn().mockResolvedValue(undefined),
@@ -83,6 +93,9 @@ describe("TierListService", () => {
     tierListRepo.updateSettings.mockImplementation(async () => buildTierList());
     tournamentRepo = {
       findById: jest.fn(),
+      findManyByIds: jest.fn(async (ids: string[]) =>
+        ids.map((id) => organizedBy("auth0|organizer", { id: id.toString() })),
+      ),
     } as unknown as jest.Mocked<HostedTournamentRepository>;
     revisionRepo = {
       create: jest.fn().mockResolvedValue(undefined),
@@ -107,7 +120,6 @@ describe("TierListService", () => {
       findBySlug: jest.fn().mockResolvedValue(KANTO),
       findManagedBy: jest.fn().mockResolvedValue([]),
       findManyByIds: jest.fn().mockResolvedValue([]),
-      findListed: jest.fn().mockResolvedValue([]),
     } as unknown as jest.Mocked<LeagueRepository>;
     poolStatuses = [];
     const draftModel = {
@@ -128,6 +140,11 @@ describe("TierListService", () => {
           async (ids: string[]) => new Map(ids.map((id) => [id, id])),
         ),
       } as never,
+      new TournamentAudienceService(
+        coachRepo as never,
+        audienceTeamRepo as never,
+        applicationRepo as never,
+      ),
     );
     service = new TierListService(
       tierListRepo,
@@ -384,6 +401,67 @@ describe("TierListService", () => {
       await expect(
         service.getTierList("tierlist-1", "auth0|creator", true),
       ).rejects.toMatchObject({ code: "LR-TIER-004" });
+    });
+
+    describe("a private tournament's copy", () => {
+      const privateTournament = () =>
+        organizedBy("auth0|organizer", { visibility: "private", viewers: ["auth0|viewer"] });
+
+      beforeEach(() => {
+        tierListRepo.findById.mockResolvedValue(
+          buildTierList({ tournamentId: "tournament-1", createdBy: "auth0|creator" }),
+        );
+        tournamentRepo.findById.mockResolvedValue(privateTournament());
+      });
+
+      it("is hidden from a stranger and a signed-out viewer on every read route", async () => {
+        for (const sub of ["auth0|stranger", undefined]) {
+          const reads = [
+            service.getTierList("tierlist-1", sub, false),
+            service.getSettings("tierlist-1", sub),
+            service.revisions("tierlist-1", sub),
+            service.legality("tierlist-1", sub),
+            service.export("tierlist-1", sub),
+            service.compare("tierlist-1", sub, { other: "tierlist-1" } as never),
+          ];
+          for (const read of reads)
+            await expect(read).rejects.toMatchObject({ code: "LR-TIER-001" });
+        }
+      });
+
+      it("stays readable to organizers, link viewers, coaches and applicants", async () => {
+        audienceTeamRepo.findManyByIds.mockResolvedValue([
+          { tournamentId: { toString: () => "tournament-1" } },
+        ]);
+        coachRepo.findByAuth0Id.mockImplementation(async (sub: string) =>
+          sub === "auth0|coach" ? [{ teamId: "team-1" }] : [],
+        );
+        applicationRepo.findAllByApplicant.mockImplementation(async (sub: string) =>
+          sub === "auth0|applicant"
+            ? [{ tournamentId: { toString: () => "tournament-1" } }]
+            : [],
+        );
+
+        for (const sub of [
+          "auth0|organizer",
+          "auth0|viewer",
+          "auth0|coach",
+          "auth0|applicant",
+        ])
+          await expect(
+            service.getTierList("tierlist-1", sub, false),
+          ).resolves.toBeDefined();
+      });
+
+      it("is open to everyone once the tournament is public", async () => {
+        tournamentRepo.findById.mockResolvedValue(
+          organizedBy("auth0|organizer", { visibility: "public" }),
+        );
+
+        await expect(
+          service.getTierList("tierlist-1", undefined, false),
+        ).resolves.toBeDefined();
+      });
     });
 
     it("lets the league's organizers manage its list, and hides it from everyone else", async () => {
@@ -1037,11 +1115,11 @@ describe("TierListService", () => {
       );
     });
 
-    it("offers lists from live tournaments in listed leagues, credited to the tournament", async () => {
+    it("offers lists from live advertised tournaments, credited to the tournament", async () => {
       const open = new Types.ObjectId();
       const preparing = new Types.ObjectId();
       const inviteOnlyWithTeams = new Types.ObjectId();
-      leagueRepo.findListed.mockResolvedValue([KANTO] as never);
+      leagueRepo.findManyByIds.mockResolvedValue([KANTO] as never);
       (tournamentModel.find as jest.Mock).mockReturnValue({
         select: jest.fn().mockReturnThis(),
         lean: jest.fn().mockReturnThis(),
@@ -1073,6 +1151,10 @@ describe("TierListService", () => {
 
       const result = await service.browse({}, undefined);
 
+      expect(tournamentModel.find).toHaveBeenCalledWith({
+        advertised: true,
+        visibility: { $ne: "private" },
+      });
       expect(tierListRepo.browse).toHaveBeenCalledWith(
         expect.objectContaining({
           publicTournamentIds: [open.toString(), inviteOnlyWithTeams.toString()],
@@ -1084,13 +1166,49 @@ describe("TierListService", () => {
       });
     });
 
+    it("leaves private tournaments' lists out of the public browse unless the viewer can see them", async () => {
+      const open = new Types.ObjectId();
+      const hidden = new Types.ObjectId();
+      leagueRepo.findManyByIds.mockResolvedValue([KANTO] as never);
+      (tournamentModel.find as jest.Mock).mockReturnValue({
+        select: jest.fn().mockReturnThis(),
+        lean: jest.fn().mockReturnThis(),
+        exec: jest.fn().mockResolvedValue([
+          { _id: open, name: "Spring Cup", slug: "spring", league: LEAGUE_ID, signUpAccess: "open" },
+          { _id: hidden, name: "Secret Cup", slug: "secret", league: LEAGUE_ID, signUpAccess: "open" },
+        ]),
+      });
+      tournamentRepo.findManyByIds = jest.fn().mockResolvedValue([
+        organizedBy("auth0|organizer", { id: open.toString() }),
+        organizedBy("auth0|organizer", {
+          id: hidden.toString(),
+          visibility: "private",
+          viewers: ["auth0|viewer"],
+        }),
+      ]);
+      tierListRepo.browse = jest.fn().mockResolvedValue({ rows: [], total: 0 });
+
+      for (const [sub, expected] of [
+        [undefined, [open]],
+        ["auth0|stranger", [open]],
+        ["auth0|viewer", [open, hidden]],
+        ["auth0|organizer", [open, hidden]],
+      ] as const) {
+        await service.browse({}, sub);
+        expect(tierListRepo.browse).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            publicTournamentIds: expected.map((id) => id.toString()),
+          }),
+        );
+      }
+    });
+
     it("looks for no tournaments outside the public scope", async () => {
-      leagueRepo.findListed.mockResolvedValue([KANTO] as never);
       tierListRepo.browse = jest.fn().mockResolvedValue({ rows: [], total: 0 });
 
       await service.browse({ scope: "mine" }, "auth0|owner");
 
-      expect(leagueRepo.findListed).not.toHaveBeenCalled();
+      expect(tournamentModel.find).not.toHaveBeenCalled();
       expect(tierListRepo.browse).toHaveBeenCalledWith(
         expect.objectContaining({ publicTournamentIds: [] }),
       );

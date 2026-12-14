@@ -58,7 +58,12 @@ export class TournamentNotificationsService {
         }));
 
       const embed = new EmbedBuilder()
-        .setTitle(clamp(signUp.name, 256))
+        .setTitle(
+          clamp(
+            signUp.intent === "sub" ? `${signUp.name} (Substitute)` : signUp.name,
+            256,
+          ),
+        )
         .setColor("#2F80ED")
         .setTimestamp(new Date())
         .addFields(

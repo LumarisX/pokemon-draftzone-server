@@ -10,6 +10,7 @@ import { TierListRepository } from "@modules/tier-list/tier-list.repository";
 import { UploadsService } from "@modules/upload/upload.service";
 import { Types } from "mongoose";
 import { LeagueRepository } from "./league.repository";
+import { TournamentAudienceService } from "@modules/tournament/sub-modules/hosted-tournament/tournament-audience.service";
 import { TournamentDeletionService } from "@modules/tournament/sub-modules/hosted-tournament/tournament-deletion.service";
 import { LeagueService } from "./league.service";
 import { MySeasonsService } from "./my-seasons.service";
@@ -26,6 +27,7 @@ function buildService(deps: {
   hosting?: HostingAccessService;
   uploads?: UploadsService;
   applicationRepo?: TournamentApplicationRepository;
+  memberOf?: string[];
 }) {
   const hostedTournamentRepo =
     deps.hostedTournamentRepo ?? ({} as HostedTournamentRepository);
@@ -64,11 +66,26 @@ function buildService(deps: {
         .fn()
         .mockResolvedValue({ allowed: false, reason: null }),
     } as unknown as TournamentDeletionService,
+    new TournamentAudienceService(
+      {
+        findByAuth0Id: jest
+          .fn()
+          .mockResolvedValue(deps.memberOf?.length ? [{ teamId: "team" }] : []),
+      } as unknown as CoachRepository,
+      {
+        findManyByIds: jest.fn().mockResolvedValue(
+          (deps.memberOf ?? []).map((tournamentId) => ({ tournamentId })),
+        ),
+      } as unknown as TeamRepository,
+      {
+        findAllByApplicant: jest.fn().mockResolvedValue([]),
+      } as unknown as TournamentApplicationRepository,
+    ),
   );
 }
 
 describe("LeagueService.getDirectory", () => {
-  it("lists each listed league with its live tournaments, open sign-ups first", async () => {
+  it("lists each league with an advertised live tournament, open sign-ups first", async () => {
     const quiet = buildLeague({ name: "Aardvark League", slug: "aardvark" });
     const recruiting = buildLeague({ name: "Zebra League", slug: "zebra" });
     const open = buildTournament({
@@ -98,10 +115,10 @@ describe("LeagueService.getDirectory", () => {
       signUpAccess: "closed",
     });
     const leagueRepo = {
-      findListed: jest.fn().mockResolvedValue([quiet, recruiting]),
+      findManyByIds: jest.fn().mockResolvedValue([recruiting]),
     } as unknown as LeagueRepository;
     const hostedTournamentRepo = {
-      findActiveInLeagues: jest
+      findAdvertisedActive: jest
         .fn()
         .mockResolvedValue([open, running, unopened]),
     } as unknown as HostedTournamentRepository;
@@ -124,9 +141,8 @@ describe("LeagueService.getDirectory", () => {
       draftRepo,
     }).getDirectory();
 
-    expect(hostedTournamentRepo.findActiveInLeagues).toHaveBeenCalledWith([
-      quiet._id,
-      recruiting._id,
+    expect(leagueRepo.findManyByIds).toHaveBeenCalledWith([
+      recruiting._id.toString(),
     ]);
     expect(result.leagues).toEqual([
       expect.objectContaining({
@@ -142,11 +158,6 @@ describe("LeagueService.getDirectory", () => {
           }),
           expect.objectContaining({ tournamentSlug: "s1", status: "season" }),
         ],
-      }),
-      expect.objectContaining({
-        leagueSlug: "aardvark",
-        status: "between",
-        tournaments: [],
       }),
     ]);
   });
@@ -185,10 +196,12 @@ describe("LeagueService.getDirectory", () => {
 
     const result = await buildService({
       leagueRepo: {
-        findListed: jest.fn().mockResolvedValue([league]),
+        findManyByIds: jest.fn().mockResolvedValue([league]),
       } as unknown as LeagueRepository,
       hostedTournamentRepo: {
-        findActiveInLeagues: jest.fn().mockResolvedValue([coaching, applying]),
+        findAdvertisedActive: jest
+          .fn()
+          .mockResolvedValue([coaching, applying]),
       } as unknown as HostedTournamentRepository,
       coachRepo,
       teamRepo,
@@ -351,8 +364,15 @@ function buildTournament(overrides: Record<string, unknown> = {}) {
     discord: "discord-invite",
     signUpAccess: "open",
     phase: "signups",
+    visibility: "public",
+    viewers: [],
+    owner: "auth0|tournament-owner",
+    staff: [],
     publicSignUpsOpen(now?: number) {
       return HostedTournament.prototype.publicSignUpsOpen.call(this, now);
+    },
+    signUpMode(now?: number, invited?: boolean) {
+      return HostedTournament.prototype.signUpMode.call(this, now, invited);
     },
     ...overrides,
   } as any;
@@ -434,7 +454,6 @@ describe("LeagueService.getLeagueSummary", () => {
       leagueSlug: "springleague",
       description: "A friendly league",
       logo: "league-logo",
-      listed: false,
       tournaments: [],
       isOwner: false,
       deletion: null,
@@ -1217,5 +1236,120 @@ describe("LeagueService.updateLeague", () => {
     await service.updateLeague("springleague", "auth0|owner", {});
 
     expect(leagueRepo.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("private tournaments on league surfaces", () => {
+  const league = buildLeague({ slug: "springleague" });
+  const publicOne = () =>
+    buildTournament({
+      id: "t-public",
+      slug: "open-cup",
+      leagueId: league._id.toString(),
+      leagueSlug: "springleague",
+      phase: "matches",
+    });
+  const privateOne = () =>
+    buildTournament({
+      id: "t-private",
+      slug: "secret-cup",
+      leagueId: league._id.toString(),
+      leagueSlug: "springleague",
+      phase: "matches",
+      visibility: "private",
+      viewers: ["auth0|linked"],
+      owner: "auth0|owner",
+    });
+  const viewers: [string, string | undefined, string[], boolean][] = [
+    ["a signed-out visitor", undefined, [], false],
+    ["a stranger", "auth0|stranger", [], false],
+    ["a member", "auth0|member", ["t-private"], true],
+    ["a link viewer", "auth0|linked", [], true],
+    ["the league owner", "auth0|owner", [], true],
+  ];
+
+  describe.each(viewers)("for %s", (_label, sub, memberOf, sees) => {
+    const expected = sees ? ["open-cup", "secret-cup"] : ["open-cup"];
+
+    it("filters the league page", async () => {
+      const service = buildService({
+        leagueRepo: {
+          findBySlug: jest.fn().mockResolvedValue(league),
+        } as unknown as LeagueRepository,
+        hostedTournamentRepo: {
+          findAllByLeague: jest
+            .fn()
+            .mockResolvedValue([publicOne(), privateOne()]),
+        } as unknown as HostedTournamentRepository,
+        teamRepo: {
+          findManyByIds: jest.fn().mockResolvedValue([]),
+          findChampionsByTournaments: jest.fn().mockResolvedValue(new Map()),
+        } as unknown as TeamRepository,
+        memberOf,
+      });
+
+      const result = await service.getLeagueSummary("springleague", sub);
+
+      expect(result.tournaments.map((t) => t.tournamentSlug)).toEqual(expected);
+    });
+
+    it("filters the public directory", async () => {
+      const service = buildService({
+        leagueRepo: {
+          findManyByIds: jest.fn().mockResolvedValue([league]),
+        } as unknown as LeagueRepository,
+        hostedTournamentRepo: {
+          findAdvertisedActive: jest
+            .fn()
+            .mockResolvedValue([publicOne(), privateOne()]),
+        } as unknown as HostedTournamentRepository,
+        memberOf,
+      });
+
+      const result = await service.getDirectory(sub);
+
+      expect(
+        result.leagues[0].tournaments.map((t) => t.tournamentSlug),
+      ).toEqual(expected);
+    });
+  });
+
+  it("filters the member directory for a coach but not for the league manager", async () => {
+    const managed = buildLeague({ slug: "mine", owner: "auth0|me" });
+    const hostedTournamentRepo = {
+      findByParticipant: jest.fn().mockResolvedValue([
+        buildTournament({ leagueId: league._id.toString() }),
+      ]),
+      findActiveInLeagues: jest.fn().mockResolvedValue([
+        privateOne(),
+        buildTournament({
+          id: "t-mine",
+          slug: "mine-private",
+          leagueId: managed._id.toString(),
+          leagueSlug: "mine",
+          phase: "matches",
+          visibility: "private",
+        }),
+      ]),
+    } as unknown as HostedTournamentRepository;
+    const leagueRepo = {
+      findManagedBy: jest.fn().mockResolvedValue([managed]),
+      findManyByIds: jest.fn().mockResolvedValue([league]),
+    } as unknown as LeagueRepository;
+
+    const result = await buildService({
+      leagueRepo,
+      hostedTournamentRepo,
+    }).getMemberDirectory("auth0|me", new Set());
+
+    expect(
+      result.map((entry) => [
+        entry.leagueSlug,
+        entry.tournaments.map((t) => t.tournamentSlug),
+      ]),
+    ).toEqual([
+      ["mine", ["mine-private"]],
+      ["springleague", []],
+    ]);
   });
 });

@@ -4,6 +4,8 @@ import {
   SIGNUP_QUESTION_TYPES,
   SignUpAccessMode,
   SignUpQuestionType,
+  TOURNAMENT_VISIBILITIES,
+  TournamentVisibility,
 } from "./hosted-tournament.schema";
 import { DraftCountDto } from "@modules/tier-list/tier-list.dto";
 import {
@@ -646,6 +648,14 @@ export class UpdateHostedTournamentSettingsDto {
   @IsOptional()
   signUpAccess?: SignUpAccessMode;
 
+  @IsIn(TOURNAMENT_VISIBILITIES)
+  @IsOptional()
+  visibility?: TournamentVisibility;
+
+  @IsBoolean()
+  @IsOptional()
+  advertised?: boolean;
+
   @IsBoolean()
   @IsOptional()
   requireDiscord?: boolean;
@@ -707,6 +717,10 @@ export class PhaseTransitionDto {
   @IsIn(PHASE_TRANSITIONS)
   action!: PhaseTransition;
 
+  @IsIn(TOURNAMENT_VISIBILITIES)
+  @IsOptional()
+  visibility?: TournamentVisibility;
+
   @IsString()
   @MaxLength(300)
   @IsOptional()
@@ -751,6 +765,13 @@ export class CreateTournamentDto {
   @MaxLength(64)
   @IsOptional()
   tierListSlug?: string;
+}
+
+export class TournamentAccessDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  token!: string;
 }
 
 export class OrganizerInviteTokenDto {

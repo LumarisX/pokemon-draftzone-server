@@ -45,8 +45,4 @@ export class UpdateLeagueDto {
   @ValidateIf((dto: UpdateLeagueDto) => dto.logo !== null)
   @IsOptional()
   logo?: string | null;
-
-  @IsBoolean()
-  @IsOptional()
-  listed?: boolean;
 }

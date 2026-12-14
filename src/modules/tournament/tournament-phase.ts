@@ -128,12 +128,20 @@ export const PHASE_RULES = {
     role: "manageSettings",
   },
   "edit-cosmetics": { phases: OPEN, role: "manageSettings" },
-  "submit-application": { phases: ["signups"] },
-  "withdraw-application": { phases: ["signups", "roster-locked"] },
+  "submit-application": {
+    phases: ["signups", "roster-locked", "drafting", "matches"],
+  },
+  "withdraw-application": {
+    phases: ["signups", "roster-locked", "drafting", "matches"],
+  },
   "leave-tournament": {
     phases: ["signups", "roster-locked", "drafting", "matches"],
   },
-  "decide-application": { phases: ["signups"], role: "manageParticipants" },
+  "decide-application": {
+    phases: ["signups", "roster-locked", "drafting", "matches"],
+    role: "manageParticipants",
+  },
+  "seat-team": { phases: ["setup", "signups"], role: "manageParticipants" },
   "manage-pools": { phases: ["setup", "signups"], role: "manageDrafts" },
   "drop-team": {
     phases: ["signups", "roster-locked", "drafting", "matches"],

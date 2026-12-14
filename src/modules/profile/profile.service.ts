@@ -8,6 +8,7 @@ import { PokemonMapper } from "@modules/pokemon/pokemon.mapper";
 import { PersonAchievementsService } from "@modules/power-ranking/person-achievements.service";
 import { PowerRankingRepository } from "@modules/power-ranking/power-ranking.repository";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
+import { TournamentAudienceService } from "@modules/tournament/sub-modules/hosted-tournament/tournament-audience.service";
 import { ExternalTournament } from "@modules/tournament/sub-modules/external-tournament/external-tournament.domain";
 import { ExternalTournamentRepository } from "@modules/tournament/sub-modules/external-tournament/external-tournament.repository";
 import { displayNameOrFallback } from "@modules/user/user.identity";
@@ -39,6 +40,7 @@ export class ProfileService {
     private readonly ballots: PowerRankingRepository,
     private readonly tournaments: HostedTournamentRepository,
     private readonly personAchievements: PersonAchievementsService,
+    private readonly audience: TournamentAudienceService,
   ) {}
 
   private async findCard(profileId: unknown) {
@@ -65,12 +67,20 @@ export class ProfileService {
       private: card.privateProfile,
       isYou,
       profile: visible
-        ? await this.getProfile(card.accountId, isYou ? "owner" : "public")
+        ? await this.getProfile(
+            card.accountId,
+            isYou ? "owner" : "public",
+            viewer,
+          )
         : null,
     };
   }
 
-  async getProfile(sub: string, viewer: ProfileViewer = "owner") {
+  async getProfile(
+    sub: string,
+    viewer: ProfileViewer = "owner",
+    viewerSub?: string,
+  ) {
     const owner = viewer === "owner";
     const [hostedAll, externalActive, externalCompleted, archives] =
       await Promise.all([
@@ -80,14 +90,17 @@ export class ProfileService {
         owner ? this.archiveRepo.findAllByOwner(sub) : [],
       ]);
 
+    const finished = owner
+      ? hostedAll.tournaments
+      : hostedAll.tournaments.filter(
+          (season) =>
+            season.completedByOrganizer && season.phase === "completed",
+        );
     const hosted = owner
       ? hostedAll
       : {
           ...hostedAll,
-          tournaments: hostedAll.tournaments.filter(
-            (season) =>
-              season.completedByOrganizer && season.phase === "completed",
-          ),
+          tournaments: await this.visibleSeasons(finished, viewerSub),
         };
 
     const hostedRecord = (
@@ -193,23 +206,37 @@ export class ProfileService {
         ),
         await this.personAchievements.forAccount(sub),
       ),
-      rankings: await this.rankings(sub),
+      rankings: await this.rankings(sub, owner ? undefined : { viewerSub }),
     };
   }
 
-  private async rankings(sub: string) {
+  private async visibleSeasons<T extends { tournamentId: string }>(
+    seasons: T[],
+    viewerSub: string | undefined,
+  ): Promise<T[]> {
+    if (seasons.length === 0) return seasons;
+    const tournaments = await this.tournaments.findManyByIds([
+      ...new Set(seasons.map((season) => season.tournamentId)),
+    ]);
+    const allowed = await this.audience.visibleIds(tournaments, viewerSub);
+    return seasons.filter((season) => allowed.has(season.tournamentId));
+  }
+
+  private async rankings(sub: string, audience?: { viewerSub?: string }) {
     const ballots = (await this.ballots.findBallotsByAccount(sub))
       .map((ballot) => ({
         ...ballot,
         graded: ballot.grades.filter((grade) => grade.grade !== null).length,
       }))
       .filter((ballot) => ballot.graded > 0);
+    const found = await this.tournaments.findManyByIds(
+      ballots.map((ballot) => ballot.tournament),
+    );
+    const shown = audience
+      ? await this.audience.visible(found, audience.viewerSub)
+      : found;
     const tournaments = new Map(
-      (
-        await this.tournaments.findManyByIds(
-          ballots.map((ballot) => ballot.tournament),
-        )
-      ).map((tournament) => [tournament.id, tournament]),
+      shown.map((tournament) => [tournament.id, tournament]),
     );
     return ballots.flatMap((ballot) => {
       const tournament = tournaments.get(ballot.tournament);

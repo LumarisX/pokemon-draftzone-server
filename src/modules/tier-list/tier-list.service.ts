@@ -334,7 +334,7 @@ export class TierListService {
     const managed = await this.access.managedLeagues(sub);
     const tournaments =
       scope === "public"
-        ? await this.publicTournaments()
+        ? await this.publicTournaments(sub)
         : new Map<string, PublicTournament>();
     const { rows, total } = await this.tierListRepo.browse({
       sub,
@@ -364,17 +364,19 @@ export class TierListService {
     };
   }
 
-  private async publicTournaments(): Promise<Map<string, PublicTournament>> {
-    const leagues = await this.access.listedLeagues();
-    if (!leagues.length) return new Map();
-    const leagueSlugs = new Map(leagues.map((league) => [league.id, league.slug]));
+  private async publicTournaments(
+    sub: string | undefined,
+  ): Promise<Map<string, PublicTournament>> {
     const docs = await this.tournamentModel
-      .find({
-        league: { $in: leagues.map((league) => new Types.ObjectId(league.id)) },
-      })
+      .find({ advertised: true, visibility: { $ne: "private" } })
       .select("name slug league signUpAccess phase")
       .lean()
       .exec();
+    if (!docs.length) return new Map();
+    const leagues = await this.access.leaguesByIds(
+      docs.map((doc) => doc.league.toString()),
+    );
+    const leagueSlugs = new Map(leagues.map((league) => [league.id, league.slug]));
     const approved = await this.teamRepo.countApprovedByTournaments(
       docs.map((doc) => doc._id),
     );
@@ -385,8 +387,14 @@ export class TierListService {
         approved.get(doc._id.toString()) ?? 0,
       ),
     );
+    const seen = await this.access.visibleTournamentIds(
+      live.map((doc) => doc._id.toString()),
+      sub,
+    );
     return new Map(
-      live.map((doc) => [
+      live
+        .filter((doc) => seen.has(doc._id.toString()))
+        .map((doc) => [
           doc._id.toString(),
           {
             name: doc.name,

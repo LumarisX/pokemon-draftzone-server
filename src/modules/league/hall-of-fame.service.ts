@@ -7,8 +7,10 @@ import { PopulatedTeam, TeamRepository } from "@modules/team/team.repository";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { computeTournamentOutcomes } from "@modules/tournament/sub-modules/hosted-tournament/tournament-outcomes";
+import { TournamentAudienceService } from "@modules/tournament/sub-modules/hosted-tournament/tournament-audience.service";
 import { UserService } from "@modules/user/user.service";
 import { Injectable } from "@nestjs/common";
+import { leagueRole } from "./league-access";
 import { LeagueRepository } from "./league.repository";
 import { publicStageIds, seasonFingerprint } from "./season-ranks.service";
 
@@ -90,11 +92,15 @@ export class HallOfFameService {
     private readonly matchupRepo: LeagueMatchupRepository,
     private readonly preseason: PreseasonService,
     private readonly userService: UserService,
+    private readonly audience: TournamentAudienceService,
   ) {}
 
-  async getHallOfFame(leagueSlug: string) {
+  async getHallOfFame(leagueSlug: string, sub?: string) {
     const league = await this.leagueRepo.findBySlug(leagueSlug);
-    const tournaments = await this.tournamentRepo.findAllByLeague(league);
+    const all = await this.tournamentRepo.findAllByLeague(league);
+    const tournaments = leagueRole(league, sub)
+      ? all
+      : await this.audience.visible(all, sub);
     const organizerNames = await this.userService.displayNamesFor(
       tournaments.flatMap((tournament) =>
         (tournament.finalOrganizers ?? []).map((organizer) => organizer.sub),
