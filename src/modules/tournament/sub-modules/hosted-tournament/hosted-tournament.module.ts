@@ -6,6 +6,7 @@ import { LeagueMatchupModule } from "@modules/matchup/sub-modules/league-matchup
 import { PowerRankingCoreModule } from "@modules/power-ranking/power-ranking-core.module";
 import { StageCoreModule } from "@modules/stage/stage-core.module";
 import { TeamModule } from "@modules/team/team.module";
+import { TeamDropModule } from "@modules/team-drop/team-drop.module";
 import { TierListModule } from "@modules/tier-list/tier-list.module";
 import { TournamentApplicationModule } from "@modules/tournament-application/tournament-application.module";
 import { TournamentLogCoreModule } from "@modules/tournament-log/tournament-log-core.module";
@@ -50,6 +51,7 @@ import { TournamentOpenGuard } from "./tournament-open.guard";
     UserModule,
     PowerRankingCoreModule,
     TournamentDeletionModule,
+    TeamDropModule,
   ],
   controllers: [
     HostedTournamentController,

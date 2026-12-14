@@ -82,6 +82,32 @@ export class LeagueOrganizerService {
     );
   }
 
+  async transferOwnership(
+    leagueSlug: string,
+    sub: string,
+    organizerSub: string,
+  ) {
+    const league = await this.requireOwner(leagueSlug, sub);
+    if (organizerSub === sub)
+      throw new PDZError(ErrorCodes.LEAGUE.ORGANIZER_IS_OWNER);
+    if (leagueRole(league, organizerSub) !== "organizer")
+      throw new PDZError(ErrorCodes.LEAGUE.ORGANIZER_NOT_FOUND, {
+        organizerSub,
+      });
+
+    const moved = await this.leagueRepo.transferOwnership(
+      league._id,
+      sub,
+      organizerSub,
+    );
+    if (!moved) throw new PDZError(ErrorCodes.LEAGUE.OWNERSHIP_CHANGED);
+
+    return this.organizersPayload(
+      await this.leagueRepo.findBySlug(leagueSlug),
+      sub,
+    );
+  }
+
   async previewInvite(leagueSlug: string, sub: string, token: string) {
     const league = await this.leagueRepo.findBySlug(leagueSlug);
     const invite = await this.inviteRepo.findByTokenHash(

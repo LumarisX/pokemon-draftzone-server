@@ -36,6 +36,20 @@ export class LeagueOrganizerController {
     return this.organizerService.removeOrganizer(leagueSlug, sub, organizerSub);
   }
 
+  @Post("organizers/:organizerSub/make-owner")
+  @HttpCode(HttpStatus.OK)
+  async transferOwnership(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("organizerSub") organizerSub: string,
+    @User() sub: string,
+  ) {
+    return this.organizerService.transferOwnership(
+      leagueSlug,
+      sub,
+      organizerSub,
+    );
+  }
+
   @Post("organizers/invites")
   async createInvite(
     @Param("leagueSlug") leagueSlug: string,

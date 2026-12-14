@@ -49,9 +49,14 @@ import { resolveIdentity } from "@modules/team-identity/domain/catalog";
 import { TeamIdentityRepository } from "@modules/team-identity/team-identity.repository";
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
 import { TournamentApplicationRepository } from "@modules/tournament-application/tournament-application.repository";
-import { TournamentApplicationDocument } from "@modules/tournament-application/tournament-application.schema";
+import {
+  TournamentApplicationDocument,
+  TournamentApplicationStatus,
+} from "@modules/tournament-application/tournament-application.schema";
 import { actingCoach, isActiveCoach } from "@modules/tournament/membership";
 import { assertCan, can } from "@modules/tournament/tournament-policy";
+import { assertPhase, phaseAllows } from "@modules/tournament/tournament-phase";
+import { TeamDropRepository } from "@modules/team-drop/team-drop.repository";
 import { Injectable } from "@nestjs/common";
 import { UserService } from "@modules/user/user.service";
 import { EventEmitter2 } from "@nestjs/event-emitter";
@@ -121,8 +126,14 @@ import {
 import {
   ApplicationSubmittedEvent,
   CoachSeatedEvent,
+  TeamsDroppedEvent,
   TOURNAMENT_EVENTS,
 } from "./tournament-events";
+
+const WITHDRAWABLE: readonly TournamentApplicationStatus[] = [
+  "pending",
+  "waitlisted",
+];
 
 @Injectable()
 export class HostedTournamentService {
@@ -144,6 +155,7 @@ export class HostedTournamentService {
     private readonly identities: TeamIdentityRepository,
     private readonly userService: UserService,
     private readonly preseason: PreseasonService,
+    private readonly drops: TeamDropRepository,
   ) {}
 
   async removeParticipant(
@@ -252,6 +264,12 @@ export class HostedTournamentService {
         (team.coaches ?? []).some(
           (seat) => seat.auth0Id === sub && !!seat.completedAt,
         ),
+      dropped: team.status === "dropped",
+      canLeave:
+        viewerIsCoach &&
+        coach.auth0Id === sub &&
+        team.status !== "dropped" &&
+        phaseAllows(tournament, "leave-tournament"),
       ...(teamDraft
         ? { pool: { poolSlug: teamDraft.slug, name: teamDraft.name } }
         : {}),
@@ -877,13 +895,28 @@ export class HostedTournamentService {
       : null;
     const inDiscordServer = Boolean(member);
 
+    let status: string = team.status ?? "approved";
+    let canRejoin = false;
+    if (team.status === "dropped") {
+      const application = await this.applicationRepo.findBlockingApplication(
+        tournament.id,
+        sub,
+      );
+      if (application && WITHDRAWABLE.includes(application.status))
+        status = application.status;
+      else if (application?.status === "approved")
+        canRejoin = await this.canRejoin(tournament, team);
+    }
+
     return {
       name: coach.name,
       gameName: coach.gameName,
       discordName: coach.discordName,
       timezone: coach.timezone,
       teamName: team.teamName,
-      status: team.status,
+      status,
+      canRejoin,
+      isPrimaryCoach: !!team.primaryCoach?._id.equals(coach._id),
       logo: team.logo,
       signedUpAt: coach.signedUpAt,
       teamId: team._id.toString(),
@@ -995,6 +1028,170 @@ export class HostedTournamentService {
     };
   }
 
+  async withdrawSignup(
+    leagueSlug: string,
+    tournamentSlug: string,
+    sub: string,
+  ) {
+    const tournament = await this.tournamentRepo.findBySlug(
+      leagueSlug,
+      tournamentSlug,
+    );
+    assertPhase(tournament, "withdraw-application");
+
+    const application = await this.applicationRepo.findBlockingApplication(
+      tournament.id,
+      sub,
+    );
+    if (!application)
+      throw new PDZError(ErrorCodes.TOURNAMENT.COACH_NOT_FOUND, {
+        tournamentId: tournament.id,
+      });
+    const rejoining = await this.rejoiningTeam(application);
+    if (
+      (application.resultingTeamId && !rejoining) ||
+      !WITHDRAWABLE.includes(application.status)
+    )
+      throw new PDZError(ErrorCodes.TOURNAMENT.APPLICATION_NOT_WITHDRAWABLE, {
+        status: application.status,
+      });
+
+    await this.transactions.run(async () => {
+      if (rejoining)
+        await this.applicationRepo.decide(application._id, {
+          status: "approved",
+        });
+      else await this.applicationRepo.delete(application._id);
+      await this.logWriter.record(tournament, sub, {
+        type: "signup.withdrawn",
+        summary: `${application.name} withdrew their sign-up`,
+        target: { kind: "applicant", name: application.name },
+      });
+    });
+
+    return { message: "Sign-up withdrawn." };
+  }
+
+  async leaveTournament(
+    leagueSlug: string,
+    tournamentSlug: string,
+    sub: string,
+    reason: string,
+  ) {
+    const note = reason?.trim();
+    if (!note) throw new PDZError(ErrorCodes.TOURNAMENT.LEAVE_REASON_REQUIRED);
+    const tournament = await this.tournamentRepo.findBySlug(
+      leagueSlug,
+      tournamentSlug,
+    );
+    assertPhase(tournament, "leave-tournament");
+
+    const signup = await this.findSignupForTournament(sub, tournament.id);
+    if (!signup)
+      throw new PDZError(ErrorCodes.TOURNAMENT.COACH_NOT_FOUND, {
+        tournamentId: tournament.id,
+      });
+    const { coach, team } = signup;
+    if (team.status === "dropped")
+      throw new PDZError(ErrorCodes.TOURNAMENT.TEAM_ALREADY_LEFT);
+    if (!team.primaryCoach?._id.equals(coach._id))
+      throw new PDZError(ErrorCodes.TOURNAMENT.PRIMARY_COACH_ONLY);
+
+    await this.transactions.run(async () => {
+      await this.teamRepo.update(team._id, { status: "dropped" });
+      await this.drops.record({
+        tournamentId: tournament.id,
+        leagueId: tournament.leagueId,
+        teamId: team._id,
+        coach: sub,
+        teamName: team.teamName,
+        source: "coach",
+        droppedBy: sub,
+        phase: tournament.phase,
+        reason: note,
+      });
+      await this.logWriter.record(tournament, sub, {
+        type: "team.left",
+        summary: `${team.teamName} (${coach.name}) left the tournament`,
+        target: { kind: "team", id: team.slug, name: team.teamName },
+      });
+    });
+
+    this.announceDrops(tournament, [team.draftId]);
+    return { message: "You left the tournament." };
+  }
+
+  async requestRejoin(
+    leagueSlug: string,
+    tournamentSlug: string,
+    sub: string,
+  ) {
+    const tournament = await this.tournamentRepo.findBySlug(
+      leagueSlug,
+      tournamentSlug,
+    );
+    const signup = await this.findSignupForTournament(sub, tournament.id);
+    const application = await this.applicationRepo.findBlockingApplication(
+      tournament.id,
+      sub,
+    );
+    if (
+      !signup ||
+      !application ||
+      application.status !== "approved" ||
+      !(await this.canRejoin(tournament, signup.team))
+    )
+      throw new PDZError(ErrorCodes.TOURNAMENT.REJOIN_NOT_ALLOWED);
+
+    await this.transactions.run(async () => {
+      await this.applicationRepo.decide(application._id, {
+        status: "pending",
+      });
+      await this.logWriter.record(tournament, sub, {
+        type: "signup.rejoin-requested",
+        summary: `${application.name} asked to rejoin with ${signup.team.teamName}`,
+        target: { kind: "applicant", name: application.name },
+      });
+    });
+
+    return { message: "Rejoin requested.", status: "pending" };
+  }
+
+  private async canRejoin(
+    tournament: HostedTournament,
+    team: { _id: Types.ObjectId; status?: string },
+  ): Promise<boolean> {
+    if (team.status !== "dropped") return false;
+    if (!phaseAllows(tournament, "submit-application")) return false;
+    if (tournament.signUpAccess === "closed") return false;
+    const deadline = tournament.signUpDeadline?.getTime();
+    if (deadline !== undefined && Date.now() > deadline) return false;
+    const drop = await this.drops.latestOpen(team._id);
+    return drop?.source === "coach";
+  }
+
+  private async rejoiningTeam(application: TournamentApplicationDocument) {
+    if (!application.resultingTeamId) return null;
+    if (!WITHDRAWABLE.includes(application.status)) return null;
+    const team = await this.teamRepo.findByIdOrNull(
+      application.resultingTeamId,
+    );
+    return team?.status === "dropped" ? team : null;
+  }
+
+  private announceDrops(
+    tournament: HostedTournament,
+    poolIds: (Types.ObjectId | null | undefined)[],
+  ) {
+    const ids = poolIds.filter((id): id is Types.ObjectId => !!id);
+    if (!ids.length) return;
+    this.events.emit(TOURNAMENT_EVENTS.teamsDropped, {
+      leagueSlug: tournament.leagueSlug,
+      tournamentSlug: tournament.slug,
+      poolIds: ids.map(String),
+    } satisfies TeamsDroppedEvent);
+  }
+
   async decideApplication(
     leagueSlug: string,
     tournamentSlug: string,
@@ -1013,7 +1210,8 @@ export class HostedTournamentService {
       applicationId,
     );
 
-    if (dto.status !== "approved" && application.resultingTeamId)
+    const rejoining = await this.rejoiningTeam(application);
+    if (dto.status !== "approved" && application.resultingTeamId && !rejoining)
       throw new PDZError(ErrorCodes.TOURNAMENT.APPLICATION_HAS_TEAM, {
         applicationId,
       });
@@ -1032,6 +1230,20 @@ export class HostedTournamentService {
             SIGN_UP_DECISIONS[status](application.name),
           );
         return decided;
+      });
+    }
+
+    if (rejoining) {
+      return this.transactions.run(async () => {
+        await this.reserveRosterRoom(tournament);
+        await this.teamRepo.update(rejoining._id, { status: "approved" });
+        await this.drops.markRestored(rejoining._id, sub);
+        return this.approveWithoutSeat(
+          tournament,
+          application,
+          sub,
+          `Approved ${application.name}'s return with ${rejoining.teamName}`,
+        );
       });
     }
 
@@ -1494,6 +1706,9 @@ export class HostedTournamentService {
       tournament.id,
     );
     const teamById = new Map(teams.map((team) => [team._id.toString(), team]));
+    const dropsByTeam = await this.drops.openDrops(
+      teams.filter((team) => team.status === "dropped").map((team) => team._id),
+    );
     const applicantProfileIds = await this.userService.profileIdsFor(
       applications.map((application) => application.auth0Id),
     );
@@ -1550,7 +1765,12 @@ export class HostedTournamentService {
             label: questionLabels.get(answer.questionId) ?? answer.questionId,
             values: [...answer.values],
           })),
-          status: team?.status === "dropped" ? "dropped" : application.status,
+          status:
+            team?.status === "dropped" &&
+            !WITHDRAWABLE.includes(application.status)
+              ? "dropped"
+              : application.status,
+          drop: team ? dropsByTeam.get(team._id.toString()) : undefined,
           departed: Boolean(coach?.leftAt),
           intent: application.intent,
           teamName: team?.teamName ?? application.preferredTeamName,
@@ -1604,7 +1824,9 @@ export class HostedTournamentService {
       team: PopulatedTeam;
       draftId: Types.ObjectId | null;
       status?: TeamAssignmentDto["status"];
+      reason?: string;
     }[] = [];
+    const missingReasons: string[] = [];
     const unresolvedTeamSlugs: string[] = [];
 
     for (const assignment of assignments) {
@@ -1633,16 +1855,29 @@ export class HostedTournamentService {
           });
       }
 
+      const reason = assignment.reason?.trim() || undefined;
+      if (
+        assignment.status === "dropped" &&
+        team.status !== "dropped" &&
+        !reason
+      )
+        missingReasons.push(team.slug);
+
       planned.push({
         team,
         draftId,
         status: assignment.status,
+        reason,
       });
     }
 
     if (unresolvedTeamSlugs.length)
       throw new PDZError(ErrorCodes.TOURNAMENT.ASSIGNMENT_TEAMS_NOT_FOUND, {
         teamSlugs: unresolvedTeamSlugs,
+      });
+    if (missingReasons.length)
+      throw new PDZError(ErrorCodes.TOURNAMENT.DROP_REASON_REQUIRED, {
+        teamSlugs: missingReasons,
       });
 
     const reinstated = planned.filter(
@@ -1667,8 +1902,25 @@ export class HostedTournamentService {
     await this.transactions.run(async () => {
       if (reinstated) await this.reserveRosterRoom(tournament, reinstated);
 
-      for (const { team, draftId, status } of planned) {
+      for (const { team, draftId, status, reason } of planned) {
         await this.teamRepo.update(team._id, { draftId, status });
+        const coach = team.primaryCoach?.auth0Id;
+        if (status === "dropped" && team.status !== "dropped" && coach)
+          await this.drops.record({
+            tournamentId: tournament.id,
+            leagueId: tournament.leagueId,
+            teamId: team._id,
+            coach,
+            teamName: team.teamName,
+            source: "organizer",
+            droppedBy: sub,
+            phase: tournament.phase,
+            reason,
+          });
+        if (status === "approved" && team.status === "dropped") {
+          await this.drops.markRestored(team._id, sub);
+          await this.applicationRepo.approvePendingForTeam(team._id, sub);
+        }
       }
       await this.seatInDrawnOrders(
         tournament,
@@ -1688,6 +1940,14 @@ export class HostedTournamentService {
         });
     });
 
+    this.announceDrops(
+      tournament,
+      planned
+        .filter(
+          ({ team, status }) => status === "dropped" && team.status !== "dropped",
+        )
+        .map(({ team }) => team.draftId),
+    );
     return { message: "Update successful." };
   }
 

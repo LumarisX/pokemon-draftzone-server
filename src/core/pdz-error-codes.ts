@@ -60,6 +60,11 @@ export const ErrorCodes = {
       message:
         "A season in this league has started drafting, so the league can't be deleted.",
     },
+    OWNERSHIP_CHANGED: {
+      code: "LR-012",
+      status: 409,
+      message: "This league's organizers changed. Reload and try again.",
+    },
   },
   TEAM: {
     NOT_FOUND: {
@@ -748,6 +753,38 @@ export const ErrorCodes = {
       status: 409,
       message:
         "This tournament has started drafting, so it can't be deleted.",
+    },
+    APPLICATION_NOT_WITHDRAWABLE: {
+      code: "TRN-032",
+      status: 409,
+      message:
+        "Only a pending or waitlisted sign-up can be withdrawn. Ask an organizer to drop your team instead.",
+    },
+    TEAM_ALREADY_LEFT: {
+      code: "TRN-033",
+      status: 409,
+      message: "Your team has already left this tournament.",
+    },
+    REJOIN_NOT_ALLOWED: {
+      code: "TRN-034",
+      status: 409,
+      message:
+        "You can only rejoin a tournament you left yourself, while sign-ups are open. Ask an organizer instead.",
+    },
+    PRIMARY_COACH_ONLY: {
+      code: "TRN-035",
+      status: 403,
+      message: "Only the team's main coach can do this.",
+    },
+    LEAVE_REASON_REQUIRED: {
+      code: "TRN-036",
+      status: 400,
+      message: "Say why you're leaving so the organizers know.",
+    },
+    DROP_REASON_REQUIRED: {
+      code: "TRN-037",
+      status: 400,
+      message: "Give a reason for each team you drop.",
     },
   },
   TEAMBUILDER: {

@@ -129,6 +129,10 @@ export const PHASE_RULES = {
   },
   "edit-cosmetics": { phases: OPEN, role: "manageSettings" },
   "submit-application": { phases: ["signups"] },
+  "withdraw-application": { phases: ["signups", "roster-locked"] },
+  "leave-tournament": {
+    phases: ["signups", "roster-locked", "drafting", "matches"],
+  },
   "decide-application": { phases: ["signups"], role: "manageParticipants" },
   "manage-pools": { phases: ["setup", "signups"], role: "manageDrafts" },
   "drop-team": {

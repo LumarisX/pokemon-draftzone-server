@@ -39,6 +39,7 @@ describe("LeagueOrganizerService", () => {
       findBySlug: jest.fn().mockResolvedValue(buildLeague()),
       addOrganizer: jest.fn().mockResolvedValue(true),
       removeOrganizer: jest.fn().mockResolvedValue(undefined),
+      transferOwnership: jest.fn().mockResolvedValue(true),
     } as unknown as jest.Mocked<LeagueRepository>;
     inviteRepo = {
       create: jest.fn().mockResolvedValue(buildInvite()),
@@ -209,5 +210,62 @@ describe("LeagueOrganizerService", () => {
     await expect(
       service.removeOrganizer("springleague", "auth0|owner", "auth0|owner"),
     ).rejects.toMatchObject({ code: "LR-010" });
+  });
+
+  it("hands ownership to an organizer and keeps the old owner as one", async () => {
+    leagueRepo.findBySlug
+      .mockResolvedValueOnce(buildLeague())
+      .mockResolvedValueOnce(
+        buildLeague({
+          owner: "auth0|organizer",
+          organizers: [{ sub: "auth0|owner" }],
+        }),
+      );
+
+    const result = await service.transferOwnership(
+      "springleague",
+      "auth0|owner",
+      "auth0|organizer",
+    );
+
+    expect(leagueRepo.transferOwnership).toHaveBeenCalledWith(
+      leagueId,
+      "auth0|owner",
+      "auth0|organizer",
+    );
+    expect(result.canEdit).toBe(false);
+    expect(result.organizers).toEqual([
+      { sub: "auth0|organizer", name: "Brock", isOwner: true, isYou: false },
+      { sub: "auth0|owner", name: "Oak", isOwner: false, isYou: true },
+    ]);
+  });
+
+  it("only lets the owner transfer, and only to an organizer", async () => {
+    await expect(
+      service.transferOwnership(
+        "springleague",
+        "auth0|organizer",
+        "auth0|organizer",
+      ),
+    ).rejects.toMatchObject({ code: "LR-004" });
+    await expect(
+      service.transferOwnership("springleague", "auth0|owner", "auth0|owner"),
+    ).rejects.toMatchObject({ code: "LR-010" });
+    await expect(
+      service.transferOwnership("springleague", "auth0|owner", "auth0|misty"),
+    ).rejects.toMatchObject({ code: "LR-009" });
+    expect(leagueRepo.transferOwnership).not.toHaveBeenCalled();
+  });
+
+  it("refuses when the league changed under the transfer", async () => {
+    leagueRepo.transferOwnership.mockResolvedValue(false);
+
+    await expect(
+      service.transferOwnership(
+        "springleague",
+        "auth0|owner",
+        "auth0|organizer",
+      ),
+    ).rejects.toMatchObject({ code: "LR-012" });
   });
 });

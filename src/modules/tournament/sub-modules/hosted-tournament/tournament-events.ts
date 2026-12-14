@@ -5,7 +5,14 @@ import { SubmittedAnswer } from "./signup-questions";
 export const TOURNAMENT_EVENTS = {
   applicationSubmitted: "tournament.application.submitted",
   coachSeated: "tournament.coach.seated",
+  teamsDropped: "tournament.teams.dropped",
 } as const;
+
+export type TeamsDroppedEvent = {
+  leagueSlug: string;
+  tournamentSlug: string;
+  poolIds: string[];
+};
 
 export type ApplicationSubmittedEvent = {
   tournament: HostedTournament;

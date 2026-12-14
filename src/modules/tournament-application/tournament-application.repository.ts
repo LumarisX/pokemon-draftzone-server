@@ -288,6 +288,22 @@ export class TournamentApplicationRepository {
     return result.modifiedCount;
   }
 
+  async approvePendingForTeam(
+    teamId: Types.ObjectId | string,
+    decidedBy: string,
+  ): Promise<number> {
+    const result = await this.applicationModel
+      .updateMany(
+        {
+          resultingTeamId: this.toObjectId(teamId),
+          status: { $in: ["pending", "waitlisted"] },
+        },
+        { $set: { status: "approved", decidedBy, decidedAt: new Date() } },
+      )
+      .exec();
+    return result.modifiedCount;
+  }
+
   async delete(id: Types.ObjectId | string): Promise<void> {
     await this.applicationModel.deleteOne({ _id: this.toObjectId(id) }).exec();
   }

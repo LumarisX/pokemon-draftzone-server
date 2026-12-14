@@ -21,6 +21,7 @@ import { Throttle } from "@nestjs/throttler";
 import {
   AssignTeamsDto,
   DecideApplicationDto,
+  LeaveTournamentDto,
   PhaseTransitionDto,
   ReplaceCoachDto,
   SeatAtRandomDto,
@@ -127,6 +128,54 @@ export class HostedTournamentController {
       sub,
       body,
       invite,
+    );
+  }
+
+  @Delete(":tournamentSlug/signup")
+  @UseGuards(JwtAuthGuard)
+  async withdrawTournamentSignup(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @User() sub: string,
+  ) {
+    return this.tournamentService.withdrawSignup(
+      leagueSlug,
+      tournamentSlug,
+      sub,
+    );
+  }
+
+  @Post(":tournamentSlug/signup/rejoin")
+  @UseGuards(JwtAuthGuard, UserThrottlerGuard)
+  @SkipGlobalThrottle()
+  @Throttle({ default: { ttl: 10 * 60_000, limit: 5 } })
+  @HttpCode(HttpStatus.OK)
+  async rejoinTournament(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @User() sub: string,
+  ) {
+    return this.tournamentService.requestRejoin(
+      leagueSlug,
+      tournamentSlug,
+      sub,
+    );
+  }
+
+  @Post(":tournamentSlug/my-team/leave")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  async leaveTournament(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @User() sub: string,
+    @Body() body: LeaveTournamentDto,
+  ) {
+    return this.tournamentService.leaveTournament(
+      leagueSlug,
+      tournamentSlug,
+      sub,
+      body.reason,
     );
   }
 

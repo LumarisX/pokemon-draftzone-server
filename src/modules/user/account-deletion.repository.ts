@@ -193,6 +193,12 @@ export class AccountDeletionRepository {
     );
 
     await this.connection
+      .collection("teamdrops")
+      .updateMany({ coach: { $eq: accountId } } as never, {
+        $unset: { reason: "" },
+      });
+
+    await this.connection
       .collection("fileuploads")
       .updateMany({ uploadedBy: { $eq: accountId } } as never, {
         $unset: { uploadedBy: "", ipAddress: "", userAgent: "" },

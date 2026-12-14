@@ -32,6 +32,7 @@ import { HostedTournamentRepository } from "./hosted-tournament.repository";
 import { HostedTournamentService } from "./hosted-tournament.service";
 import { PreseasonService } from "@modules/power-ranking/preseason.service";
 import { TOURNAMENT_EVENTS } from "./tournament-events";
+import { TeamDropRepository } from "@modules/team-drop/team-drop.repository";
 
 const LEAGUE_KEY = "spring-league";
 const TOURNAMENT_KEY = "spring-cup";
@@ -44,8 +45,15 @@ const preseason = {
 const IDENTITY_ID = new Types.ObjectId();
 let identityRepo: jest.Mocked<TeamIdentityRepository>;
 let userService: jest.Mocked<UserService>;
+let drops: jest.Mocked<TeamDropRepository>;
 
 beforeEach(() => {
+  drops = {
+    record: jest.fn().mockResolvedValue(undefined),
+    latestOpen: jest.fn().mockResolvedValue(null),
+    openDrops: jest.fn().mockResolvedValue(new Map()),
+    markRestored: jest.fn().mockResolvedValue(undefined),
+  } as unknown as jest.Mocked<TeamDropRepository>;
   userService = {
     claimSignUpDiscord: jest.fn().mockResolvedValue({}),
     profileIdsFor: jest.fn().mockResolvedValue(new Map()),
@@ -222,6 +230,7 @@ describe("HostedTournamentService signup", () => {
       identityRepo,
       userService,
       preseason,
+      drops,
     );
   });
 
@@ -284,6 +293,8 @@ describe("HostedTournamentService signup", () => {
         timezone: "America/Los_Angeles",
         teamName: "Team Rocket",
         status: "pending",
+        canRejoin: false,
+        isPrimaryCoach: false,
         logo: undefined,
         signedUpAt,
         teamId: teamId.toString(),
@@ -811,6 +822,314 @@ describe("HostedTournamentService signup", () => {
       ).rejects.toThrow("write failed");
 
       expect(events.emit).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("withdrawSignup", () => {
+    const APPLICATION_ID = new Types.ObjectId();
+
+    function application(overrides: Record<string, unknown> = {}) {
+      return {
+        _id: APPLICATION_ID,
+        name: "Ash Ketchum",
+        status: "pending",
+        ...overrides,
+      } as any;
+    }
+
+    beforeEach(() => {
+      tournamentRepo.findBySlug.mockResolvedValue(
+        buildTournament({ phase: "signups" }),
+      );
+      applicationRepo.delete = jest.fn().mockResolvedValue(undefined);
+      (logWriter.record as jest.Mock).mockClear();
+    });
+
+    it.each(["pending", "waitlisted"])(
+      "deletes a %s application and logs it in one transaction",
+      async (status) => {
+        applicationRepo.findBlockingApplication.mockResolvedValue(
+          application({ status }),
+        );
+
+        await service.withdrawSignup(LEAGUE_KEY, TOURNAMENT_KEY, SUB);
+
+        expect(applicationRepo.findBlockingApplication).toHaveBeenCalledWith(
+          "tournament-1",
+          SUB,
+        );
+        expect(applicationRepo.delete).toHaveBeenCalledWith(APPLICATION_ID);
+        expect(logWriter.record).toHaveBeenCalledWith(
+          expect.objectContaining({ id: "tournament-1" }),
+          SUB,
+          expect.objectContaining({
+            type: "signup.withdrawn",
+            summary: "Ash Ketchum withdrew their sign-up",
+          }),
+        );
+        expect(transactions.log).toEqual(["begin", "commit"]);
+      },
+    );
+
+    it.each([
+      ["denied", {}],
+      ["approved", {}],
+      ["pending", { resultingTeamId: new Types.ObjectId() }],
+    ])(
+      "refuses a %s application so a decision can't be undone",
+      async (status, extra) => {
+        applicationRepo.findBlockingApplication.mockResolvedValue(
+          application({ status, ...extra }),
+        );
+
+        await expect(
+          service.withdrawSignup(LEAGUE_KEY, TOURNAMENT_KEY, SUB),
+        ).rejects.toMatchObject({
+          code: ErrorCodes.TOURNAMENT.APPLICATION_NOT_WITHDRAWABLE.code,
+        });
+        expect(applicationRepo.delete).not.toHaveBeenCalled();
+      },
+    );
+
+    it("refuses someone with no application", async () => {
+      await expect(
+        service.withdrawSignup(LEAGUE_KEY, TOURNAMENT_KEY, SUB),
+      ).rejects.toMatchObject({
+        code: ErrorCodes.TOURNAMENT.COACH_NOT_FOUND.code,
+      });
+    });
+
+    it("refuses once drafting has started", async () => {
+      tournamentRepo.findBySlug.mockResolvedValue(
+        buildTournament({ phase: "drafting" }),
+      );
+      applicationRepo.findBlockingApplication.mockResolvedValue(application());
+
+      await expect(
+        service.withdrawSignup(LEAGUE_KEY, TOURNAMENT_KEY, SUB),
+      ).rejects.toMatchObject({
+        code: ErrorCodes.TOURNAMENT.WRONG_PHASE.code,
+      });
+      expect(applicationRepo.delete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("leaving and rejoining", () => {
+    const COACH_ID = new Types.ObjectId();
+    const TEAM_ID = new Types.ObjectId();
+    const POOL = new Types.ObjectId();
+    const APPLICATION_ID = new Types.ObjectId();
+
+    function seatTeam(overrides: Record<string, unknown> = {}) {
+      const team = {
+        _id: TEAM_ID,
+        slug: "team-rocket",
+        teamName: "Team Rocket",
+        status: "approved",
+        draftId: POOL,
+        tournamentId: "tournament-1",
+        primaryCoach: { _id: COACH_ID },
+        ...overrides,
+      };
+      coachRepo.findByAuth0Id.mockResolvedValue([
+        { _id: COACH_ID, teamId: TEAM_ID, name: "Ash Ketchum" } as any,
+      ]);
+      teamRepo.findManyByIds.mockResolvedValue([team] as any);
+      teamRepo.findByIdOrNull.mockResolvedValue(team as any);
+      return team;
+    }
+
+    function application(overrides: Record<string, unknown> = {}) {
+      return {
+        _id: APPLICATION_ID,
+        name: "Ash Ketchum",
+        status: "approved",
+        resultingTeamId: TEAM_ID,
+        ...overrides,
+      } as any;
+    }
+
+    beforeEach(() => {
+      teamRepo.update = jest.fn().mockResolvedValue(undefined);
+      applicationRepo.delete = jest.fn().mockResolvedValue(undefined);
+      (logWriter.record as jest.Mock).mockClear();
+      tournamentRepo.findBySlug.mockResolvedValue(
+        buildTournament({ phase: "drafting", signUpAccess: "open" }),
+      );
+    });
+
+    it("drops the coach's team, records the drop and moves the draft on", async () => {
+      seatTeam();
+
+      await service.leaveTournament(
+        LEAGUE_KEY,
+        TOURNAMENT_KEY,
+        SUB,
+        "  Moving abroad  ",
+      );
+
+      expect(teamRepo.update).toHaveBeenCalledWith(TEAM_ID, {
+        status: "dropped",
+      });
+      expect(drops.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          teamId: TEAM_ID,
+          coach: SUB,
+          source: "coach",
+          droppedBy: SUB,
+          phase: "drafting",
+          reason: "Moving abroad",
+        }),
+      );
+      expect(logWriter.record).toHaveBeenCalledWith(
+        expect.anything(),
+        SUB,
+        expect.objectContaining({ type: "team.left" }),
+      );
+      expect(
+        (logWriter.record as jest.Mock).mock.calls[0][2],
+      ).not.toHaveProperty("reason");
+      expect(events.emit).toHaveBeenCalledWith(TOURNAMENT_EVENTS.teamsDropped, {
+        leagueSlug: "springleague",
+        tournamentSlug: TOURNAMENT_KEY,
+        poolIds: [POOL.toString()],
+      });
+    });
+
+    it("refuses to leave without a reason", async () => {
+      seatTeam();
+      await expect(
+        service.leaveTournament(LEAGUE_KEY, TOURNAMENT_KEY, SUB, "   "),
+      ).rejects.toMatchObject({
+        code: ErrorCodes.TOURNAMENT.LEAVE_REASON_REQUIRED.code,
+      });
+      expect(teamRepo.update).not.toHaveBeenCalled();
+    });
+
+    it("refuses a team that already left, a co-coach, and a finished season", async () => {
+      seatTeam({ status: "dropped" });
+      await expect(
+        service.leaveTournament(LEAGUE_KEY, TOURNAMENT_KEY, SUB, "Busy"),
+      ).rejects.toMatchObject({
+        code: ErrorCodes.TOURNAMENT.TEAM_ALREADY_LEFT.code,
+      });
+
+      seatTeam({ primaryCoach: { _id: new Types.ObjectId() } });
+      await expect(
+        service.leaveTournament(LEAGUE_KEY, TOURNAMENT_KEY, SUB, "Busy"),
+      ).rejects.toMatchObject({
+        code: ErrorCodes.TOURNAMENT.PRIMARY_COACH_ONLY.code,
+      });
+
+      tournamentRepo.findBySlug.mockResolvedValue(
+        buildTournament({ phase: "completed" }),
+      );
+      await expect(
+        service.leaveTournament(LEAGUE_KEY, TOURNAMENT_KEY, SUB, "Busy"),
+      ).rejects.toMatchObject({ code: ErrorCodes.TOURNAMENT.WRONG_PHASE.code });
+      expect(teamRepo.update).not.toHaveBeenCalled();
+    });
+
+    describe("rejoining", () => {
+      beforeEach(() => {
+        tournamentRepo.findBySlug.mockResolvedValue(
+          buildTournament({ phase: "signups", signUpAccess: "open" }),
+        );
+        seatTeam({ status: "dropped" });
+        applicationRepo.findBlockingApplication.mockResolvedValue(
+          application(),
+        );
+        applicationRepo.decide.mockResolvedValue(application());
+        drops.latestOpen.mockResolvedValue({ source: "coach" } as any);
+      });
+
+      it("sends a coach who left back to pending while sign-ups are open", async () => {
+        await service.requestRejoin(LEAGUE_KEY, TOURNAMENT_KEY, SUB);
+
+        expect(applicationRepo.decide).toHaveBeenCalledWith(APPLICATION_ID, {
+          status: "pending",
+        });
+        expect(logWriter.record).toHaveBeenCalledWith(
+          expect.anything(),
+          SUB,
+          expect.objectContaining({ type: "signup.rejoin-requested" }),
+        );
+      });
+
+      it("offers rejoining in the coach's sign-up view", async () => {
+        const result = await service.getSignup(LEAGUE_KEY, TOURNAMENT_KEY, SUB);
+
+        expect(result).toMatchObject({ status: "dropped", canRejoin: true });
+      });
+
+      it.each([
+        ["an organizer dropped them", () => drops.latestOpen.mockResolvedValue({ source: "organizer" } as any)],
+        ["sign-ups are closed", () => tournamentRepo.findBySlug.mockResolvedValue(buildTournament({ phase: "signups", signUpAccess: "closed" }))],
+        ["drafting has started", () => tournamentRepo.findBySlug.mockResolvedValue(buildTournament({ phase: "drafting", signUpAccess: "open" }))],
+        ["an organizer denied their return", () => applicationRepo.findBlockingApplication.mockResolvedValue(application({ status: "denied" }))],
+      ])("refuses when %s", async (_, arrange) => {
+        arrange();
+
+        await expect(
+          service.requestRejoin(LEAGUE_KEY, TOURNAMENT_KEY, SUB),
+        ).rejects.toMatchObject({
+          code: ErrorCodes.TOURNAMENT.REJOIN_NOT_ALLOWED.code,
+        });
+        expect(applicationRepo.decide).not.toHaveBeenCalled();
+      });
+
+      it("withdrawing a rejoin puts the application back instead of deleting it", async () => {
+        applicationRepo.findBlockingApplication.mockResolvedValue(
+          application({ status: "pending" }),
+        );
+
+        await service.withdrawSignup(LEAGUE_KEY, TOURNAMENT_KEY, SUB);
+
+        expect(applicationRepo.decide).toHaveBeenCalledWith(APPLICATION_ID, {
+          status: "approved",
+        });
+        expect(applicationRepo.delete).not.toHaveBeenCalled();
+      });
+
+      it("approving a rejoin restores the same team and closes the drop", async () => {
+        applicationRepo.findInTournament.mockResolvedValue(
+          application({ status: "pending" }),
+        );
+
+        await service.decideApplication(
+          LEAGUE_KEY,
+          TOURNAMENT_KEY,
+          APPLICATION_ID.toString(),
+          "auth0|owner",
+          { status: "approved" },
+        );
+
+        expect(teamRepo.update).toHaveBeenCalledWith(TEAM_ID, {
+          status: "approved",
+        });
+        expect(drops.markRestored).toHaveBeenCalledWith(TEAM_ID, "auth0|owner");
+        expect(teamRepo.create).not.toHaveBeenCalled();
+      });
+
+      it("lets organizers deny a rejoin, leaving the team dropped", async () => {
+        applicationRepo.findInTournament.mockResolvedValue(
+          application({ status: "pending" }),
+        );
+
+        await service.decideApplication(
+          LEAGUE_KEY,
+          TOURNAMENT_KEY,
+          APPLICATION_ID.toString(),
+          "auth0|owner",
+          { status: "denied" },
+        );
+
+        expect(applicationRepo.decide).toHaveBeenCalledWith(
+          APPLICATION_ID.toString(),
+          expect.objectContaining({ status: "denied" }),
+        );
+        expect(teamRepo.update).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -1688,6 +2007,7 @@ describe("HostedTournamentService removeParticipant", () => {
       identityRepo,
       userService,
       preseason,
+      drops,
     );
   });
 
@@ -1803,6 +2123,7 @@ describe("HostedTournamentService settings", () => {
       identityRepo,
       userService,
       preseason,
+      drops,
     );
     (logWriter.record as jest.Mock).mockClear();
   });
@@ -2385,6 +2706,7 @@ describe("HostedTournamentService coach details", () => {
       identityRepo,
       userService,
       preseason,
+      drops,
     );
   });
 
@@ -2622,6 +2944,7 @@ describe("HostedTournamentService updateTeam", () => {
       identityRepo,
       userService,
       preseason,
+      drops,
     );
   });
 
@@ -3025,6 +3348,7 @@ describe("HostedTournamentService team identity library", () => {
       identityRepo,
       userService,
       preseason,
+      drops,
     );
   });
 
@@ -3082,6 +3406,7 @@ describe("HostedTournamentService assignTeams", () => {
   let tournament: HostedTournament;
   let tournamentRepo: jest.Mocked<HostedTournamentRepository>;
   let teamRepo: jest.Mocked<TeamRepository>;
+  let applicationRepo: jest.Mocked<TournamentApplicationRepository>;
   let service: HostedTournamentService;
   let seatLateTeams: jest.Mock;
   const LIVE_POOL_ID = new Types.ObjectId();
@@ -3122,12 +3447,16 @@ describe("HostedTournamentService assignTeams", () => {
       bumpRosterVersion: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<HostedTournamentRepository>;
 
+    applicationRepo = {
+      approvePendingForTeam: jest.fn().mockResolvedValue(0),
+    } as unknown as jest.Mocked<TournamentApplicationRepository>;
+
     service = new HostedTournamentService(
       tournamentRepo,
       {} as TierListRepository,
       teamRepo,
       {} as CoachRepository,
-      {} as TournamentApplicationRepository,
+      applicationRepo,
       {
         findAllByTournament: jest.fn().mockResolvedValue([
           { _id: POOL_ID, slug: "pool-a" },
@@ -3152,6 +3481,7 @@ describe("HostedTournamentService assignTeams", () => {
       identityRepo,
       userService,
       preseason,
+      drops,
     );
   });
 
@@ -3262,6 +3592,66 @@ describe("HostedTournamentService assignTeams", () => {
     });
   });
 
+  it("refuses to drop a team without a reason", async () => {
+    const team = addTeam("approved", LIVE_POOL_ID);
+
+    await expect(
+      service.assignTeams(LEAGUE_KEY, TOURNAMENT_KEY, ORGANIZER, [
+        { teamSlug: team.slug, poolSlug: "pool-live", status: "dropped", reason: "  " },
+      ]),
+    ).rejects.toMatchObject({
+      code: ErrorCodes.TOURNAMENT.DROP_REASON_REQUIRED.code,
+    });
+    expect(teamRepo.update).not.toHaveBeenCalled();
+  });
+
+  it("records an organizer drop and closes it when the team is restored", async () => {
+    const team = Object.assign(addTeam("approved", LIVE_POOL_ID), {
+      primaryCoach: { auth0Id: "auth0|ash" },
+    });
+
+    (silentEvents.emit as jest.Mock).mockClear();
+
+    await service.assignTeams(LEAGUE_KEY, TOURNAMENT_KEY, ORGANIZER, [
+      {
+        teamSlug: team.slug,
+        poolSlug: "pool-live",
+        status: "dropped",
+        reason: " No-showed twice ",
+      },
+    ]);
+
+    expect(drops.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        teamId: team._id,
+        coach: "auth0|ash",
+        source: "organizer",
+        droppedBy: ORGANIZER,
+        reason: "No-showed twice",
+      }),
+    );
+    expect(logWriter.record).toHaveBeenCalledWith(
+      expect.anything(),
+      ORGANIZER,
+      expect.not.objectContaining({ reason: expect.anything() }),
+    );
+    expect(silentEvents.emit).toHaveBeenCalledWith(
+      TOURNAMENT_EVENTS.teamsDropped,
+      expect.objectContaining({ poolIds: [LIVE_POOL_ID.toString()] }),
+    );
+
+    team.status = "dropped";
+    await service.assignTeams(LEAGUE_KEY, TOURNAMENT_KEY, ORGANIZER, [
+      { teamSlug: team.slug, poolSlug: "pool-live", status: "approved" },
+    ]);
+
+    expect(drops.markRestored).toHaveBeenCalledWith(team._id, ORGANIZER);
+    expect(applicationRepo.approvePendingForTeam).toHaveBeenCalledWith(
+      team._id,
+      ORGANIZER,
+    );
+  });
+
   it("bumps the roster version before counting, so concurrent reinstatements conflict", async () => {
     const order: string[] = [];
     tournamentRepo.bumpRosterVersion.mockImplementation(async () => {
@@ -3327,7 +3717,12 @@ describe("HostedTournamentService assignTeams", () => {
     const team = addTeam("approved", LIVE_POOL_ID);
 
     await service.assignTeams(LEAGUE_KEY, TOURNAMENT_KEY, ORGANIZER, [
-      { teamSlug: team.slug, poolSlug: "pool-live", status: "dropped" },
+      {
+        teamSlug: team.slug,
+        poolSlug: "pool-live",
+        status: "dropped",
+        reason: "Inactive",
+      },
     ]);
 
     expect(teamRepo.update).toHaveBeenCalledWith(team._id, {
@@ -3431,6 +3826,7 @@ describe("HostedTournamentService teams", () => {
       identityRepo,
       userService,
       preseason,
+      drops,
     );
     return { service, matchupRepo, stageRepo, teamRepo };
   }
@@ -4104,6 +4500,7 @@ describe("HostedTournamentService getInfo", () => {
       identityRepo,
       userService,
       preseason,
+      drops,
     );
 
     teamRepo.findManyByIds.mockImplementation(async () => [
@@ -4179,6 +4576,7 @@ describe("HostedTournamentService getInfo", () => {
       identityRepo,
       userService,
       preseason,
+      drops,
     );
   }
 });

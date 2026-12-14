@@ -12,6 +12,7 @@ const BY_TOURNAMENT: ReadonlyArray<{ collection: string; field: string }> = [
   { collection: "tournamentlogs", field: "tournament" },
   { collection: "rankingballots", field: "tournament" },
   { collection: "rankinggradeevents", field: "tournament" },
+  { collection: "teamdrops", field: "tournamentId" },
 ];
 
 @Injectable()

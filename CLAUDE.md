@@ -95,3 +95,8 @@ Palafin-Hero (162 stored picks) and Aegislash-Blade are deliberately drafted: ne
   @everyone or roles (`allowedMentions` on the client).
 - Tier lists never match a tier by name; Banned and Untiered are built-in groups (see
   `src/modules/tier-list/CLAUDE.md`).
+- **Every drop writes a `teamdrops` row** (`TeamDropRepository`): a coach leaving
+  (`leaveTournament`) or an organizer setting a team to dropped, with source, phase and
+  reason; a restore stamps `restoredAt`. It is the record for drop statistics, so any new
+  path that drops or restores a team must write it too. A drop also emits
+  `TOURNAMENT_EVENTS.teamsDropped`, which moves a live draft's turn past the team.

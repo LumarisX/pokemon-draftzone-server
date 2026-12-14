@@ -9,6 +9,7 @@ import { TournamentLogCoreModule } from "@modules/tournament-log/tournament-log-
 import { UserModule } from "@modules/user/user.module";
 import { forwardRef, Module } from "@nestjs/common";
 import { DraftCoreModule } from "./draft-core.module";
+import { DraftDropListener } from "./draft-drop.listener";
 import { DraftEngineService } from "./draft-engine.service";
 import { DraftEventsService } from "./draft-events.service";
 import { DraftController } from "./draft.controller";
@@ -42,6 +43,7 @@ import { DraftService } from "./draft.service";
     DraftEngineService,
     DraftEventsService,
     DraftStreamService,
+    DraftDropListener,
   ],
   exports: [DraftCoreModule, DraftEngineService],
 })

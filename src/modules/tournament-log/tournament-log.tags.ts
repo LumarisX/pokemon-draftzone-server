@@ -31,6 +31,9 @@ export const TYPE_TAGS: Record<TournamentLogType, readonly TournamentLogTag[]> =
   "signup.waitlisted": ["sign-ups"],
   "signup.denied": ["sign-ups"],
   "signup.reopened": ["sign-ups"],
+  "signup.withdrawn": ["sign-ups"],
+  "signup.rejoin-requested": ["sign-ups"],
+  "team.left": ["teams"],
   "team.coach-replaced": ["teams"],
   "team.removed": ["teams"],
   "teams.assigned": ["teams"],
@@ -62,6 +65,9 @@ export const TYPE_AUDIENCE: Record<TournamentLogType, LogAudience> = {
   "signup.waitlisted": "organizer",
   "signup.denied": "organizer",
   "signup.reopened": "organizer",
+  "signup.withdrawn": "organizer",
+  "signup.rejoin-requested": "organizer",
+  "team.left": "coach",
 };
 
 export function audienceOf(type: TournamentLogType): LogAudience {

@@ -103,6 +103,41 @@ export class LeagueRepository {
       .exec();
   }
 
+  async transferOwnership(
+    leagueId: Types.ObjectId,
+    from: string,
+    to: string,
+  ): Promise<boolean> {
+    const result = await this.leagueModel
+      .updateOne(
+        {
+          _id: leagueId,
+          owner: { $eq: from },
+          "organizers.sub": { $eq: to },
+        },
+        [
+          {
+            $set: {
+              owner: to,
+              organizers: {
+                $concatArrays: [
+                  {
+                    $filter: {
+                      input: "$organizers",
+                      cond: { $ne: ["$$this.sub", to] },
+                    },
+                  },
+                  [{ sub: from }],
+                ],
+              },
+            },
+          },
+        ],
+      )
+      .exec();
+    return result.modifiedCount > 0;
+  }
+
   async findById(leagueId: Types.ObjectId | string): Promise<LeagueDocument> {
     const league = await this.leagueModel.findById(leagueId).exec();
     if (!league)

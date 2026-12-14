@@ -319,6 +319,11 @@ export class TeamAssignmentDto {
   @IsIn(TEAM_STATUSES)
   @IsOptional()
   status?: TeamStatus;
+
+  @IsString()
+  @MaxLength(300)
+  @IsOptional()
+  reason?: string;
 }
 
 export class AssignTeamsDto {
@@ -690,6 +695,12 @@ export class UpdateHostedTournamentSettingsDto {
   @MaxLength(300)
   @IsOptional()
   reason?: string;
+}
+
+export class LeaveTournamentDto {
+  @IsString()
+  @MaxLength(300)
+  reason!: string;
 }
 
 export class PhaseTransitionDto {
