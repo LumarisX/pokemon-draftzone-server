@@ -29,6 +29,22 @@ export type ProfileSeason = {
   archive: { id: string } | null;
 };
 
+export type CurrentPhase = "upcoming" | "drafting" | "season";
+
+export type ProfileCurrentSeason = ProfileSeason & { phase: CurrentPhase };
+
+const CURRENT_ORDER: readonly CurrentPhase[] = ["season", "drafting", "upcoming"];
+
+export function orderCurrent(
+  seasons: ProfileCurrentSeason[],
+): ProfileCurrentSeason[] {
+  return [...seasons].sort(
+    (a, b) =>
+      CURRENT_ORDER.indexOf(a.phase) - CURRENT_ORDER.indexOf(b.phase) ||
+      a.leagueName.localeCompare(b.leagueName),
+  );
+}
+
 export type EarnedAchievement = { id: string; rarity: string };
 
 export type PersonAchievement = {

@@ -69,6 +69,17 @@ export class TeamDropRepository {
     );
   }
 
+  async findByTeams(
+    teamIds: (Types.ObjectId | string)[],
+  ): Promise<TeamDropDocument[]> {
+    if (!teamIds.length) return [];
+    return this.dropModel
+      .find({
+        teamId: { $in: teamIds.map((id) => new Types.ObjectId(id.toString())) },
+      })
+      .exec();
+  }
+
   async markRestored(
     teamId: Types.ObjectId | string,
     restoredBy: string,

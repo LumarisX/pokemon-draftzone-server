@@ -170,6 +170,7 @@ export class MySeasonsService {
             : teamSeasonPhase(tournament.phase, pool?.status),
           completedAt,
           completedByOrganizer: !!tournament.completedAt,
+          dropped: team.status === "dropped",
           startsAt: tournament.draftStart ?? null,
           form: formFrom(record?.results ?? []),
           next: openByTeam.get(teamId)?.next ?? null,

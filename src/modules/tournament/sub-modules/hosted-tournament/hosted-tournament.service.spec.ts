@@ -1,5 +1,6 @@
 import { TransactionRunner } from "@core/database/transaction-runner";
 import { ErrorCodes } from "@core/pdz-error-codes";
+import { CoachHistoryService } from "./coach-history.service";
 import { tierId } from "../../../tier-list/tier-list.test-ids";
 import { S3Service } from "@core/storage/s3.service";
 import { CoachRepository } from "@modules/coach/coach.repository";
@@ -46,8 +47,12 @@ const IDENTITY_ID = new Types.ObjectId();
 let identityRepo: jest.Mocked<TeamIdentityRepository>;
 let userService: jest.Mocked<UserService>;
 let drops: jest.Mocked<TeamDropRepository>;
+let history: jest.Mocked<CoachHistoryService>;
 
 beforeEach(() => {
+  history = {
+    backgrounds: jest.fn().mockResolvedValue(new Map()),
+  } as unknown as jest.Mocked<CoachHistoryService>;
   drops = {
     record: jest.fn().mockResolvedValue(undefined),
     latestOpen: jest.fn().mockResolvedValue(null),
@@ -231,6 +236,7 @@ describe("HostedTournamentService signup", () => {
       userService,
       preseason,
       drops,
+      history,
     );
   });
 
@@ -2126,6 +2132,7 @@ describe("HostedTournamentService removeParticipant", () => {
       userService,
       preseason,
       drops,
+      history,
     );
   });
 
@@ -2242,6 +2249,7 @@ describe("HostedTournamentService settings", () => {
       userService,
       preseason,
       drops,
+      history,
     );
     (logWriter.record as jest.Mock).mockClear();
   });
@@ -2887,6 +2895,7 @@ describe("HostedTournamentService coach details", () => {
       userService,
       preseason,
       drops,
+      history,
     );
   });
 
@@ -3125,6 +3134,7 @@ describe("HostedTournamentService updateTeam", () => {
       userService,
       preseason,
       drops,
+      history,
     );
   });
 
@@ -3529,6 +3539,7 @@ describe("HostedTournamentService team identity library", () => {
       userService,
       preseason,
       drops,
+      history,
     );
   });
 
@@ -3662,6 +3673,7 @@ describe("HostedTournamentService assignTeams", () => {
       userService,
       preseason,
       drops,
+      history,
     );
   });
 
@@ -4007,6 +4019,7 @@ describe("HostedTournamentService teams", () => {
       userService,
       preseason,
       drops,
+      history,
     );
     return { service, matchupRepo, stageRepo, teamRepo };
   }
@@ -4681,6 +4694,7 @@ describe("HostedTournamentService getInfo", () => {
       userService,
       preseason,
       drops,
+      history,
     );
 
     teamRepo.findManyByIds.mockImplementation(async () => [
@@ -4757,6 +4771,7 @@ describe("HostedTournamentService getInfo", () => {
       userService,
       preseason,
       drops,
+      history,
     );
   }
 });

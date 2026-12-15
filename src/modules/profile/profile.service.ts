@@ -17,7 +17,10 @@ import { Injectable } from "@nestjs/common";
 import {
   achievementsFrom,
   careerFrom,
+  CurrentPhase,
+  orderCurrent,
   orderSeasons,
+  ProfileCurrentSeason,
   ProfileRecord,
   ProfileSeason,
 } from "./profile.domain";
@@ -90,22 +93,31 @@ export class ProfileService {
         owner ? this.archiveRepo.findAllByOwner(sub) : [],
       ]);
 
+    const live = hostedAll.tournaments.filter(
+      (season) => season.phase !== "completed" && !season.dropped,
+    );
     const finished = owner
       ? hostedAll.tournaments
       : hostedAll.tournaments.filter(
           (season) =>
             season.completedByOrganizer && season.phase === "completed",
         );
-    const hosted = owner
-      ? hostedAll
-      : {
-          ...hostedAll,
-          tournaments: await this.visibleSeasons(finished, viewerSub),
-        };
+    const shown = owner
+      ? null
+      : new Set(
+          (await this.visibleSeasons([...finished, ...live], viewerSub)).map(
+            (season) => season.teamId,
+          ),
+        );
+    const hosted = shown
+      ? finished.filter((season) => shown.has(season.teamId))
+      : hostedAll.tournaments;
+    const currentHosted = shown
+      ? live.filter((season) => shown.has(season.teamId))
+      : live;
 
-    const hostedRecord = (
-      season: (typeof hosted.tournaments)[number],
-    ): ProfileRecord | null =>
+    type HostedSeason = (typeof hostedAll.tournaments)[number];
+    const hostedRecord = (season: HostedSeason): ProfileRecord | null =>
       season.score
         ? {
             wins: season.score.wins,
@@ -114,39 +126,42 @@ export class ProfileService {
           }
         : null;
 
+    const hostedSeason = (season: HostedSeason): ProfileSeason => ({
+      id: `hosted:${season.teamId}`,
+      kind: "hosted",
+      teamName: season.teamName,
+      logo: season.logo ?? null,
+      leagueName: season.leagueName,
+      tournamentName: season.tournamentName,
+      pokemon: season.draft,
+      record: hostedRecord(season),
+      outcome: season.outcome
+        ? {
+            placement: season.outcome.placement,
+            of: season.outcome.of,
+            label: season.outcome.label,
+            champion: season.outcome.champion,
+          }
+        : null,
+      completedAt: season.completedAt ? season.completedAt.toISOString() : null,
+      hosted: {
+        leagueSlug: season.leagueSlug,
+        tournamentSlug: season.tournamentSlug,
+        teamSlug: season.teamSlug,
+      },
+      external: null,
+      archive: null,
+    });
+
+    const current: ProfileCurrentSeason[] = currentHosted.map((season) => ({
+      ...hostedSeason(season),
+      phase: season.phase as CurrentPhase,
+    }));
+
     const completed: ProfileSeason[] = [
-      ...hosted.tournaments
+      ...hosted
         .filter((season) => season.phase === "completed")
-        .map(
-          (season): ProfileSeason => ({
-            id: `hosted:${season.teamId}`,
-            kind: "hosted",
-            teamName: season.teamName,
-            logo: season.logo ?? null,
-            leagueName: season.leagueName,
-            tournamentName: season.tournamentName,
-            pokemon: season.draft,
-            record: hostedRecord(season),
-            outcome: season.outcome
-              ? {
-                  placement: season.outcome.placement,
-                  of: season.outcome.of,
-                  label: season.outcome.label,
-                  champion: season.outcome.champion,
-                }
-              : null,
-            completedAt: season.completedAt
-              ? season.completedAt.toISOString()
-              : null,
-            hosted: {
-              leagueSlug: season.leagueSlug,
-              tournamentSlug: season.tournamentSlug,
-              teamSlug: season.teamSlug,
-            },
-            external: null,
-            archive: null,
-          }),
-        ),
+        .map(hostedSeason),
       ...externalCompleted.map(
         (tournament): ProfileSeason => ({
           id: `external:${tournament.slug}`,
@@ -191,17 +206,18 @@ export class ProfileService {
     return {
       career: careerFrom(
         [
-          ...hosted.tournaments.map(hostedRecord),
+          ...hosted.map(hostedRecord),
           ...externalActive.map(externalRecord),
           ...completed
             .filter((season) => season.kind !== "hosted")
             .map((season) => season.record),
         ],
-        hosted.tournaments.map((season) => season.outcome),
+        hosted.map((season) => season.outcome),
       ),
+      current: orderCurrent(current),
       completed: orderSeasons(completed),
       achievements: achievementsFrom(
-        hosted.tournaments.flatMap(
+        hosted.flatMap(
           (season) => season.outcome?.achievements ?? [],
         ),
         await this.personAchievements.forAccount(sub),

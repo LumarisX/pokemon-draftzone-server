@@ -48,7 +48,13 @@ function season(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const PROFILE_KEYS = ["achievements", "career", "completed", "rankings"];
+const PROFILE_KEYS = [
+  "achievements",
+  "career",
+  "completed",
+  "current",
+  "rankings",
+];
 const RESPONSE_KEYS = [
   "displayName",
   "isYou",
@@ -364,6 +370,73 @@ describe("ProfileService public profiles", () => {
       titles: 1,
     });
     expect(profile!.achievements.map((entry) => entry.id)).toEqual(["victor"]);
+  });
+
+  it("lists live seasons as current, without counting them in a stranger's career", async () => {
+    const { profile } = await service.getPublicProfile(PROFILE_ID, STRANGER);
+
+    expect(profile!.current).toEqual([
+      expect.objectContaining({
+        id: "hosted:team-2",
+        phase: "season",
+        record: { wins: 2, draws: 0, losses: 0 },
+        hosted: {
+          leagueSlug: "kanto",
+          tournamentSlug: "spring-cup",
+          teamSlug: "live",
+        },
+      }),
+    ]);
+    expect(profile!.career.seasons).toBe(1);
+  });
+
+  it("leaves dropped teams and tournaments the visitor cannot see out of current", async () => {
+    seasons.hosted.mockResolvedValue({
+      tournaments: [
+        season({
+          teamId: "team-live",
+          phase: "season",
+          completedAt: null,
+          completedByOrganizer: false,
+          outcome: null,
+        }),
+        season({
+          teamId: "team-dropped",
+          phase: "season",
+          completedAt: null,
+          completedByOrganizer: false,
+          outcome: null,
+          dropped: true,
+        }),
+        season({
+          teamId: "team-secret",
+          tournamentId: "t-private",
+          tournamentName: "Secret Cup",
+          phase: "drafting",
+          completedAt: null,
+          completedByOrganizer: false,
+          outcome: null,
+        }),
+      ],
+      organizing: [],
+      completedCount: 0,
+    });
+    audience.visibleIds.mockImplementation(
+      async (list: { id: string }[]) =>
+        new Set(list.filter((t) => t.id !== "t-private").map((t) => t.id)),
+    );
+
+    const stranger = await service.getPublicProfile(PROFILE_ID, STRANGER);
+    expect(stranger.profile!.current.map((entry) => entry.id)).toEqual([
+      "hosted:team-live",
+    ]);
+    expect(JSON.stringify(stranger.profile)).not.toContain("Secret Cup");
+
+    const own = await service.getPublicProfile(PROFILE_ID, OWNER);
+    expect(own.profile!.current.map((entry) => entry.id)).toEqual([
+      "hosted:team-live",
+      "hosted:team-secret",
+    ]);
   });
 
   it("does not read external drafts or archives for a stranger", async () => {

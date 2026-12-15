@@ -76,6 +76,11 @@ export class CoachRepository {
     return this.coachModel.find({ auth0Id }).exec();
   }
 
+  async findByAuth0Ids(auth0Ids: string[]): Promise<CoachDocument[]> {
+    if (!auth0Ids.length) return [];
+    return this.coachModel.find({ auth0Id: { $in: auth0Ids } }).exec();
+  }
+
   async findRunningByAuth0Id(auth0Id: string): Promise<CoachDocument[]> {
     return this.coachModel
       .find({ auth0Id: { $eq: auth0Id }, leftAt: null, completedAt: null })

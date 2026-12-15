@@ -19,6 +19,7 @@ import { HostingAccessModule } from "./hosting-access.module";
 import { HostedTournamentController } from "./hosted-tournament.controller";
 import { TeamIdentityModule } from "@modules/team-identity/team-identity.module";
 import { HostedTournamentService } from "./hosted-tournament.service";
+import { CoachHistoryService } from "./coach-history.service";
 import { TeamIdentityLibraryController } from "./team-identity-library.controller";
 import { TournamentCreationController } from "./tournament-creation.controller";
 import { TournamentCreationService } from "./tournament-creation.service";
@@ -63,6 +64,7 @@ import { TournamentAudienceGuard } from "./tournament-audience.guard";
   ],
   providers: [
     HostedTournamentService,
+    CoachHistoryService,
     TournamentLifecycleService,
     TournamentCreationService,
     TournamentDiscordService,

@@ -57,6 +57,7 @@ import { actingCoach, isActiveCoach } from "@modules/tournament/membership";
 import { assertCan, can } from "@modules/tournament/tournament-policy";
 import { assertPhase, phaseAllows } from "@modules/tournament/tournament-phase";
 import { TeamDropRepository } from "@modules/team-drop/team-drop.repository";
+import { CoachHistoryService } from "./coach-history.service";
 import { visibilityProblem } from "./tournament-visibility";
 import { Injectable } from "@nestjs/common";
 import { UserService } from "@modules/user/user.service";
@@ -159,6 +160,7 @@ export class HostedTournamentService {
     private readonly userService: UserService,
     private readonly preseason: PreseasonService,
     private readonly drops: TeamDropRepository,
+    private readonly history: CoachHistoryService,
   ) {}
 
   async removeParticipant(
@@ -1728,9 +1730,16 @@ export class HostedTournamentService {
     const dropsByTeam = await this.drops.openDrops(
       teams.filter((team) => team.status === "dropped").map((team) => team._id),
     );
-    const applicantProfileIds = await this.userService.profileIdsFor(
-      applications.map((application) => application.auth0Id),
-    );
+    const [applicantProfileIds, backgrounds] = await Promise.all([
+      this.userService.profileIdsFor(
+        applications.map((application) => application.auth0Id),
+      ),
+      this.history.backgrounds(
+        applications.map((application) => application.auth0Id),
+        { tournamentId: tournament.id, leagueId: tournament.leagueId },
+        sub,
+      ),
+    ]);
     const questionLabels = new Map(
       tournament.signUpQuestions.map((question) => [
         question.id,
@@ -1771,6 +1780,7 @@ export class HostedTournamentService {
           teamSlug: team?.slug,
           name: coach?.name ?? application.name,
           profileId: applicantProfileIds.get(application.auth0Id),
+          background: backgrounds.get(application.auth0Id) ?? null,
           gameName: coach?.gameName ?? application.gameName,
           discordName,
           discordConnected: Boolean(discordId),
