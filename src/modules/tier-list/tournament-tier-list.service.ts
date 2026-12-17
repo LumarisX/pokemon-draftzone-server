@@ -20,7 +20,7 @@ import { DraftRulesLockService, UnlockInput } from "./draft-rules-lock.service";
 import { TierListAccessService } from "./tier-list-access.service";
 import { TierListHistoryService } from "./tier-list-history.service";
 import { TierList, upstreamOf } from "./tier-list.domain";
-import { TierListRepository } from "./tier-list.repository";
+import { TierListRead, TierListRepository } from "./tier-list.repository";
 import { TierListService } from "./tier-list.service";
 import {
   diffStates,
@@ -77,6 +77,7 @@ export class TournamentTierListService {
     leagueSlug: string,
     tournamentSlug: string,
     sub: string,
+    read?: TierListRead,
   ) {
     const tournament = await this.tournamentRepo.findBySlug(
       leagueSlug,
@@ -84,7 +85,9 @@ export class TournamentTierListService {
     );
     assertCan(tournament, sub, "manageSettings");
     const current = tournament.tierListId
-      ? await this.tierListRepo.findById(tournament.tierListId).catch(() => null)
+      ? await this.tierListRepo
+          .findById(tournament.tierListId, read)
+          .catch(() => null)
       : null;
     return { tournament, current };
   }
@@ -376,6 +379,7 @@ export class TournamentTierListService {
       leagueSlug,
       tournamentSlug,
       sub,
+      { fresh: true },
     );
     if (!current?.copiedFrom || current.tournamentId !== tournament.id)
       throw new PDZError(ErrorCodes.VALIDATION.INVALID_PARAMS, {

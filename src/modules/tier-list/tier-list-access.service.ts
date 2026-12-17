@@ -14,7 +14,7 @@ import { can } from "@modules/tournament/tournament-policy";
 import { UserService } from "@modules/user/user.service";
 import { Injectable } from "@nestjs/common";
 import { TierList, TierListAccess, TierListOwner } from "./tier-list.domain";
-import { TierListRepository } from "./tier-list.repository";
+import { TierListRead, TierListRepository } from "./tier-list.repository";
 
 export type OwningLeague = LeagueMembers & {
   id: string;
@@ -50,8 +50,9 @@ export class TierListAccessService {
     idOrSlug: string,
     sub: string | undefined,
     needed: TierListAccess = "view",
+    read?: TierListRead,
   ): Promise<ResolvedTierList> {
-    const tierList = await this.tierListRepo.findById(idOrSlug);
+    const tierList = await this.tierListRepo.findById(idOrSlug, read);
     const resolved = await this.accessTo(tierList, sub);
     if (resolved.access === "none")
       throw new PDZError(ErrorCodes.TIER_LIST.NOT_FOUND);

@@ -1,6 +1,7 @@
 import {
   Tier,
   TierList,
+  TierListContent,
   TierListOwner,
   TierListPokemon,
   TierListPokemonAddon,
@@ -16,7 +17,9 @@ import {
 } from "./tier-list.schema";
 
 export class TierListMapper {
-  static fromDatabase(doc: TierListDocument): TierList {
+  static contentOf(
+    doc: Pick<TierListDocument, "pokemon" | "tiers" | "banned">,
+  ): TierListContent {
     const pokemon = new Map<string, TierListPokemon>();
     for (const [id, data] of doc.pokemon.entries()) {
       pokemon.set(
@@ -39,17 +42,7 @@ export class TierListMapper {
       );
     }
 
-    return new TierList({
-      id: doc._id.toString(),
-      slug: doc.slug,
-      name: doc.name,
-      description: doc.description,
-      createdBy: doc.createdBy,
-      owner: TierListMapper.ownerOf(doc),
-      copiedFrom: doc.copiedFrom?.toString(),
-      copiedFromVersion: doc.copiedFromVersion,
-      tournamentId: doc.tournament?.toString(),
-      retiredAt: doc.retiredAt,
+    return {
       pokemon,
       tiers: doc.tiers.map(
         (tier) =>
@@ -64,6 +57,25 @@ export class TierListMapper {
         moves: [...doc.banned.moves],
         abilities: [...doc.banned.abilities],
       },
+    };
+  }
+
+  static fromDatabase(
+    doc: TierListDocument,
+    content: TierListContent = TierListMapper.contentOf(doc),
+  ): TierList {
+    return new TierList({
+      ...content,
+      id: doc._id.toString(),
+      slug: doc.slug,
+      name: doc.name,
+      description: doc.description,
+      createdBy: doc.createdBy,
+      owner: TierListMapper.ownerOf(doc),
+      copiedFrom: doc.copiedFrom?.toString(),
+      copiedFromVersion: doc.copiedFromVersion,
+      tournamentId: doc.tournament?.toString(),
+      retiredAt: doc.retiredAt,
       format: doc.format,
       ruleset: doc.ruleset,
       visibility: TierListMapper.visibilityOf(doc),
@@ -107,7 +119,7 @@ export class TierListMapper {
     };
   }
 
-  static toTierEntities(tiers: Tier[]): TierEntity[] {
+  static toTierEntities(tiers: readonly Tier[]): TierEntity[] {
     return tiers.map((tier) => ({
       _id: new Types.ObjectId(tier.id),
       name: tier.name,
@@ -117,7 +129,7 @@ export class TierListMapper {
   }
 
   static toPokemonEntityMap(
-    pokemon: Map<string, TierListPokemon>,
+    pokemon: ReadonlyMap<string, TierListPokemon>,
   ): Map<string, TierListPokemonEntity> {
     const entries = new Map<string, TierListPokemonEntity>();
     for (const [id, data] of pokemon.entries()) {

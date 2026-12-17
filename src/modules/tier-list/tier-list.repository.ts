@@ -1,3 +1,5 @@
+import { VersionedCache } from "@core/cache/versioned-cache";
+import { inTransaction } from "@core/database/transaction-runner";
 import { getRuleset } from "@core/data/rulesets/rulesets";
 import { LeagueRole } from "@modules/league/league-access";
 import { PDZError } from "@core/pdz-error";
@@ -6,7 +8,12 @@ import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { toID } from "@pkmn/data";
 import { Model, PipelineStage, Types } from "mongoose";
-import { TierList, TierListAccess, TierListOwner } from "./tier-list.domain";
+import {
+  TierList,
+  TierListAccess,
+  TierListContent,
+  TierListOwner,
+} from "./tier-list.domain";
 import { TierListMapper } from "./tier-list.mapper";
 import {
   ownedByUser,
@@ -91,6 +98,12 @@ const PRESET = { tournament: { $exists: false } };
 const FIRST_VERSION = 1;
 
 const TOP_POKEMON = 8;
+
+export const CACHED_TIER_LISTS = 50;
+
+const WITHOUT_CONTENT = { pokemon: 0, tiers: 0, banned: 0 } as const;
+
+export type TierListRead = { fresh?: boolean };
 
 type PokemonSummary = {
   topPokemon: { id: string; name: string }[];
@@ -183,15 +196,49 @@ function escapeRegex(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function atVersion(version: number) {
+  return version === 0
+    ? { $or: [{ version: 0 }, { version: { $exists: false } }] }
+    : { version };
+}
+
 @Injectable()
 export class TierListRepository {
+  private readonly contents = new VersionedCache<TierListContent | null>(
+    CACHED_TIER_LISTS,
+  );
+
   constructor(
     @InjectModel(TierListEntity.name)
     private readonly tierListModel: Model<TierListDocument>,
   ) {}
 
-  async findById(tierListId: string): Promise<TierList> {
-    return TierListMapper.fromDatabase(await this.findDocument(tierListId));
+  async findById(
+    idOrSlug: string,
+    { fresh = false }: TierListRead = {},
+  ): Promise<TierList> {
+    if (fresh || inTransaction())
+      return TierListMapper.fromDatabase(await this.findDocument(idOrSlug));
+
+    const header = await this.findDocument(idOrSlug, WITHOUT_CONTENT);
+    const content = await this.contents.get(
+      header.id,
+      String(header.version ?? 0),
+      () => this.loadContent(header),
+    );
+    return content
+      ? TierListMapper.fromDatabase(header, content)
+      : this.findById(header.id, { fresh: true });
+  }
+
+  private async loadContent(
+    header: TierListDocument,
+  ): Promise<TierListContent | null> {
+    const doc = await this.tierListModel
+      .findOne({ _id: header._id, ...atVersion(header.version ?? 0) })
+      .select("pokemon tiers banned")
+      .exec();
+    return doc && TierListMapper.contentOf(doc);
   }
 
   async findManyByIds(tierListIds: string[]): Promise<Map<string, TierList>> {
@@ -248,10 +295,15 @@ export class TierListRepository {
     );
   }
 
-  async findDocument(idOrSlug: string): Promise<TierListDocument> {
+  async findDocument(
+    idOrSlug: string,
+    projection?: Record<string, 0 | 1>,
+  ): Promise<TierListDocument> {
     const doc = Types.ObjectId.isValid(idOrSlug)
-      ? await this.tierListModel.findById(idOrSlug).exec()
-      : await this.tierListModel.findOne({ slug: { $eq: idOrSlug } }).exec();
+      ? await this.tierListModel.findById(idOrSlug, projection).exec()
+      : await this.tierListModel
+          .findOne({ slug: { $eq: idOrSlug } }, projection)
+          .exec();
     if (!doc) throw new PDZError(ErrorCodes.TIER_LIST.NOT_FOUND);
     return doc;
   }
@@ -515,13 +567,9 @@ export class TierListRepository {
   }
 
   async saveContent(tierList: TierList, expectedVersion: number): Promise<number> {
-    const versionFilter =
-      expectedVersion === 0
-        ? { $or: [{ version: 0 }, { version: { $exists: false } }] }
-        : { version: expectedVersion };
     const doc = await this.tierListModel
       .findOneAndUpdate(
-        { _id: tierList.id, ...versionFilter },
+        { _id: tierList.id, ...atVersion(expectedVersion) },
         {
           $set: {
             tiers: TierListMapper.toTierEntities(tierList.tiers),

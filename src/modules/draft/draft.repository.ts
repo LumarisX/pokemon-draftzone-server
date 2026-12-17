@@ -31,15 +31,23 @@ export class DraftRepository {
     private readonly tierListRepo: TierListRepository,
   ) {}
 
-  async findTournament(
+  async findTournamentOnly(
     leagueSlug: string,
     tournamentSlug: string,
-  ): Promise<PopulatedTournament> {
+  ): Promise<HostedTournament> {
     const tournament = await this.hostedTournamentRepo.findBySlug(
       leagueSlug,
       tournamentSlug,
     );
     tournament.requireTierList("draft");
+    return tournament;
+  }
+
+  async findTournament(
+    leagueSlug: string,
+    tournamentSlug: string,
+  ): Promise<PopulatedTournament> {
+    const tournament = await this.findTournamentOnly(leagueSlug, tournamentSlug);
     const tierList = await this.tierListRepo.findById(tournament.tierListId);
     return Object.assign(tournament, { tierList }) as PopulatedTournament;
   }

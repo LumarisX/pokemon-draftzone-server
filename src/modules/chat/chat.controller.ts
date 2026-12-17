@@ -3,6 +3,7 @@ import { SkipGlobalThrottle } from "@core/guards/skip-global-throttle.decorator"
 import { UserThrottlerGuard } from "@core/guards/user-throttler.guard";
 import { JwtAuthGuard } from "@modules/auth/jwt-auth.guard";
 import { OptionalAuth } from "@modules/auth/optional-auth.decorator";
+import { GateOnly } from "@modules/tournament/sub-modules/hosted-tournament/tournament-audience.guard";
 import {
   Body,
   Controller,
@@ -83,6 +84,7 @@ export class ChatController {
   }
 
   @Get(":channel")
+  @GateOnly()
   @OptionalAuth()
   @UseGuards(JwtAuthGuard)
   async getMessages(

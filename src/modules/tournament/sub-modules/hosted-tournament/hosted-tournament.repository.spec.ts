@@ -1,3 +1,4 @@
+import { requestHandoff } from "@core/request/request-handoff";
 import { CoachRepository } from "@modules/coach/coach.repository";
 import { LeagueRepository } from "@modules/league/league.repository";
 import { StageRepository } from "@modules/stage/stage.repository";
@@ -76,7 +77,6 @@ describe("HostedTournamentRepository", () => {
 
       expect(tournamentModel.findOne).toHaveBeenCalledWith({
         slug: { $eq: "spring-cup" },
-        league: league._id,
       });
       expect(stageRepo.findManyByIds).toHaveBeenCalledTimes(1);
       expect(stageRepo.findByIdOrNull).not.toHaveBeenCalled();
@@ -85,10 +85,13 @@ describe("HostedTournamentRepository", () => {
     });
 
     it("skips stage ids that no longer exist", async () => {
-      leagueRepo.findBySlug.mockResolvedValue({ _id: new Types.ObjectId() } as any);
+      const league = { _id: new Types.ObjectId() };
+      leagueRepo.findBySlug.mockResolvedValue(league as any);
       const kept = new Types.ObjectId();
       const deleted = new Types.ObjectId();
-      tournamentModel.findOne.mockReturnValue(query(tournamentDoc([kept, deleted])));
+      tournamentModel.findOne.mockReturnValue(
+        query(tournamentDoc([kept, deleted], league._id)),
+      );
       stageRepo.findManyByIds.mockResolvedValue([stage(kept)] as any);
 
       await repo.findBySlug("spring", "spring-cup");
@@ -97,13 +100,86 @@ describe("HostedTournamentRepository", () => {
     });
 
     it("makes no stage query for a tournament without stages", async () => {
-      leagueRepo.findBySlug.mockResolvedValue({ _id: new Types.ObjectId() } as any);
-      tournamentModel.findOne.mockReturnValue(query(tournamentDoc([])));
+      const league = { _id: new Types.ObjectId() };
+      leagueRepo.findBySlug.mockResolvedValue(league as any);
+      tournamentModel.findOne.mockReturnValue(
+        query(tournamentDoc([], league._id)),
+      );
 
       await repo.findBySlug("spring", "spring-cup");
 
       expect(stageRepo.findManyByIds).not.toHaveBeenCalled();
       expect(fromDatabase.mock.calls[0][2]).toEqual([]);
+    });
+
+    it("throws NOT_FOUND for a tournament that belongs to another league", async () => {
+      leagueRepo.findBySlug.mockResolvedValue({ _id: new Types.ObjectId() } as any);
+      tournamentModel.findOne.mockReturnValue(query(tournamentDoc([])));
+
+      await expect(
+        repo.findBySlug("spring", "spring-cup"),
+      ).rejects.toMatchObject({ code: "TRN-006" });
+    });
+  });
+
+  describe("the access check in a request", () => {
+    const inRequest = (run: () => Promise<void>) =>
+      new Promise<void>((resolve, reject) =>
+        requestHandoff({}, {}, () => run().then(resolve, reject)),
+      );
+    const found = (fields: object = {}) => {
+      const league = {
+        _id: new Types.ObjectId(),
+        name: "Spring",
+        owner: "owner",
+      };
+      leagueRepo.findBySlug.mockResolvedValue(league as any);
+      tournamentModel.findOne.mockReturnValue(
+        query({ ...tournamentDoc([], league._id), phase: "matches", ...fields }),
+      );
+    };
+
+    it("hands its tournament to the first load, and reads again after that", () =>
+      inRequest(async () => {
+        found();
+
+        await repo.isCompleted("spring", "spring-cup");
+        await repo.findGatedAudience("spring", "spring-cup");
+        await repo.findBySlug("spring", "spring-cup");
+        expect(tournamentModel.findOne).toHaveBeenCalledTimes(1);
+
+        await repo.findBySlug("spring", "spring-cup");
+        expect(tournamentModel.findOne).toHaveBeenCalledTimes(2);
+      }));
+
+    it("reads only the gate fields when the route asks for that", () =>
+      inRequest(async () => {
+        found();
+
+        await repo.findGatedAudience("spring", "spring-cup", { gateOnly: true });
+
+        expect(tournamentModel.findOne.mock.calls[0][1]).toEqual({
+          league: 1,
+          name: 1,
+          phase: 1,
+          visibility: 1,
+          viewers: 1,
+        });
+      }));
+
+    it.each([
+      ["a public tournament past setup", {}, false],
+      ["a tournament in setup", { phase: "setup" }, true],
+      ["a tournament with no phase", { phase: null }, true],
+      ["a private tournament", { visibility: "private" }, true],
+    ])("gates %s: %#", async (_name, fields, gated) => {
+      for (const gateOnly of [true, false]) {
+        found(fields);
+        const audience = await repo.findGatedAudience("spring", "spring-cup", {
+          gateOnly,
+        });
+        expect(audience !== null).toBe(gated);
+      }
     });
   });
 

@@ -28,7 +28,13 @@ import { UploadsModule } from "@modules/upload/upload.module";
 import { UserModule } from "@modules/user/user.module";
 import { WebhookModule } from "@modules/webhook/webhook.module";
 import { GlobalThrottlerGuard } from "@core/guards/global-throttler.guard";
-import { Logger, Module } from "@nestjs/common";
+import { requestHandoff } from "@core/request/request-handoff";
+import {
+  Logger,
+  MiddlewareConsumer,
+  Module,
+  NestModule,
+} from "@nestjs/common";
 import { ConfigModule, ConfigService } from "@nestjs/config";
 import { APP_GUARD } from "@nestjs/core";
 import { EventEmitterModule } from "@nestjs/event-emitter";
@@ -111,4 +117,8 @@ import { AuthModule } from "./modules/auth/auth.module";
   ],
   providers: [{ provide: APP_GUARD, useClass: GlobalThrottlerGuard }],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(requestHandoff).forRoutes("{*path}");
+  }
+}

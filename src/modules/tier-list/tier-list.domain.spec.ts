@@ -289,7 +289,7 @@ describe("TierList.applyTierUpdate", () => {
       ]),
     ]);
 
-    expect(tierList.banned.abilities.sort()).toEqual(["Lightning Rod", "Static"].sort());
+    expect([...tierList.banned.abilities].sort()).toEqual(["Lightning Rod", "Static"]);
   });
 
   it("leaves banned.moves untouched", () => {
@@ -370,7 +370,7 @@ describe("TierList.applyTierUpdate", () => {
         [{ id: "pikachu", name: "Pikachu", bannedAbilities: ["Lightning Rod"] }],
       );
 
-      expect(tierList.banned.abilities.sort()).toEqual(["Lightning Rod", "Static"].sort());
+      expect([...tierList.banned.abilities].sort()).toEqual(["Lightning Rod", "Static"]);
     });
 
     it("bans nothing when no banned list is sent", () => {

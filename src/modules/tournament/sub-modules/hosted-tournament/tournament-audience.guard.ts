@@ -17,6 +17,10 @@ const ALLOW_PRIVATE = "tournament:allowPrivate";
 
 export const AllowPrivate = () => SetMetadata(ALLOW_PRIVATE, true);
 
+const GATE_ONLY = "tournament:gateOnly";
+
+export const GateOnly = () => SetMetadata(GATE_ONLY, true);
+
 @Injectable()
 export class TournamentAudienceGuard extends AuthGuard("jwt") {
   constructor(
@@ -35,9 +39,14 @@ export class TournamentAudienceGuard extends AuthGuard("jwt") {
     const tournamentSlug = request.params?.["tournamentSlug"];
     if (!leagueSlug || !tournamentSlug) return true;
 
+    const gateOnly = this.reflector.getAllAndOverride<boolean | undefined>(
+      GATE_ONLY,
+      [context.getHandler(), context.getClass()],
+    );
     const audience = await this.tournamentRepo.findGatedAudience(
       leagueSlug,
       tournamentSlug,
+      { gateOnly: gateOnly === true },
     );
     if (!audience) return true;
 

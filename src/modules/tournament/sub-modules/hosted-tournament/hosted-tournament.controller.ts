@@ -36,7 +36,7 @@ import { HostedTournamentService } from "./hosted-tournament.service";
 import { TournamentDeletionService } from "./tournament-deletion.service";
 import { TournamentLifecycleService } from "./tournament-lifecycle.service";
 import { AllowWhileCompleted } from "./tournament-open.guard";
-import { AllowPrivate } from "./tournament-audience.guard";
+import { AllowPrivate, GateOnly } from "./tournament-audience.guard";
 
 @Controller("leagues/:leagueSlug/tournaments")
 export class HostedTournamentController {
@@ -532,6 +532,7 @@ export class HostedTournamentController {
   }
 
   @Get(":tournamentSlug/rules")
+  @GateOnly()
   async getTournamentRules(
     @Param("leagueSlug") leagueSlug: string,
     @Param("tournamentSlug") tournamentSlug: string,

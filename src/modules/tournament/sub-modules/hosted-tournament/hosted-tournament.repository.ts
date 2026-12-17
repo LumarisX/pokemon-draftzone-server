@@ -1,5 +1,6 @@
 import { nullIfNotFound, PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
+import { shareInRequest, takeFromRequest } from "@core/request/request-handoff";
 import { CoachRepository } from "@modules/coach/coach.repository";
 import { LeagueMembers } from "@modules/league/league-access";
 import { LeagueRepository } from "@modules/league/league.repository";
@@ -40,6 +41,20 @@ export type TournamentAudience = {
   visibility: TournamentVisibility;
   viewers: string[];
 };
+
+type TournamentRecord = {
+  league: LeagueDocument;
+  doc: HostedTournamentDocument;
+};
+
+type GatedFields = Pick<
+  HostedTournamentEntity,
+  "name" | "phase" | "visibility" | "viewers"
+> & { _id: Types.ObjectId };
+
+function recordKey(leagueSlug: string, tournamentSlug: string): string {
+  return `tournament:${JSON.stringify([leagueSlug, tournamentSlug])}`;
+}
 
 function phaseIn(phases: readonly TournamentPhase[]) {
   return phases.includes("setup")
@@ -101,18 +116,40 @@ export class HostedTournamentRepository {
   }
 
   private async loadBySlug(leagueSlug: string, tournamentSlug: string) {
-    const league = await this.leagueRepo.findBySlug(leagueSlug);
-
-    const doc = await this.hostedTournamentModel
-      .findOne({ slug: { $eq: tournamentSlug }, league: league._id })
-      .exec();
-    if (!doc)
-      throw new PDZError(ErrorCodes.TOURNAMENT.NOT_FOUND, { tournamentSlug });
+    const checked = await takeFromRequest<TournamentRecord | null>(
+      recordKey(leagueSlug, tournamentSlug),
+    );
+    const { doc, league } =
+      checked ?? (await this.loadRecord(leagueSlug, tournamentSlug));
     const [stages, meta] = await Promise.all([
       this.resolveStages(doc.stages),
       this.resolveTierListMeta(doc.tierList),
     ]);
     return { doc, league, stages, meta };
+  }
+
+  private async loadRecord(
+    leagueSlug: string,
+    tournamentSlug: string,
+  ): Promise<TournamentRecord> {
+    const [league, doc] = await Promise.all([
+      this.leagueRepo.findBySlug(leagueSlug),
+      this.hostedTournamentModel
+        .findOne({ slug: { $eq: tournamentSlug } })
+        .exec(),
+    ]);
+    if (!doc || !league._id.equals(doc.league))
+      throw new PDZError(ErrorCodes.TOURNAMENT.NOT_FOUND, { tournamentSlug });
+    return { league, doc };
+  }
+
+  private shareRecord(
+    leagueSlug: string,
+    tournamentSlug: string,
+  ): Promise<TournamentRecord | null> {
+    return shareInRequest(recordKey(leagueSlug, tournamentSlug), () =>
+      nullIfNotFound(this.loadRecord(leagueSlug, tournamentSlug)),
+    );
   }
 
   async findRulesBySlug(
@@ -138,40 +175,22 @@ export class HostedTournamentRepository {
     leagueSlug: string,
     tournamentSlug: string,
   ): Promise<boolean> {
-    const league = await nullIfNotFound(this.leagueRepo.findBySlug(leagueSlug));
-    if (!league) return false;
-    const doc = await this.hostedTournamentModel
-      .findOne(
-        { slug: { $eq: tournamentSlug }, league: league._id },
-        { archived: 1, completedAt: 1 },
-      )
-      .lean()
-      .exec();
-    return !!doc?.completedAt || doc?.archived === true;
+    const record = await this.shareRecord(leagueSlug, tournamentSlug);
+    return !!record?.doc.completedAt || record?.doc.archived === true;
   }
 
   async findGatedAudience(
     leagueSlug: string,
     tournamentSlug: string,
+    options: { gateOnly?: boolean } = {},
   ): Promise<TournamentAudience | null> {
-    const league = await nullIfNotFound(this.leagueRepo.findBySlug(leagueSlug));
-    if (!league) return null;
-    const doc = await this.hostedTournamentModel
-      .findOne(
-        {
-          slug: { $eq: tournamentSlug },
-          league: league._id,
-          $or: [
-            { phase: "setup" },
-            { phase: null },
-            { visibility: "private" },
-          ],
-        },
-        { _id: 1, name: 1, phase: 1, visibility: 1, viewers: 1 },
-      )
-      .lean()
-      .exec();
-    if (!doc) return null;
+    const record = options.gateOnly
+      ? await this.findGatedFields(leagueSlug, tournamentSlug)
+      : await this.shareRecord(leagueSlug, tournamentSlug);
+    if (!record) return null;
+    const { league, doc } = record;
+    const inSetup = (doc.phase ?? "setup") === "setup";
+    if (!inSetup && doc.visibility !== "private") return null;
     return {
       league,
       leagueName: league.name,
@@ -181,6 +200,24 @@ export class HostedTournamentRepository {
       visibility: doc.visibility ?? "public",
       viewers: (doc.viewers ?? []).map((viewer) => viewer.sub),
     };
+  }
+
+  private async findGatedFields(
+    leagueSlug: string,
+    tournamentSlug: string,
+  ): Promise<{ league: LeagueDocument; doc: GatedFields } | null> {
+    const [league, doc] = await Promise.all([
+      nullIfNotFound(this.leagueRepo.findBySlug(leagueSlug)),
+      this.hostedTournamentModel
+        .findOne(
+          { slug: { $eq: tournamentSlug } },
+          { league: 1, name: 1, phase: 1, visibility: 1, viewers: 1 },
+        )
+        .lean()
+        .exec(),
+    ]);
+    if (!league || !doc || !league._id.equals(doc.league)) return null;
+    return { league, doc };
   }
 
   async addViewer(tournamentId: string, sub: string): Promise<void> {

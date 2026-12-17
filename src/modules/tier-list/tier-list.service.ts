@@ -1,3 +1,4 @@
+import { VersionedCache } from "@core/cache/versioned-cache";
 import { TransactionRunner } from "@core/database/transaction-runner";
 import { getFormat } from "@core/data/formats/formats";
 import { getRuleset } from "@core/data/rulesets/rulesets";
@@ -51,6 +52,7 @@ import {
 import { defaultFormes, isTierRow } from "./tier-list.formes";
 import { TierListMapper } from "./tier-list.mapper";
 import {
+  CACHED_TIER_LISTS,
   normalizeTag,
   TierListRepository,
   TierListSummary,
@@ -165,6 +167,10 @@ export function cloneTierList(tierList: TierList): TierList {
 
 @Injectable()
 export class TierListService {
+  private readonly views = new VersionedCache<TierListView>(
+    CACHED_TIER_LISTS * 2,
+  );
+
   constructor(
     private readonly tierListRepo: TierListRepository,
     private readonly access: TierListAccessService,
@@ -189,7 +195,7 @@ export class TierListService {
       edit ? "edit" : "view",
     );
     const { tierList } = resolved;
-    const view = await this.buildTierView(tierList, edit);
+    const view = await this.tierView(tierList, edit);
 
     return {
       tierList: view.tiers,
@@ -573,7 +579,9 @@ export class TierListService {
     sub: string,
     dto: UpdateTierListDto,
   ) {
-    const resolved = await this.access.resolve(tierListSlug, sub, "edit");
+    const resolved = await this.access.resolve(tierListSlug, sub, "edit", {
+      fresh: true,
+    });
     const { tierList } = resolved;
 
     const working = cloneTierList(tierList);
@@ -687,7 +695,9 @@ export class TierListService {
     version: number,
     input: UnlockInput & { version: number },
   ) {
-    const resolved = await this.access.resolve(tierListSlug, sub, "edit");
+    const resolved = await this.access.resolve(tierListSlug, sub, "edit", {
+      fresh: true,
+    });
     const revision = await this.history.revision(resolved.tierList.id, version);
     const saved = await this.save(resolved, sub, {
       next: revision.state,
@@ -856,7 +866,18 @@ export class TierListService {
     return { official };
   }
 
-  async buildTierView(
+  private tierView(
+    tierList: TierList,
+    withUntiered: boolean,
+  ): Promise<TierListView> {
+    return this.views.get(
+      `${tierList.id}:${withUntiered ? "edit" : "view"}`,
+      `${tierList.version}:${tierList.ruleset.name}`,
+      () => this.buildTierView(tierList, withUntiered),
+    );
+  }
+
+  private async buildTierView(
     tierList: TierList,
     withUntiered: boolean,
   ): Promise<TierListView> {
@@ -928,7 +949,7 @@ export class TierListService {
   private async toPokemonView(
     specie: PDZPokemon,
     data: TierListPokemon,
-    banned: { moves: string[]; abilities: string[] },
+    banned: TierList["banned"],
     pool: ScorePool,
   ): Promise<TierPokemonView> {
     const learnableMoves = await Promise.all(

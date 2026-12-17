@@ -38,23 +38,59 @@ export function updateRosterWithTrades(
   return roster;
 }
 
+type TradesByRound = ReadonlyMap<number, TradeLike[]>;
+
+const NO_TRADES: TradesByRound = new Map();
+
+const approvedTrades = new WeakMap<RosterContext, Map<string, TradesByRound>>();
+
+function plainSide(side: TradeLike["side1"]): TradeLike["side1"] {
+  return {
+    team: side.team,
+    pokemon: side.pokemon.map(({ id, addons }) => ({
+      id,
+      ...(addons ? { addons: [...addons] } : {}),
+    })),
+  };
+}
+
+function indexApprovedTrades(
+  context: RosterContext,
+): Map<string, TradesByRound> {
+  const byTeam = new Map<string, Map<number, TradeLike[]>>();
+  for (const trade of context.trades) {
+    if (trade.status !== "APPROVED") continue;
+    const round = tradeRoundIndex(trade, context.rounds);
+    const plain: TradeLike = {
+      side1: plainSide(trade.side1),
+      side2: plainSide(trade.side2),
+      timestamp: trade.timestamp,
+      status: trade.status,
+    };
+    const teamIds = new Set([
+      getTradeTeamId(plain.side1.team),
+      getTradeTeamId(plain.side2.team),
+    ]);
+    for (const teamId of teamIds) {
+      if (!teamId) continue;
+      const byRound = byTeam.get(teamId) ?? new Map<number, TradeLike[]>();
+      byRound.set(round, [...(byRound.get(round) ?? []), plain]);
+      byTeam.set(teamId, byRound);
+    }
+  }
+  return byTeam;
+}
+
 function approvedTradesByRound(
   team: PopulatedTeam,
   context: RosterContext,
-): Map<number, TradeLike[]> {
-  const teamIdString = team._id.toString();
-  const byRound = new Map<number, TradeLike[]>();
-  for (const trade of context.trades) {
-    if (trade.status !== "APPROVED") continue;
-    if (
-      getTradeTeamId(trade.side1.team) !== teamIdString &&
-      getTradeTeamId(trade.side2.team) !== teamIdString
-    )
-      continue;
-    const round = tradeRoundIndex(trade, context.rounds);
-    byRound.set(round, [...(byRound.get(round) ?? []), trade]);
+): TradesByRound {
+  let byTeam = approvedTrades.get(context);
+  if (!byTeam) {
+    byTeam = indexApprovedTrades(context);
+    approvedTrades.set(context, byTeam);
   }
-  return byRound;
+  return byTeam.get(team._id.toString()) ?? NO_TRADES;
 }
 
 function pickLogRoster(team: PopulatedTeam) {

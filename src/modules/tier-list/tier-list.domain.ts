@@ -122,6 +122,15 @@ export type ClientTierInput = {
   pokemon: ClientTierPokemonInput[];
 };
 
+export type TierListContent = {
+  readonly pokemon: ReadonlyMap<string, TierListPokemon>;
+  readonly tiers: readonly Tier[];
+  readonly banned: {
+    readonly moves: readonly string[];
+    readonly abilities: readonly string[];
+  };
+};
+
 export class TierList {
   id: string;
   slug: string;
@@ -133,9 +142,9 @@ export class TierList {
   copiedFromVersion?: number;
   tournamentId?: string;
   retiredAt?: Date;
-  pokemon: Map<string, TierListPokemon>;
-  tiers: Tier[];
-  banned: { moves: string[]; abilities: string[] };
+  pokemon: TierListContent["pokemon"];
+  tiers: TierListContent["tiers"];
+  banned: TierListContent["banned"];
   format: Format;
   ruleset: Ruleset;
   visibility: TierListVisibility;
@@ -158,9 +167,9 @@ export class TierList {
     copiedFromVersion?: number;
     tournamentId?: string;
     retiredAt?: Date;
-    pokemon: Map<string, TierListPokemon>;
-    tiers: Tier[];
-    banned: { moves: string[]; abilities: string[] };
+    pokemon: TierListContent["pokemon"];
+    tiers: TierListContent["tiers"];
+    banned: TierListContent["banned"];
     format: string;
     ruleset: string;
     visibility?: TierListVisibility;

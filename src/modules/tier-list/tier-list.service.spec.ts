@@ -178,6 +178,58 @@ describe("TierListService", () => {
       ).resolves.toBeDefined();
     });
 
+    describe("reusing a built view", () => {
+      const named = (name: string, version: number, ruleset = "Gen9 NatDex") =>
+        buildTierList({
+          version,
+          ruleset,
+          tiers: [new Tier({ id: tierId("S"), name: "S", cost: 30 })],
+          pokemon: new Map([
+            ["pikachu", new TierListPokemon({ name, tierId: tierId("S") })],
+          ]),
+        });
+      const read = async (edit = false) =>
+        (await service.getTierList("tierlist-1", "auth0|owner", edit)).tierList;
+
+      it("hands back the same view while the version is unchanged", async () => {
+        tierListRepo.findById.mockImplementation(async () => named("Sparky", 3));
+        expect(await read()).toBe(await read());
+      });
+
+      it("shows an edit on the very next request", async () => {
+        tierListRepo.findById.mockResolvedValueOnce(named("Sparky", 3));
+        tierListRepo.findById.mockResolvedValueOnce(named("Zappy", 4));
+        expect((await read())[0].pokemon[0].name).toBe("Sparky");
+        expect((await read())[0].pokemon[0].name).toBe("Zappy");
+      });
+
+      it("rebuilds when the ruleset changes", async () => {
+        tierListRepo.findById.mockResolvedValueOnce(named("Sparky", 3));
+        tierListRepo.findById.mockResolvedValueOnce(named("Sparky", 3, "Paldea Dex"));
+        expect(await read()).not.toBe(await read());
+      });
+
+      it("keeps the editor's view apart from the reader's", async () => {
+        tierListRepo.findById.mockImplementation(async () => named("Sparky", 3));
+        await read();
+        const editing = await service.getTierList("tierlist-1", "auth0|owner", true);
+        const reading = await service.getTierList("tierlist-1", "auth0|owner", false);
+        expect(editing.untiered).toBeDefined();
+        expect(reading.untiered).toBeUndefined();
+      });
+
+      it("still refuses someone who loses access", async () => {
+        tierListRepo.findById.mockResolvedValueOnce(named("Sparky", 3));
+        await read();
+        const hidden = named("Sparky", 3);
+        hidden.visibility = "private";
+        tierListRepo.findById.mockResolvedValueOnce(hidden);
+        await expect(
+          service.getTierList("tierlist-1", "auth0|stranger", false),
+        ).rejects.toMatchObject({ code: "LR-TIER-001" });
+      });
+    });
+
     it("assembles the tier list view with tiered Pokemon mapped to their stored display name", async () => {
       const tierList = buildTierList({
         tiers: [new Tier({ id: tierId("S"), name: "S", cost: 30 })],
@@ -523,7 +575,7 @@ describe("TierListService", () => {
 
       const result = await service.getSettings("tierlist-1", "auth0|owner");
 
-      expect(tierListRepo.findById).toHaveBeenCalledWith("tierlist-1");
+      expect(tierListRepo.findById).toHaveBeenCalledWith("tierlist-1", undefined);
       expect(result).toEqual({
         ...TierListMapper.toSettingsPayload(tierList),
         access: "manage",
@@ -709,7 +761,11 @@ describe("TierListService", () => {
 
       it("refuses it when both people repriced the same tier", async () => {
         const theirs = listWith(6, { garchomp: "S", kingambit: "A" });
-        theirs.tiers[1] = new Tier({ id: tierId("A"), name: "A", cost: 18 });
+        theirs.tiers = [
+          theirs.tiers[0],
+          new Tier({ id: tierId("A"), name: "A", cost: 18 }),
+          ...theirs.tiers.slice(2),
+        ];
         tierListRepo.findById.mockResolvedValue(theirs);
 
         await expect(

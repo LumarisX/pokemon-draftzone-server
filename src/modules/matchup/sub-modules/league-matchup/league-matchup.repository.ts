@@ -7,6 +7,7 @@ import { Model, Types } from "mongoose";
 import {
   LeagueMatchupDocument,
   LeagueMatchupEntity,
+  PokemonResultStatsEntity,
 } from "./league-matchup.schema";
 
 const TEAM_POPULATE = [
@@ -19,6 +20,77 @@ const TEAM_POPULATE = [
     populate: [{ path: "primaryCoach" }, { path: "coaches" }],
   },
 ];
+
+const NAMED_TEAM = {
+  select: "teamName slug logo primaryCoach",
+  populate: [{ path: "primaryCoach", select: "name" }],
+};
+
+const ROSTER_TEAM = {
+  select:
+    "teamName slug logo draftId primaryCoach pickLog.pokemon.id pickLog.addons",
+  populate: [
+    { path: "primaryCoach", select: "name" },
+    { path: "coaches", select: "auth0Id role leftAt teamId" },
+  ],
+};
+
+const WITHOUT_PRIVATE_TEXT = [
+  "-side1.notes",
+  "-side1.paste",
+  "-side2.notes",
+  "-side2.paste",
+  "-report.results",
+  "-report.side1Paste",
+  "-report.side2Paste",
+].join(" ");
+
+const ONE_BATCH = 1000;
+
+type StoredStats = Map<string, PokemonResultStatsEntity>;
+
+export type MatchupView = LeagueMatchupEntity & { _id: Types.ObjectId };
+
+function bothSides(team: typeof NAMED_TEAM | typeof ROSTER_TEAM) {
+  return [
+    { path: "side1.team", ...team },
+    { path: "side2.team", ...team },
+  ];
+}
+
+function statsView(stored: unknown): StoredStats {
+  const entries = Object.entries(
+    (stored ?? {}) as Record<string, PokemonResultStatsEntity>,
+  );
+  return new Map(
+    entries.map(([id, { status, kills }]) => [
+      id,
+      {
+        ...(kills
+          ? {
+              kills: {
+                direct: kills.direct,
+                indirect: kills.indirect,
+                teammate: kills.teammate,
+              },
+            }
+          : {}),
+        status,
+      },
+    ]),
+  );
+}
+
+function matchupView(stored: MatchupView): MatchupView {
+  return {
+    ...stored,
+    results: (stored.results ?? []).map((result) => ({
+      ...result,
+      side1: { ...result.side1, pokemon: statsView(result.side1.pokemon) },
+      side2: { ...result.side2, pokemon: statsView(result.side2.pokemon) },
+    })),
+  };
+}
 
 function withSlugs<T extends Partial<LeagueMatchupEntity>>(docs: T[]): T[] {
   return docs.map((doc) => (doc.slug ? doc : { ...doc, slug: generateSlug() }));
@@ -112,6 +184,7 @@ export class LeagueMatchupRepository {
       .find({ stage: { $in: stageIds } })
       .select("stage slug round position label")
       .sort({ _id: 1 })
+      .batchSize(ONE_BATCH)
       .lean();
   }
 
@@ -141,10 +214,10 @@ export class LeagueMatchupRepository {
     stageIds: (Types.ObjectId | string)[],
     roundIds: (Types.ObjectId | string)[],
     options?: { teamIds?: (Types.ObjectId | string)[] },
-  ) {
+  ): Promise<MatchupView[]> {
     if (stageIds.length === 0 || roundIds.length === 0) return [];
     const hasTeamFilter = options?.teamIds && options.teamIds.length > 0;
-    return this.matchupModel
+    const matchups = await this.matchupModel
       .find({
         stage: { $in: stageIds },
         round: { $in: roundIds },
@@ -157,18 +230,22 @@ export class LeagueMatchupRepository {
             }
           : undefined),
       })
+      .select(WITHOUT_PRIVATE_TEXT)
       .sort({ _id: 1 })
-      .populate(TEAM_POPULATE)
+      .batchSize(ONE_BATCH)
+      .populate(bothSides(ROSTER_TEAM))
+      .lean<MatchupView[]>()
       .exec();
+    return matchups.map(matchupView);
   }
 
   async findByStages(
     stageIds: (Types.ObjectId | string)[],
     options?: { teamIds?: (Types.ObjectId | string)[] },
-  ) {
+  ): Promise<MatchupView[]> {
     if (stageIds.length === 0) return [];
     const hasTeamFilter = options?.teamIds && options.teamIds.length > 0;
-    return this.matchupModel
+    const matchups = await this.matchupModel
       .find({
         stage: { $in: stageIds },
         ...(hasTeamFilter
@@ -180,9 +257,13 @@ export class LeagueMatchupRepository {
             }
           : undefined),
       })
+      .select(WITHOUT_PRIVATE_TEXT)
       .sort({ _id: 1 })
-      .populate(TEAM_POPULATE)
+      .batchSize(ONE_BATCH)
+      .populate(bothSides(NAMED_TEAM))
+      .lean<MatchupView[]>()
       .exec();
+    return matchups.map(matchupView);
   }
 
   async findScoringByStages(
@@ -387,6 +468,7 @@ export class LeagueMatchupRepository {
       .find({ stage: { $in: stageIds } })
       .select("winner advances side1.slot side1.team side2.slot side2.team")
       .sort({ _id: 1 })
+      .batchSize(ONE_BATCH)
       .lean();
   }
 

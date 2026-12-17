@@ -541,7 +541,7 @@ export class DraftService {
   }
 
   async listPools(leagueSlug: string, tournamentSlug: string, sub: string) {
-    const tournament = await this.draftRepo.findTournament(
+    const tournament = await this.draftRepo.findTournamentOnly(
       leagueSlug,
       tournamentSlug,
     );

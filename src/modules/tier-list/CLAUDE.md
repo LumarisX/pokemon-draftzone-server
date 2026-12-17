@@ -32,6 +32,13 @@ otherwise it is refused (`LR-TIER-005`, `details.conflicts` names the clashes). 
 importer (`import/`) parses pasted sheets, detects the layout and matches names; nothing is
 written until the client saves the reviewed result.
 
+**Content is cached in memory by version** (2026-12-17): `TierListRepository.findById` reads
+settings from the database every time and reuses tiers, Pokémon and bans while `version` is
+unchanged; `TierListService` keeps the built view the same way, also keyed by ruleset. So
+every write to `tiers`, `pokemon` or `banned`, scripts included, must bump `version` (or the
+server must restart). Never change a loaded list's content in place, only replace it. A path
+that saves content loads with `{ fresh: true }`; reads inside a transaction skip the cache.
+
 **Banned and Untiered are built-in groups, never tiers** (2026-12-01): banned is the
 per-Pokémon `banned` flag, untiered is no `tierId`. Nothing reads a tier's name: `GET`
 returns `tierList` (custom tiers only), `banned` and, in edit mode, `untiered`; saves send

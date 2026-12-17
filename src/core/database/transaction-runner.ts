@@ -1,6 +1,13 @@
 import { Injectable } from "@nestjs/common";
 import { InjectConnection } from "@nestjs/mongoose";
+import { AsyncLocalStorage } from "async_hooks";
 import { Connection } from "mongoose";
+
+const running = new AsyncLocalStorage<true>();
+
+export function inTransaction(): boolean {
+  return running.getStore() === true;
+}
 
 @Injectable()
 export class TransactionRunner {
@@ -9,6 +16,6 @@ export class TransactionRunner {
   }
 
   run<T>(work: () => Promise<T>): Promise<T> {
-    return this.connection.transaction(() => work());
+    return this.connection.transaction(() => running.run(true, work));
   }
 }
