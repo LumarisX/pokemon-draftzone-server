@@ -11,6 +11,7 @@ import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-mat
 import {
   LeagueMatchupDocument,
   MatchResultEntity,
+  playedAtAfter,
   PokemonResultStatsEntity,
 } from "@modules/matchup/sub-modules/league-matchup/league-matchup.schema";
 import { PDZPokemon } from "@modules/pokemon/pokemon.domain";
@@ -418,6 +419,7 @@ export class StageService {
       matchupDoc.side2.score = score.team2;
       matchupDoc.side1.paste = side1Paste;
       matchupDoc.side2.paste = side2Paste;
+      matchupDoc.playedAt = playedAtAfter(matchupDoc, submittedAt);
       matchupDoc.winner = winner;
       matchupDoc.forfeit = dto.forfeit ?? false;
       matchupDoc.forfeitReason = dto.forfeit ? notes : undefined;
@@ -517,6 +519,7 @@ export class StageService {
     matchupDoc.side2.score = report.side2Score ?? 0;
     matchupDoc.side1.paste = report.side1Paste ?? matchupDoc.side1.paste;
     matchupDoc.side2.paste = report.side2Paste ?? matchupDoc.side2.paste;
+    matchupDoc.playedAt = playedAtAfter(matchupDoc, report.submittedAt);
     matchupDoc.winner =
       report.winner ??
       this.tallyWinner({

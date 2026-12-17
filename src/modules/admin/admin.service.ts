@@ -5,13 +5,12 @@ import { ResetDisplayNameDto } from "./admin.dto";
 import {
   AdminRepository,
   AgeSegment,
-  BucketCount,
-  BucketUnit,
   EngagementSegment,
   KeyedCount,
   ProviderCount,
   SettingsDistributions,
 } from "./admin.repository";
+import { BucketCount, BucketUnit, fillGaps } from "./domain/time-buckets";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -126,31 +125,4 @@ function orderAndFill<K extends string>(
 ): KeyedCount<K>[] {
   const byKey = new Map(rows.map((r) => [r.key, r.count]));
   return order.map((key) => ({ key, count: byKey.get(key) ?? 0 }));
-}
-
-function nextBucket(date: Date, unit: BucketUnit): Date {
-  const d = new Date(date);
-  if (unit === "day") d.setUTCDate(d.getUTCDate() + 1);
-  else if (unit === "week") d.setUTCDate(d.getUTCDate() + 7);
-  else d.setUTCMonth(d.getUTCMonth() + 1);
-  return d;
-}
-
-function fillGaps(rows: BucketCount[], unit: BucketUnit): BucketCount[] {
-  if (rows.length <= 1) return rows;
-
-  const byTime = new Map(rows.map((r) => [r.date.getTime(), r.count]));
-  const end = rows[rows.length - 1].date.getTime();
-  const filled: BucketCount[] = [];
-
-  let cursor = new Date(rows[0].date);
-  let guard = 0;
-  while (cursor.getTime() <= end && guard++ < 100_000) {
-    filled.push({
-      date: new Date(cursor),
-      count: byTime.get(cursor.getTime()) ?? 0,
-    });
-    cursor = nextBucket(cursor, unit);
-  }
-  return filled;
 }

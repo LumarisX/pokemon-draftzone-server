@@ -16,6 +16,7 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { AdminAccountService } from "./admin-account.service";
+import { AdminLeagueService } from "./admin-league.service";
 import {
   AccountNoteDto,
   AccountSearchDto,
@@ -24,9 +25,16 @@ import {
   TransferAccountDto,
 } from "./admin.dto";
 import { AdminService } from "./admin.service";
-import { BucketUnit } from "./admin.repository";
+import { BUCKET_UNITS, BucketUnit } from "./domain/time-buckets";
 
-const BUCKETS: BucketUnit[] = ["day", "week", "month"];
+function parseBucket(bucket: string): BucketUnit {
+  if (!BUCKET_UNITS.includes(bucket as BucketUnit)) {
+    throw new BadRequestException(
+      `bucket must be one of: ${BUCKET_UNITS.join(", ")}`,
+    );
+  }
+  return bucket as BucketUnit;
+}
 
 @Controller("admin")
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -36,6 +44,7 @@ export class AdminController {
     private readonly adminService: AdminService,
     private readonly chatReports: ChatReportService,
     private readonly accounts: AdminAccountService,
+    private readonly leagues: AdminLeagueService,
   ) {}
 
   @Post("users/reset-display-name")
@@ -124,11 +133,16 @@ export class AdminController {
 
   @Get("users/time-series")
   getTimeSeries(@Query("bucket") bucket = "day") {
-    if (!BUCKETS.includes(bucket as BucketUnit)) {
-      throw new BadRequestException(
-        `bucket must be one of: ${BUCKETS.join(", ")}`,
-      );
-    }
-    return this.adminService.getTimeSeries(bucket as BucketUnit);
+    return this.adminService.getTimeSeries(parseBucket(bucket));
+  }
+
+  @Get("leagues")
+  getLeagueOverview(@User() sub: string) {
+    return this.leagues.overview(sub);
+  }
+
+  @Get("leagues/time-series")
+  getLeagueTimeSeries(@Query("bucket") bucket = "week") {
+    return this.leagues.timeSeries(parseBucket(bucket));
   }
 }

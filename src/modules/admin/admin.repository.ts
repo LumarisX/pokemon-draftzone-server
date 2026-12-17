@@ -2,15 +2,9 @@ import { UserDocument, UserEntity } from "@modules/user/user.schema";
 import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model } from "mongoose";
-
-export type BucketUnit = "day" | "week" | "month";
+import { BucketCount, BucketUnit } from "./domain/time-buckets";
 
 export type LoginProvider = "google" | "discord" | "auth0" | "other";
-
-export interface BucketCount {
-  date: Date;
-  count: number;
-}
 
 export interface ProviderCount {
   provider: LoginProvider;
@@ -123,7 +117,6 @@ export class AdminRepository {
     return rows.map((row) => ({ provider: row._id, count: row.count }));
   }
 
-  /** Users grouped into mutually-exclusive recency buckets by `lastLogin`. */
   async engagementSegments(): Promise<KeyedCount<EngagementSegment>[]> {
     const now = Date.now();
     const d7 = new Date(now - 7 * DAY_MS);
@@ -154,7 +147,6 @@ export class AdminRepository {
     return rows.map((row) => ({ key: row._id, count: row.count }));
   }
 
-  /** Users grouped into account-age buckets by `joined`. */
   async accountAgeSegments(): Promise<KeyedCount<AgeSegment>[]> {
     const now = Date.now();
     const d30 = new Date(now - 30 * DAY_MS);

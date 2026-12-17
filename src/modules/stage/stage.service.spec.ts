@@ -576,6 +576,31 @@ describe("StageService", () => {
       expect(advancement.applyToTournament).toHaveBeenCalledWith(TOURNAMENT_ID);
     });
 
+    it("keeps when a match was first played through later edits", async () => {
+      const record = (matchup: { slug: string }) =>
+        service.submitMatchupReport(
+          "league-1",
+          "tournament-1",
+          matchup.slug,
+          "auth0|owner",
+          twoNil,
+        );
+      const decided = new Date("2026-01-05T00:00:00Z");
+
+      const fresh = setup();
+      const before = Date.now();
+      await record(fresh);
+      expect(fresh.playedAt.getTime()).toBeGreaterThanOrEqual(before);
+
+      const older = setup({ winner: "side2", updatedAt: decided });
+      await record(older);
+      expect(older.playedAt).toEqual(decided);
+
+      const stamped = setup({ winner: "side2", playedAt: decided });
+      await record(stamped);
+      expect(stamped.playedAt).toEqual(decided);
+    });
+
     it("refuses a coach's forfeit with no reason", async () => {
       const matchup = setup();
 

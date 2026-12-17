@@ -16,9 +16,11 @@ const ROUTES: [keyof AdminController, RequestMethod, string][] = [
   ["undoAccountTransfer", RequestMethod.POST, "accounts/transfer/undo"],
   ["describeAccount", RequestMethod.GET, "accounts/:profileId"],
   ["resetDisplayName", RequestMethod.POST, "users/reset-display-name"],
+  ["getLeagueOverview", RequestMethod.GET, "leagues"],
+  ["getLeagueTimeSeries", RequestMethod.GET, "leagues/time-series"],
 ];
 
-describe("AdminController account routes", () => {
+describe("AdminController routes", () => {
   it.each(ROUTES)("%s is %s %s", (handler, method, path) => {
     const target = AdminController.prototype[handler] as unknown as object;
 
@@ -45,7 +47,12 @@ describe("AdminController account routes", () => {
       undoTransfer: jest.fn().mockResolvedValue({ undone: true }),
       describe: jest.fn().mockResolvedValue({ profileId: "a" }),
     };
-    const controller = new AdminController({} as any, {} as any, accounts as any);
+    const controller = new AdminController(
+      {} as any,
+      {} as any,
+      accounts as any,
+      {} as any,
+    );
     const note = { profileId: "a", note: "n" };
     const transfer = {
       newAccountProfileId: "b",

@@ -214,6 +214,9 @@ export class LeagueMatchupEntity {
   @Prop()
   scheduledDate?: Date;
 
+  @Prop()
+  playedAt?: Date;
+
   @Prop({ type: String, enum: MATCH_WINNERS })
   winner?: LeagueMatchupWinner;
 
@@ -231,9 +234,19 @@ export class LeagueMatchupEntity {
 
   @Prop({ type: MatchupReportSchema })
   report?: MatchupReportEntity;
+
+  updatedAt?: Date;
 }
 
-export const LeagueMatchupSchema = SchemaFactory.createForClass(
+export function playedAtAfter(
+  matchup: Pick<LeagueMatchupEntity, "playedAt" | "winner" | "updatedAt">,
+  submittedAt: Date,
+): Date {
+  if (matchup.playedAt) return matchup.playedAt;
+  return (matchup.winner && matchup.updatedAt) || submittedAt;
+}
+
+export const LeagueMatchupSchema =SchemaFactory.createForClass(
   LeagueMatchupEntity,
 );
 
