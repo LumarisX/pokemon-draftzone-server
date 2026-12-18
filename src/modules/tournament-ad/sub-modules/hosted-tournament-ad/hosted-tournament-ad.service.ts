@@ -24,7 +24,9 @@ export class HostedTournamentAdService {
   async getHostedTournamentAds() {
     const docs = await this.hostedTournamentModel
       .find({
-        "adSettings.advertise": true,
+        advertised: true,
+        visibility: "public",
+        phase: { $nin: ["setup", null] },
         archived: { $ne: true },
         completedAt: null,
         signUpDeadline: { $gt: new Date() },

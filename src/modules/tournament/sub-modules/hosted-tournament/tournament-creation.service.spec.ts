@@ -57,7 +57,8 @@ function buildSource(overrides: Record<string, unknown> = {}) {
     discordSettings: { guildId: "guild" },
     signUpToken: "secret",
     signUpAccess: "invite",
-    adSettings: { advertise: true, platforms: ["showdown"] },
+    advertised: true,
+    adSettings: { platforms: ["showdown"] },
     ...overrides,
   } as any;
 }
@@ -318,9 +319,10 @@ describe("TournamentCreationService", () => {
         pointTotal: 100,
         tierRequirements: [{ tierId, required: 1 }],
         signUpAccess: "closed",
-        adSettings: { advertise: false, platforms: ["showdown"] },
+        adSettings: { platforms: ["showdown"] },
       }),
     );
+    expect(created).not.toHaveProperty("advertised");
     expect(created).not.toHaveProperty("discordSettings");
     expect(created).not.toHaveProperty("signUpToken");
   });

@@ -63,9 +63,7 @@ export function carriedSettings(
     prizeSplit: source.prizeSplit,
     matchSettings: source.matchSettings,
     draftClock: source.draftClock,
-    adSettings: source.adSettings
-      ? { ...source.adSettings, advertise: false }
-      : undefined,
+    adSettings: source.adSettings,
   };
 }
 

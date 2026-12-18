@@ -80,7 +80,6 @@ describe("ExternalTournamentRepository", () => {
       await repository.create(tournament);
 
       expect(save).toHaveBeenCalledTimes(2);
-      // The retry must carry a different slug, otherwise it just collides again.
       expect(tournament.slug).not.toBe("ppdl");
       expect(tournament.slug).toMatch(/^[0-9A-Za-z]{8}$/);
     });
@@ -91,7 +90,6 @@ describe("ExternalTournamentRepository", () => {
       const promise = repository.create(tournament);
       await expect(promise).rejects.toBeInstanceOf(PDZError);
       await promise.catch((error: PDZError) => {
-        // Not DR-011: a collision here is chance, not a name the user already used.
         expect(error.code).toBe("DR-012");
         expect(error.getStatus()).toBe(500);
       });
@@ -151,10 +149,22 @@ describe("ExternalTournamentRepository", () => {
   });
 
   describe("updateBySlugAndOwner", () => {
+    it("throws DRAFT.NOT_FOUND instead of creating a tournament the caller does not own", async () => {
+      findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(null),
+      });
+
+      await expect(
+        repository.updateBySlugAndOwner("someone-elses", "owner", tournament),
+      ).rejects.toMatchObject({ code: ErrorCodes.DRAFT.NOT_FOUND.code });
+      expect(findOneAndUpdate).toHaveBeenCalledWith(
+        { owner: "owner", slug: "someone-elses" },
+        expect.anything(),
+        { returnDocument: "after" },
+      );
+    });
+
     it("rethrows a duplicate-key error rather than reinterpreting it", async () => {
-      // The filter and the upserted doc share owner+slug, so the unique index
-      // can only reject something the filter would have matched — reaching
-      // here means a genuine fault, not a name the user already used.
       const duplicate = duplicateKeyError();
       findOneAndUpdate.mockReturnValue({
         exec: jest.fn().mockRejectedValue(duplicate),

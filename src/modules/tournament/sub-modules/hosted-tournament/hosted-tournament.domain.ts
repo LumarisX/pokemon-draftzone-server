@@ -170,18 +170,15 @@ export class TournamentDiscordSettings {
 }
 
 export class TournamentAdSettings {
-  advertise: boolean;
   skillLevelRange?: { from: string; to: string };
   prizeValue?: "0" | "1" | "2" | "3" | "4";
   platforms: string[];
 
   constructor(props: {
-    advertise: boolean;
     skillLevelRange?: { from: string; to: string };
     prizeValue?: "0" | "1" | "2" | "3" | "4";
     platforms?: string[];
   }) {
-    this.advertise = props.advertise;
     this.skillLevelRange = props.skillLevelRange;
     this.prizeValue = props.prizeValue;
     this.platforms = props.platforms ?? [];

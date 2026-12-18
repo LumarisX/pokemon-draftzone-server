@@ -39,16 +39,16 @@ export class TeambuilderTeamRepository {
     return this.teamModel.create({ ...data, userSub });
   }
 
-  async upsertBySlug(
+  async updateBySlug(
     userSub: string,
     slug: string,
     data: Omit<TeambuilderTeamEntity, "slug" | "userSub">,
-  ): Promise<TeambuilderTeamDocument> {
+  ): Promise<TeambuilderTeamDocument | null> {
     return this.teamModel
       .findOneAndUpdate(
         { userSub, slug },
-        { $set: { ...data, userSub, slug } },
-        { new: true, upsert: true, setDefaultsOnInsert: true },
+        { $set: data },
+        { returnDocument: "after" },
       )
       .exec();
   }

@@ -126,10 +126,7 @@ export class ExternalTournamentRepository {
       .findOneAndUpdate(
         { owner: owner, slug },
         ExternalTournamentMapper.toDatabasePayload(tournament),
-        {
-          returnDocument: "after",
-          upsert: true,
-        },
+        { returnDocument: "after" },
       )
       .exec();
     if (!tournamentDoc) throw new PDZError(ErrorCodes.DRAFT.NOT_FOUND);

@@ -390,6 +390,32 @@ describe("ProfileService public profiles", () => {
     expect(profile!.career.seasons).toBe(1);
   });
 
+  it("hides a blind draft's picks from everyone but the coach", async () => {
+    seasons.hosted.mockResolvedValue({
+      tournaments: [
+        season({
+          teamId: "team-blind",
+          phase: "drafting",
+          completedAt: null,
+          completedByOrganizer: false,
+          outcome: null,
+          picksBlind: true,
+        }),
+      ],
+      organizing: [],
+    });
+
+    const stranger = await service.getPublicProfile(PROFILE_ID, STRANGER);
+    const signedOut = await service.getPublicProfile(PROFILE_ID, undefined);
+    const owner = await service.getPublicProfile(PROFILE_ID, OWNER);
+
+    expect(stranger.profile!.current[0].pokemon).toEqual([]);
+    expect(signedOut.profile!.current[0].pokemon).toEqual([]);
+    expect(owner.profile!.current[0].pokemon).toEqual([
+      { id: "pikachu", name: "Pikachu" },
+    ]);
+  });
+
   it("leaves dropped teams and tournaments the visitor cannot see out of current", async () => {
     seasons.hosted.mockResolvedValue({
       tournaments: [

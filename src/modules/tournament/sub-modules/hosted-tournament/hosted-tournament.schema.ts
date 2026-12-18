@@ -264,9 +264,6 @@ export const TournamentAdSkillLevelRangeSchema = SchemaFactory.createForClass(
 
 @Schema({ _id: false })
 export class TournamentAdSettingsEntity {
-  @Prop({ required: true, default: false })
-  advertise!: boolean;
-
   @Prop({ type: TournamentAdSkillLevelRangeSchema })
   skillLevelRange?: TournamentAdSkillLevelRangeEntity;
 
@@ -562,7 +559,7 @@ export const HostedTournamentSchema = SchemaFactory.createForClass(
   HostedTournamentEntity,
 );
 
-HostedTournamentSchema.index({ "adSettings.advertise": 1, signUpDeadline: 1 });
+HostedTournamentSchema.index({ advertised: 1, signUpDeadline: 1 });
 
 const clearTournamentReads = () => tournamentReadCache.clear();
 HostedTournamentSchema.post("save", clearTournamentReads);

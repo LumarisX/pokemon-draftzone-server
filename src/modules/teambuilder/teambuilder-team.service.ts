@@ -59,11 +59,14 @@ export class TeambuilderTeamService {
     slug: string,
     dto: SaveTeamDto,
   ): Promise<TeamView> {
-    const team = await this.teamRepo.upsertBySlug(
+    const team = await this.teamRepo.updateBySlug(
       userSub,
       slug,
       this.toEntity(dto),
     );
+    if (!team) {
+      throw new PDZError(ErrorCodes.TEAMBUILDER.TEAM_NOT_FOUND, { slug });
+    }
     return this.toView(team);
   }
 

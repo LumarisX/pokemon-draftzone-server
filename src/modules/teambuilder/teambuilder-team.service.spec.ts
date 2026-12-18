@@ -1,3 +1,4 @@
+import { ErrorCodes } from "@core/pdz-error-codes";
 import { SaveTeamDto } from "./teambuilder-team.dto";
 import { TeambuilderTeamRepository } from "./teambuilder-team.repository";
 import { TeambuilderTeamService } from "./teambuilder-team.service";
@@ -44,7 +45,7 @@ describe("TeambuilderTeamService", () => {
       create: jest.fn(),
       findByContext: jest.fn(),
       findBySlug: jest.fn(),
-      upsertBySlug: jest.fn(),
+      updateBySlug: jest.fn(),
       deleteBySlug: jest.fn(),
     } as unknown as jest.Mocked<TeambuilderTeamRepository>;
     service = new TeambuilderTeamService(repo);
@@ -113,12 +114,12 @@ describe("TeambuilderTeamService", () => {
         sets: [setDto()],
       }) as unknown as SaveTeamDto;
 
-    it("upserts under the caller's sub", async () => {
-      repo.upsertBySlug.mockResolvedValue(teamDoc());
+    it("updates under the caller's sub", async () => {
+      repo.updateBySlug.mockResolvedValue(teamDoc());
 
       await service.save("auth0|1", "abc123", dto());
 
-      expect(repo.upsertBySlug).toHaveBeenCalledWith(
+      expect(repo.updateBySlug).toHaveBeenCalledWith(
         "auth0|1",
         "abc123",
         expect.objectContaining({
@@ -126,6 +127,16 @@ describe("TeambuilderTeamService", () => {
           context: { type: "matchup", id: "m1" },
         }),
       );
+    });
+
+    it("throws TEAM_NOT_FOUND when the caller has no team with that slug", async () => {
+      repo.updateBySlug.mockResolvedValue(null);
+
+      await expect(
+        service.save("auth0|1", "someone-elses", dto()),
+      ).rejects.toMatchObject({
+        code: ErrorCodes.TEAMBUILDER.TEAM_NOT_FOUND.code,
+      });
     });
 
     it("rejects a team over the set limit", async () => {
@@ -137,7 +148,7 @@ describe("TeambuilderTeamService", () => {
       await expect(
         service.save("auth0|1", "abc123", tooMany),
       ).rejects.toMatchObject({ code: "TB-002" });
-      expect(repo.upsertBySlug).not.toHaveBeenCalled();
+      expect(repo.updateBySlug).not.toHaveBeenCalled();
     });
 
     it("lets the server mint the slug on create", async () => {
@@ -157,7 +168,7 @@ describe("TeambuilderTeamService", () => {
       bad.ruleset = "Not A Ruleset";
 
       await expect(service.save("auth0|1", "abc123", bad)).rejects.toBeDefined();
-      expect(repo.upsertBySlug).not.toHaveBeenCalled();
+      expect(repo.updateBySlug).not.toHaveBeenCalled();
     });
   });
 

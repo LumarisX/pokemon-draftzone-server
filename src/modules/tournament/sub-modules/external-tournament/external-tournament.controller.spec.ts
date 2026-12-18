@@ -46,7 +46,6 @@ describe("ExternalTournamentController", () => {
       expect(mockedMapper.toClientPayload.mock.calls[1][0]).toBe(tournamentB);
       expect(result).toEqual({
         drafts: [{ id: "a" }, { id: "b" }],
-        tournaments: [],
       });
     });
   });

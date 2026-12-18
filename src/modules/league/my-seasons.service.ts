@@ -6,6 +6,7 @@ import {
   getCurrentPickingTeam,
   picksUntilTurn,
 } from "@modules/draft/domain/pick-order";
+import { picksAreBlind } from "@modules/draft/domain/pick-visibility";
 import { DraftRepository } from "@modules/draft/draft.repository";
 import { DraftDocument } from "@modules/draft/draft.schema";
 import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-matchup/league-matchup.repository";
@@ -207,6 +208,7 @@ export class MySeasonsService {
           teamSlug: team.slug,
           nextMatch: nextScheduledMatch(teamMatchups),
           draft: roster,
+          picksBlind: pool ? picksAreBlind(pool) : false,
           format: tournament.format?.name ?? null,
           ruleset: tournament.ruleset?.name ?? null,
           score: record && {

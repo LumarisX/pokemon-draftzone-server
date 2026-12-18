@@ -133,7 +133,7 @@ export class ProfileService {
       logo: season.logo ?? null,
       leagueName: season.leagueName,
       tournamentName: season.tournamentName,
-      pokemon: season.draft,
+      pokemon: !owner && season.picksBlind ? [] : season.draft,
       record: hostedRecord(season),
       outcome: season.outcome
         ? {

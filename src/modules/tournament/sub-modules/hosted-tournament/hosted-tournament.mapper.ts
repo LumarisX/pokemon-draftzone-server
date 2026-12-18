@@ -144,7 +144,6 @@ export class HostedTournamentMapper {
       ),
       adSettings: doc.adSettings
         ? new TournamentAdSettings({
-            advertise: doc.adSettings.advertise,
             skillLevelRange: doc.adSettings.skillLevelRange
               ? {
                   from: doc.adSettings.skillLevelRange.from,

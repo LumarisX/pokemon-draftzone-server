@@ -410,9 +410,6 @@ export class AdSkillLevelRangeDto {
 }
 
 export class TournamentAdSettingsDto {
-  @IsBoolean()
-  advertise!: boolean;
-
   @ValidateNested()
   @Type(() => AdSkillLevelRangeDto)
   @IsOptional()

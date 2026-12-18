@@ -50,7 +50,6 @@ const questions = (
 const ads = (
   value:
     | {
-        advertise: boolean;
         skillLevelRange?: { from: string; to: string };
         prizeValue?: string;
         platforms?: string[];
@@ -59,7 +58,6 @@ const ads = (
 ) =>
   value
     ? {
-        advertise: value.advertise,
         skillLevelRange: value.skillLevelRange ?? null,
         prizeValue: value.prizeValue ?? null,
         platforms: value.platforms ?? [],
