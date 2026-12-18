@@ -6,6 +6,7 @@ import { HostedTournamentCoreModule } from "@modules/tournament/sub-modules/host
 import { TierListModule } from "@modules/tier-list/tier-list.module";
 import { UploadsModule } from "@modules/upload/upload.module";
 import { UserModule } from "@modules/user/user.module";
+import { SiteStatusModule } from "@modules/site-status/site-status.module";
 import { forwardRef, Module } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Agenda } from "agenda";
@@ -20,6 +21,7 @@ import { AgendaService } from "./agenda.service";
     DiscordModule,
     UploadsModule,
     UserModule,
+    SiteStatusModule,
   ],
   providers: [
     {

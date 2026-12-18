@@ -30,6 +30,7 @@ import {
 import { DraftDocument, DraftEntity, OrderDrawTrigger } from "./draft.schema";
 import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
 import { DiscordTagService } from "@modules/user/discord-tag.service";
+import { SiteStatusService } from "@modules/site-status/site-status.service";
 import { draftAudience, DraftEventsService } from "./draft-events.service";
 import { duplicatesAllowed, picksAreBlind } from "./domain/pick-visibility";
 import type { DraftPickUpdatedEvent } from "./draft-events.service";
@@ -192,6 +193,7 @@ export class DraftEngineService {
     private readonly tournamentRepo: HostedTournamentRepository,
     private readonly logWriter: TournamentLogWriter,
     private readonly discordTags: DiscordTagService,
+    private readonly siteStatus: SiteStatusService,
   ) {}
 
   private coachTag(team: PopulatedTeam | null | undefined) {
@@ -404,6 +406,7 @@ export class DraftEngineService {
         new Date(),
         length,
         this.pauseWindowFor(tournament, team),
+        this.siteStatus.pauses(),
       );
       draft.skipTime = deadline;
       draft.turnPauses = pauses;
@@ -1612,6 +1615,30 @@ export class DraftEngineService {
         this.emitCounter(tournament, draft, currentTeam);
       });
     });
+  }
+
+  async retimeTurn(
+    tournament: PopulatedTournament,
+    draft: PopulatedDraft,
+  ): Promise<boolean> {
+    if (draft.status !== "IN_PROGRESS" || draft.noTimer || !draft.skipTime)
+      return false;
+    const team = this.onClockTeam(tournament, draft);
+    if (!team) return false;
+
+    let moved = false;
+    await this.inDraftTransaction(draft, async (session) => {
+      const before = draft.skipTime?.getTime();
+      this.setTurnClock(tournament, draft, team, this.remainingActiveSeconds(draft));
+      moved = Math.abs((draft.skipTime?.getTime() ?? 0) - (before ?? 0)) >= 1000;
+      if (!moved) return;
+      await draft.save({ session });
+      queueSideEffect(session, async () => {
+        await this.agendaService.resumeSkipPick(tournament, draft);
+        this.emitCounter(tournament, draft, team);
+      });
+    });
+    return moved;
   }
 
   async setCurrentPick(

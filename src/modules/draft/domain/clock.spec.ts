@@ -126,6 +126,58 @@ describe("addActive", () => {
     expect(deadline).toEqual(new Date("2026-03-04T20:00:00Z"));
   });
 
+  it("steps over a maintenance window with no pause hours", () => {
+    const window = {
+      start: new Date("2026-03-02T12:30:00Z"),
+      end: new Date("2026-03-02T14:30:00Z"),
+    };
+    const { deadline, pauses } = addActive(
+      new Date("2026-03-02T12:00:00Z"),
+      HOUR,
+      null,
+      [window],
+    );
+    expect(deadline).toEqual(new Date("2026-03-02T15:00:00Z"));
+    expect(pauses).toEqual([window]);
+  });
+
+  it("does not count a maintenance window twice where it overlaps a night", () => {
+    const { deadline, pauses } = addActive(
+      new Date("2026-03-03T03:00:00Z"),
+      2 * HOUR,
+      night,
+      [
+        {
+          start: new Date("2026-03-03T11:00:00Z"),
+          end: new Date("2026-03-03T13:00:00Z"),
+        },
+      ],
+    );
+    expect(pauses).toEqual([
+      {
+        start: new Date("2026-03-03T04:00:00Z"),
+        end: new Date("2026-03-03T13:00:00Z"),
+      },
+    ]);
+    expect(deadline).toEqual(new Date("2026-03-03T14:00:00Z"));
+  });
+
+  it("ignores a maintenance window after the deadline", () => {
+    const { deadline, pauses } = addActive(
+      new Date("2026-03-02T12:00:00Z"),
+      HOUR,
+      null,
+      [
+        {
+          start: new Date("2026-03-02T18:00:00Z"),
+          end: new Date("2026-03-02T19:00:00Z"),
+        },
+      ],
+    );
+    expect(deadline).toEqual(new Date("2026-03-02T13:00:00Z"));
+    expect(pauses).toEqual([]);
+  });
+
   it("ends right before a pause without counting it", () => {
     const { deadline, pauses } = addActive(
       new Date("2026-03-03T03:00:00Z"),

@@ -109,19 +109,42 @@ function clip(intervals: readonly ClockInterval[], from: number, to: number) {
     }));
 }
 
+export function mergeIntervals(
+  intervals: readonly ClockInterval[],
+): ClockInterval[] {
+  const sorted = intervals
+    .filter(({ start, end }) => end.getTime() > start.getTime())
+    .sort((a, b) => a.start.getTime() - b.start.getTime());
+  const merged: ClockInterval[] = [];
+  for (const { start, end } of sorted) {
+    const last = merged.at(-1);
+    if (last && start.getTime() <= last.end.getTime()) {
+      if (end.getTime() > last.end.getTime()) last.end = new Date(end.getTime());
+    } else {
+      merged.push({ start: new Date(start.getTime()), end: new Date(end.getTime()) });
+    }
+  }
+  return merged;
+}
+
 export function addActive(
   from: Date,
   activeSeconds: number,
   window: DailyWindow | null,
+  extra: readonly ClockInterval[] = [],
 ): { deadline: Date; pauses: ClockInterval[] } {
   const start = from.getTime();
   const activeMs = Math.max(0, activeSeconds) * 1000;
-  if (!window) return { deadline: new Date(start + activeMs), pauses: [] };
+  if (!window && extra.length === 0)
+    return { deadline: new Date(start + activeMs), pauses: [] };
 
   let end = start + activeMs;
   let windows: ClockInterval[] = [];
   for (let step = 0; step < MAX_STEPS; step++) {
-    windows = pauseWindows(window, from, new Date(end));
+    windows = mergeIntervals([
+      ...(window ? pauseWindows(window, from, new Date(end)) : []),
+      ...extra,
+    ]);
     const next = start + activeMs + overlapMs(windows, start, end);
     if (next === end) break;
     end = next;

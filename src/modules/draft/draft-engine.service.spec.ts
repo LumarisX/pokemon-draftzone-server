@@ -20,6 +20,7 @@ import { TeamRepository } from "../team/team.repository";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
 import { DiscordTagService } from "@modules/user/discord-tag.service";
+import { SiteStatusService } from "@modules/site-status/site-status.service";
 
 const draftsById = new Map<
   string,
@@ -164,9 +165,11 @@ describe("DraftEngineService", () => {
   let logWriter: jest.Mocked<TournamentLogWriter>;
   let tagTable: Map<string, string>;
   let discordTags: jest.Mocked<DiscordTagService>;
+  let siteStatus: { pauses: jest.Mock };
 
   beforeEach(() => {
     draftsById.clear();
+    siteStatus = { pauses: jest.fn().mockReturnValue([]) };
     tagTable = new Map([["auth0|ash", "Ash"]]);
     discordTags = {
       tagOf: jest.fn(async (id?: string | null) => (id ? (tagTable.get(id) ?? null) : null)),
@@ -229,6 +232,7 @@ describe("DraftEngineService", () => {
       tournamentRepo,
       logWriter,
       discordTags,
+      siteStatus as unknown as SiteStatusService,
     );
 
     fakeSession = buildFakeSession();
@@ -2014,6 +2018,49 @@ describe("DraftEngineService", () => {
       expect(draft.skipTime.getTime()).toBeGreaterThanOrEqual(
         before + 3_600_000,
       );
+    });
+  });
+
+  describe("retimeTurn", () => {
+    it("pushes the deadline past a maintenance window and keeps the time left", async () => {
+      const team = buildTeam();
+      const tournament = buildTournament({
+        draftCount: new DraftCount({ min: 1, max: 4 }),
+      });
+      const now = Date.now();
+      const draft = buildDraft({
+        teams: [team],
+        timerLength: 3600,
+        turnLength: 3600,
+        skipTime: new Date(now + 30 * 60_000),
+      });
+      siteStatus.pauses.mockReturnValue([
+        { start: new Date(now + 10 * 60_000), end: new Date(now + 70 * 60_000) },
+      ]);
+
+      expect(await engine.retimeTurn(tournament, draft)).toBe(true);
+
+      const shift = draft.skipTime.getTime() - (now + 90 * 60_000);
+      expect(Math.abs(shift)).toBeLessThan(5_000);
+      expect(draft.turnLength).toBe(3600);
+      expect(agendaService.resumeSkipPick).toHaveBeenCalledWith(tournament, draft);
+    });
+
+    it("leaves a clock alone when no window touches it", async () => {
+      const team = buildTeam();
+      const tournament = buildTournament({
+        draftCount: new DraftCount({ min: 1, max: 4 }),
+      });
+      const draft = buildDraft({
+        teams: [team],
+        timerLength: 3600,
+        turnLength: 3600,
+        skipTime: new Date(Date.now() + 30 * 60_000),
+      });
+
+      expect(await engine.retimeTurn(tournament, draft)).toBe(false);
+      expect(draft.save).not.toHaveBeenCalled();
+      expect(agendaService.resumeSkipPick).not.toHaveBeenCalled();
     });
   });
 

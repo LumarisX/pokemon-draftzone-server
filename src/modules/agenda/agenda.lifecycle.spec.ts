@@ -8,6 +8,7 @@ import {
   RemoveJobsOptions,
 } from "agenda";
 import { Types } from "mongoose";
+import { Subject } from "rxjs";
 import { AgendaService } from "./agenda.service";
 
 type StoredJob = Record<string, unknown> & { _id: string; name: string };
@@ -320,6 +321,7 @@ function setup() {
     draftEngine as never,
     {} as never,
     { tagOf: jest.fn(async () => null) } as never,
+    { changes: new Subject<unknown>() } as never,
   );
 
   return { agenda, repository, service, draft, skips, draftEngine };

@@ -7,6 +7,7 @@ import { StageCoreModule } from "@modules/stage/stage-core.module";
 import { TeamModule } from "@modules/team/team.module";
 import { TournamentLogCoreModule } from "@modules/tournament-log/tournament-log-core.module";
 import { UserModule } from "@modules/user/user.module";
+import { SiteStatusModule } from "@modules/site-status/site-status.module";
 import { forwardRef, Module } from "@nestjs/common";
 import { DraftCoreModule } from "./draft-core.module";
 import { DraftDropListener } from "./draft-drop.listener";
@@ -30,6 +31,7 @@ import { DraftService } from "./draft.service";
     DiscordModule,
     TournamentLogCoreModule,
     UserModule,
+    SiteStatusModule,
     forwardRef(() => AgendaModule),
   ],
   controllers: [

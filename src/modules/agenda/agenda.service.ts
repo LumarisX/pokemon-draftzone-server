@@ -17,6 +17,7 @@ import { TierListRepository } from "@modules/tier-list/tier-list.repository";
 import { UploadsService } from "@modules/upload/upload.service";
 import { AccountDeletionService } from "@modules/user/account-deletion.service";
 import { DiscordTagService } from "@modules/user/discord-tag.service";
+import { SiteStatusService } from "@modules/site-status/site-status.service";
 import {
   forwardRef,
   Inject,
@@ -28,6 +29,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { Agenda, Job, JobParameters } from "agenda";
 import { Types } from "mongoose";
+import { Subscription } from "rxjs";
 import { AGENDA_CLIENT } from "./agenda.constants";
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
@@ -62,6 +64,8 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AgendaService.name);
   private sweepTimer?: ReturnType<typeof setInterval>;
   private sweeping = false;
+  private retiming = Promise.resolve();
+  private maintenanceSubscription?: Subscription;
 
   constructor(
     @Inject(AGENDA_CLIENT) private readonly agenda: Agenda,
@@ -75,6 +79,7 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     private readonly draftEngine: DraftEngineService,
     private readonly accountDeletion: AccountDeletionService,
     private readonly discordTags: DiscordTagService,
+    private readonly siteStatus: SiteStatusService,
   ) {}
 
   async onModuleInit() {
@@ -105,6 +110,10 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     }
 
     await this.reconcileDraftJobs();
+    await this.retimeRunningClocks();
+    this.maintenanceSubscription = this.siteStatus.changes.subscribe(
+      () => void this.retimeRunningClocks(),
+    );
 
     await this.agenda.start();
     await this.revealDueOrders();
@@ -132,6 +141,8 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
   async onModuleDestroy() {
     if (this.sweepTimer) clearInterval(this.sweepTimer);
     this.sweepTimer = undefined;
+    this.maintenanceSubscription?.unsubscribe();
+    this.maintenanceSubscription = undefined;
     await this.agenda.stop();
   }
 
@@ -563,6 +574,42 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
       }
     } catch (error) {
       this.logger.error("Failed to reconcile draft jobs on startup", error);
+    }
+  }
+
+  retimeRunningClocks(): Promise<void> {
+    this.retiming = this.retiming.then(() => this.retimeAll());
+    return this.retiming;
+  }
+
+  private async retimeAll(): Promise<void> {
+    try {
+      const running = (await this.draftRepo.findRunningTimed()).filter(
+        (draft) => !!draft.skipTime,
+      );
+      let moved = 0;
+      for (const draft of running) {
+        const tournament = await this.findPopulatedTournament(
+          String(draft.tournamentId),
+        );
+        const populated = await nullIfNotFound(
+          this.draftRepo.findPopulatedById(this.draftIdOf(draft)),
+        );
+        if (!tournament || !populated) continue;
+        try {
+          if (await this.draftEngine.retimeTurn(tournament, populated))
+            moved += 1;
+        } catch (error) {
+          this.logger.error(
+            `Failed to retime the clock of draft ${this.draftIdOf(draft)} for maintenance`,
+            error,
+          );
+        }
+      }
+      if (moved)
+        this.logger.warn(`Retimed ${moved} draft clock(s) for maintenance`);
+    } catch (error) {
+      this.logger.error("Failed to retime draft clocks for maintenance", error);
     }
   }
 

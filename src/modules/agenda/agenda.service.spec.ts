@@ -1,5 +1,6 @@
 import { ConfigService } from "@nestjs/config";
 import type { Agenda } from "agenda";
+import { Subject } from "rxjs";
 
 jest.mock("agenda", () => ({}));
 
@@ -87,7 +88,11 @@ function buildService(
     findById: jest.fn(async (id: string) => ({ id, tierListId: "tier-list" })),
   } as any;
   const tierListRepo = { findById: jest.fn().mockResolvedValue({}) } as any;
-  const draftEngine = { restartClock: jest.fn().mockResolvedValue(undefined) };
+  const draftEngine = {
+    restartClock: jest.fn().mockResolvedValue(undefined),
+    retimeTurn: jest.fn().mockResolvedValue(true),
+  };
+  const siteStatus = { changes: new Subject<unknown>() };
 
   const service = new AgendaService(
     agenda,
@@ -100,10 +105,43 @@ function buildService(
     draftEngine as any,
     {} as any,
     { tagOf: jest.fn(async () => null) } as any,
+    siteStatus as any,
   );
 
-  return { service, agenda, draftRepo, draftEngine, stored };
+  return { service, agenda, draftRepo, draftEngine, stored, siteStatus };
 }
+
+describe("AgendaService maintenance retiming", () => {
+  const running = () => [
+    {
+      _id: "507f1f77bcf86cd799439011",
+      tournamentId: "t1",
+      skipTime: new Date(Date.now() + 60 * 60_000),
+    },
+  ];
+
+  it("retimes running clocks at startup and whenever the window changes", async () => {
+    const { service, draftEngine, siteStatus } = buildService("production", [], running());
+
+    await service.onModuleInit();
+    expect(draftEngine.retimeTurn).toHaveBeenCalledTimes(1);
+
+    siteStatus.changes.next(null);
+    await service.retimeRunningClocks();
+    expect(draftEngine.retimeTurn).toHaveBeenCalledTimes(3);
+
+    await service.onModuleDestroy();
+  });
+
+  it("does not retime in development without draft jobs", async () => {
+    const { service, draftEngine, siteStatus } = buildService("development", [], running());
+
+    await service.onModuleInit();
+    siteStatus.changes.next(null);
+
+    expect(draftEngine.retimeTurn).not.toHaveBeenCalled();
+  });
+});
 
 describe("AgendaService.onModuleInit", () => {
   it("does not schedule the recurring cleanup-file-uploads cron in development", async () => {
@@ -258,7 +296,8 @@ describe("AgendaService.onModuleInit", () => {
 
     await service.onModuleInit();
 
-    expect(order).toEqual(["reconcile", "start"]);
+    expect(order[0]).toBe("reconcile");
+    expect(order.indexOf("start")).toBe(order.length - 1);
   });
 });
 
