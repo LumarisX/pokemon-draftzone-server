@@ -176,6 +176,20 @@ export class UpdateTierListDto extends UnlockableDto {
   @IsIn(["edit", "import"])
   @IsOptional()
   kind?: "edit" | "import";
+
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  @IsOptional()
+  bannedMoves?: string[];
+
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  @IsOptional()
+  bannedAbilities?: string[];
 }
 
 export class BrowseTierListsDto {
@@ -283,6 +297,13 @@ export class CreateTierListDto extends TierListOwnerDto {
   @MaxLength(64, { each: true })
   @IsOptional()
   bannedMoves?: string[];
+
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  @IsOptional()
+  bannedAbilities?: string[];
 }
 
 export class ForkTierListDto extends TierListOwnerDto {

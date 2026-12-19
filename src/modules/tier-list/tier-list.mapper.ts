@@ -30,6 +30,9 @@ export class TierListMapper {
           notes: data.notes,
           banned: data.banned,
           formes: data.formes ? [...data.formes] : undefined,
+          bannedAbilities: data.bannedAbilities?.length
+            ? [...data.bannedAbilities]
+            : undefined,
           addons: data.addons?.map(
             (addon) =>
               new TierListPokemonAddon({
@@ -139,6 +142,9 @@ export class TierListMapper {
         notes: data.notes,
         banned: data.banned,
         formes: data.formes?.length ? [...data.formes] : undefined,
+        bannedAbilities: data.bannedAbilities?.length
+          ? [...data.bannedAbilities]
+          : undefined,
         addons: data.addons?.map(
           (addon): TierListPokemonAddonEntity => ({
             name: addon.name,

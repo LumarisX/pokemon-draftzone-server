@@ -36,6 +36,9 @@ export class TierListPokemonEntity {
 
   @Prop({ type: [String], default: undefined })
   formes?: string[];
+
+  @Prop({ type: [String], default: undefined })
+  bannedAbilities?: string[];
 }
 export const TierListPokemonSchema = SchemaFactory.createForClass(
   TierListPokemonEntity,

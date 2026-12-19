@@ -174,7 +174,7 @@ export class StageService {
                   : undefined,
                 draftFormes: tierList?.getPokemonFormeIds(pokemon.id) as
                   ID[] | undefined,
-                bannedAbilities: tierList?.banned.abilities,
+                bannedAbilities: tierList?.bannedAbilitiesFor(pokemon.id),
               },
               ruleset,
             ),

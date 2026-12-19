@@ -288,6 +288,34 @@ describe("TierListService", () => {
       expect(pikachuView.banned.abilities).toEqual(["Lightning Rod"]);
     });
 
+    it("shows a Pokemon's own ability bans beside the list-wide ones", async () => {
+      const tierList = buildTierList({
+        tiers: [new Tier({ id: tierId("S"), name: "S", cost: 30 })],
+        pokemon: new Map([
+          [
+            "pikachu",
+            new TierListPokemon({
+              name: "Pikachu",
+              tierId: tierId("S"),
+              bannedAbilities: ["Static"],
+            }),
+          ],
+          ["raichu", new TierListPokemon({ name: "Raichu", tierId: tierId("S") })],
+        ]),
+        banned: { moves: [], abilities: ["Lightning Rod"] },
+      });
+      tierListRepo.findById.mockResolvedValue(tierList);
+
+      const result = await service.getTierList("tierlist-1", undefined, false);
+
+      const [pikachu, raichu] = result.tierList[0].pokemon;
+      expect(result.bannedAbilities).toEqual(["Lightning Rod"]);
+      expect(pikachu.bannedAbilities).toEqual(["Static"]);
+      expect(pikachu.banned?.abilities).toEqual(["Lightning Rod", "Static"]);
+      expect(raichu.bannedAbilities).toBeUndefined();
+      expect(raichu.banned?.abilities).toEqual(["Lightning Rod"]);
+    });
+
     it("omits the banned field entirely when no banned move/ability applies", async () => {
       const tierList = buildTierList({
         tiers: [new Tier({ id: tierId("S"), name: "S", cost: 30 })],

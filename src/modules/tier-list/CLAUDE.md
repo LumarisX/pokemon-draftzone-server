@@ -47,6 +47,11 @@ returns `tierList` (custom tiers only), `banned` and, in edit mode, `untiered`; 
 Play refuses while a tier has no cost. `scripts/migrate-banned-tiers.ts` turns old tiers named
 Ban/Banned into the flag.
 
+**Move and ability bans** (2026-12-18): `banned.moves` and `banned.abilities` cover the whole
+list, sent as `bannedMoves`/`bannedAbilities` (left out means unchanged). A Pokémon's own
+`bannedAbilities` covers only it and never repeats a list-wide one. Read what applies to a
+Pokémon through `TierList.bannedAbilitiesFor(id)`, never `banned.abilities` alone.
+
 **Formes** (2026-12-04) come from `tier-list.formes.ts`, never from forme names. A row is any
 non-battle forme (Rotom-Wash, Meowstic-F, Arceus-Fire) or a transformation (mega, primal,
 Gmax, item-forced like Zacian-Crowned); a transformation's default `formes` are the formes

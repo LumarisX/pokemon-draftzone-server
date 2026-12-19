@@ -42,6 +42,7 @@ export class TierListPokemon {
   addons?: TierListPokemonAddon[];
   banned?: boolean;
   formes?: string[];
+  bannedAbilities?: string[];
 
   constructor(props: {
     name: string;
@@ -50,6 +51,7 @@ export class TierListPokemon {
     addons?: TierListPokemonAddon[];
     banned?: boolean;
     formes?: string[];
+    bannedAbilities?: string[];
   }) {
     this.name = props.name;
     this.tierId = props.tierId;
@@ -57,6 +59,7 @@ export class TierListPokemon {
     this.addons = props.addons;
     this.banned = props.banned;
     this.formes = props.formes;
+    this.bannedAbilities = props.bannedAbilities;
   }
 }
 
@@ -275,10 +278,29 @@ export class TierList {
     }));
   }
 
+  bannedAbilitiesFor(pokemonId: string): string[] {
+    return [
+      ...new Set([
+        ...this.banned.abilities,
+        ...(this.pokemon.get(pokemonId)?.bannedAbilities ?? []),
+      ]),
+    ];
+  }
+
   applyTierUpdate(
     clientTiers: ClientTierInput[],
     clientBanned: ClientTierPokemonInput[] = [],
+    listBans: { moves?: string[]; abilities?: string[] } = {},
   ): void {
+    this.banned = {
+      moves: [...new Set(listBans.moves ?? this.banned.moves)],
+      abilities: [...new Set(listBans.abilities ?? this.banned.abilities)],
+    };
+    const ownBans = (pokemon: ClientTierPokemonInput) => {
+      const own = new Set(pokemon.bannedAbilities);
+      for (const ability of this.banned.abilities) own.delete(ability);
+      return own.size ? [...own] : undefined;
+    };
     const existingTierMap = new Map(this.tiers.map((t) => [t.id, t]));
     const nextTiers = clientTiers.map((tier) => {
       const existing = tier.id ? existingTierMap.get(tier.id) : undefined;
@@ -294,7 +316,6 @@ export class TierList {
     });
     this.tiers = nextTiers.map((entry) => entry.tier);
 
-    const nextBannedAbilities = new Set<string>();
     const pokemonMap = new Map<string, TierListPokemon>();
     const submitted = new Set([
       ...clientTiers.flatMap((tier) => tier.pokemon.map((pokemon) => pokemon.id)),
@@ -316,9 +337,6 @@ export class TierList {
 
     for (const { input: tier, tier: resolvedTier } of nextTiers) {
       for (const pokemon of tier.pokemon) {
-        pokemon.bannedAbilities?.forEach((ability) =>
-          nextBannedAbilities.add(ability),
-        );
         const existingData = this.pokemon.get(pokemon.id);
         pokemonMap.set(
           pokemon.id,
@@ -328,6 +346,7 @@ export class TierList {
             notes: pokemon.notes,
             addons: existingData?.addons,
             formes: formesFor(pokemon),
+            bannedAbilities: ownBans(pokemon),
           }),
         );
       }
@@ -335,9 +354,6 @@ export class TierList {
 
     const keptTierIds = new Set(this.tiers.map((tier) => tier.id));
     for (const pokemon of clientBanned) {
-      pokemon.bannedAbilities?.forEach((ability) =>
-        nextBannedAbilities.add(ability),
-      );
       const existingData = this.pokemon.get(pokemon.id);
       const tierId = existingData?.tierId;
       pokemonMap.set(
@@ -349,25 +365,24 @@ export class TierList {
           notes: pokemon.notes,
           addons: existingData?.addons,
           formes: formesFor(pokemon),
+          bannedAbilities: ownBans(pokemon),
         }),
       );
     }
 
     this.pokemon = pokemonMap;
-    this.banned = {
-      moves: this.banned.moves,
-      abilities: Array.from(nextBannedAbilities),
-    };
   }
 }
 
 export function tierListScorer(
   tierList: TierList,
-): (specie: ScoredSpecie) => StatScores {
+): (
+  specie: ScoredSpecie & { bannedAbilities: readonly string[] },
+) => StatScores {
   const pool = tierListScorePool(tierList);
   return (specie) =>
     getScores(
-      scoreEntry(specie, tierList.ruleset.species, tierList.banned.abilities),
+      scoreEntry(specie, tierList.ruleset.species, specie.bannedAbilities),
       pool,
     );
 }
@@ -381,7 +396,11 @@ export function tierListScorePool(tierList: TierList): ScorePool {
     .map(([id]) => tierList.ruleset.species.get(id))
     .filter((specie) => !!specie)
     .map((specie) =>
-      scoreEntry(specie, tierList.ruleset.species, tierList.banned.abilities),
+      scoreEntry(
+        specie,
+        tierList.ruleset.species,
+        tierList.bannedAbilitiesFor(specie.id),
+      ),
     );
   return buildScorePool(entries, tierList.ruleset.types);
 }

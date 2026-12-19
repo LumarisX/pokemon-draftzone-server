@@ -80,6 +80,7 @@ type TierPokemonView = {
     moves?: string[];
     abilities?: string[];
   };
+  bannedAbilities?: string[];
   formes?: { id: string; name: string }[];
 };
 
@@ -106,7 +107,7 @@ export function stateFromClient(
   banned: ClientTierPokemonInput[],
   format: string,
   ruleset: string,
-  bannedMoves: string[] = [],
+  listBans: { moves?: string[]; abilities?: string[] } = {},
 ): TierListState {
   const draft = new TierList({
     id: new Types.ObjectId().toString(),
@@ -116,11 +117,11 @@ export function stateFromClient(
     owner: { kind: "user", sub: "" },
     pokemon: new Map(),
     tiers: [],
-    banned: { moves: bannedMoves, abilities: [] },
+    banned: { moves: [], abilities: [] },
     format,
     ruleset,
   });
-  draft.applyTierUpdate(tiers, banned);
+  draft.applyTierUpdate(tiers, banned, listBans);
   return toState(draft);
 }
 
@@ -200,6 +201,8 @@ export class TierListService {
     return {
       tierList: view.tiers,
       banned: view.banned,
+      bannedMoves: tierList.banned.moves,
+      bannedAbilities: tierList.banned.abilities,
       ...(view.untiered && { untiered: view.untiered }),
       format: tierList.format.name,
       ruleset: tierList.ruleset.name,
@@ -457,7 +460,7 @@ export class TierListService {
           (dto.banned ?? []) as ClientTierPokemonInput[],
           dto.format,
           dto.ruleset,
-          dto.bannedMoves,
+          { moves: dto.bannedMoves, abilities: dto.bannedAbilities },
         )
       : emptyState();
     const { owner, league } = await this.access.ownerFor(sub, dto.league);
@@ -588,6 +591,7 @@ export class TierListService {
     working.applyTierUpdate(
       dto.tiers as ClientTierInput[],
       (dto.banned ?? []) as ClientTierPokemonInput[],
+      { moves: dto.bannedMoves, abilities: dto.bannedAbilities },
     );
 
     const saved = await this.save(resolved, sub, {
@@ -817,6 +821,9 @@ export class TierListService {
           name: entry.name,
           ...(entry.notes && { notes: entry.notes }),
           ...(entry.formes?.length && { formes: entry.formes }),
+          ...(entry.bannedAbilities?.length && {
+            bannedAbilities: entry.bannedAbilities,
+          }),
           ...(entry.addons?.length && {
             addons: entry.addons.map((addon) => ({
               name: addon.name,
@@ -890,7 +897,10 @@ export class TierListService {
       this.toPokemonView(
         new PDZPokemon(pokemonId as ID, ruleset),
         data,
-        tierList.banned,
+        {
+          moves: tierList.banned.moves,
+          abilities: tierList.bannedAbilitiesFor(pokemonId),
+        },
         pool,
       );
 
@@ -978,6 +988,9 @@ export class TierListService {
       stats: specie.baseStats,
       notes: data.notes,
       ...(data.banned && { draftBanned: true }),
+      ...(data.bannedAbilities?.length && {
+        bannedAbilities: data.bannedAbilities,
+      }),
       ...(data.addons?.length && { addons: data.addons }),
       ...(data.formes?.length && {
         formes: data.formes.map((formeId) => ({

@@ -39,12 +39,15 @@ export class PlannerController {
       });
     }
     const ruleset = getRuleset(query.ruleset);
-    const bannedAbilities = query.tierList
-      ? (await this.tierListAccess.resolve(query.tierList, sub, "view"))
-          .tierList.banned.abilities
-      : [];
+    const tierList = query.tierList
+      ? (await this.tierListAccess.resolve(query.tierList, sub, "view")).tierList
+      : undefined;
     const team = ids.map(
-      (id) => new PDZPokemon({ id: id as ID, bannedAbilities }, ruleset),
+      (id) =>
+        new PDZPokemon(
+          { id: id as ID, bannedAbilities: tierList?.bannedAbilitiesFor(id) },
+          ruleset,
+        ),
     );
     const summary = summarizeTeam(team);
     return {

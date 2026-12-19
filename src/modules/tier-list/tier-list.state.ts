@@ -19,6 +19,7 @@ export type PokemonState = {
   banned?: boolean;
   notes?: string;
   formes?: string[];
+  bannedAbilities?: string[];
   addons?: { name: string; cost: number; notes?: string }[];
 };
 
@@ -81,6 +82,9 @@ export function toState(tierList: TierList): TierListState {
       ...(entry.banned && { banned: true }),
       ...(entry.notes && { notes: entry.notes }),
       ...(entry.formes?.length && { formes: [...entry.formes] }),
+      ...(entry.bannedAbilities?.length && {
+        bannedAbilities: [...entry.bannedAbilities],
+      }),
       ...(entry.addons?.length && {
         addons: entry.addons.map((addon) => ({
           name: addon.name,
@@ -116,6 +120,9 @@ export function applyState(tierList: TierList, state: TierListState): void {
         banned: entry.banned,
         notes: entry.notes,
         formes: entry.formes ? [...entry.formes] : undefined,
+        bannedAbilities: entry.bannedAbilities
+          ? [...entry.bannedAbilities]
+          : undefined,
         addons: entry.addons?.map((addon) => new TierListPokemonAddon(addon)),
       }),
     ]),
@@ -166,6 +173,8 @@ function sameDetails(a: PokemonState, b: PokemonState): boolean {
   return (
     (a.notes ?? "") === (b.notes ?? "") &&
     JSON.stringify(a.formes ?? []) === JSON.stringify(b.formes ?? []) &&
+    JSON.stringify(a.bannedAbilities ?? []) ===
+      JSON.stringify(b.bannedAbilities ?? []) &&
     JSON.stringify(a.addons ?? []) === JSON.stringify(b.addons ?? [])
   );
 }
@@ -344,6 +353,7 @@ function canonical(entry: PokemonState | undefined): string {
     !!entry.banned,
     entry.notes ?? "",
     entry.formes ?? [],
+    entry.bannedAbilities ?? [],
     entry.addons ?? [],
   ]);
 }

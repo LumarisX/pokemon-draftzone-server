@@ -35,7 +35,7 @@ describe("PlannerController", () => {
     mockedSummarizeTeam.mockReturnValue({ summary: true });
     mockedGetTeamTypechart.mockReturnValue({ typechart: true });
     resolve = jest.fn().mockResolvedValue({
-      tierList: { banned: { moves: [], abilities: ["Drought"] } },
+      tierList: { bannedAbilitiesFor: () => ["Drought"] },
     });
     controller = new PlannerController(
       {} as PlannerService,

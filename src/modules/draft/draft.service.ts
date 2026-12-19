@@ -265,7 +265,10 @@ export class DraftService {
         const draftTeam = getLatestRoster(team, roster).map(
           (pokemon) =>
             new PDZPokemon(
-              { id: pokemon.id, bannedAbilities: tournament.tierList.banned.abilities },
+              {
+                id: pokemon.id,
+                bannedAbilities: tournament.tierList.bannedAbilitiesFor(pokemon.id),
+              },
               ruleset,
             ),
         );

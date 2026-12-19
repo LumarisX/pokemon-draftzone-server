@@ -277,30 +277,59 @@ describe("TierList.applyTierUpdate", () => {
     expect(tierList.pokemon.size).toBe(0);
   });
 
-  it("aggregates bannedAbilities across every tiered Pokemon, deduplicated", () => {
+  it("bans an ability on one Pokemon without touching the others that have it", () => {
     const tierList = buildTierList({ tiers: [] });
 
     tierList.applyTierUpdate([
       buildClientTier("S", 30, [
-        { id: "pikachu", name: "Pikachu", bannedAbilities: ["Static", "Lightning Rod"] },
-      ]),
-      buildClientTier("A", 20, [
-        { id: "raichu", name: "Raichu", bannedAbilities: ["Static"] },
+        { id: "pikachu", name: "Pikachu", bannedAbilities: ["Static"] },
+        { id: "raichu", name: "Raichu" },
       ]),
     ]);
 
-    expect([...tierList.banned.abilities].sort()).toEqual(["Lightning Rod", "Static"]);
+    expect(tierList.banned.abilities).toEqual([]);
+    expect(tierList.bannedAbilitiesFor("pikachu")).toEqual(["Static"]);
+    expect(tierList.bannedAbilitiesFor("raichu")).toEqual([]);
   });
 
-  it("leaves banned.moves untouched", () => {
+  it("sets list-wide bans and drops a Pokemon's own copy of them", () => {
+    const tierList = buildTierList({ tiers: [] });
+
+    tierList.applyTierUpdate(
+      [
+        buildClientTier("S", 30, [
+          { id: "pikachu", name: "Pikachu", bannedAbilities: ["Static", "Lightning Rod"] },
+        ]),
+      ],
+      [],
+      { moves: ["Baton Pass", "Baton Pass"], abilities: ["Static"] },
+    );
+
+    expect(tierList.banned).toEqual({ moves: ["Baton Pass"], abilities: ["Static"] });
+    expect(tierList.pokemon.get("pikachu")?.bannedAbilities).toEqual(["Lightning Rod"]);
+    expect(tierList.bannedAbilitiesFor("pikachu")).toEqual(["Static", "Lightning Rod"]);
+  });
+
+  it("clears list-wide bans when an empty list is sent", () => {
     const tierList = buildTierList({
       tiers: [],
-      banned: { moves: ["Explosion"], abilities: [] },
+      banned: { moves: ["Explosion"], abilities: ["Moody"] },
+    });
+
+    tierList.applyTierUpdate([], [], { moves: [], abilities: [] });
+
+    expect(tierList.banned).toEqual({ moves: [], abilities: [] });
+  });
+
+  it("keeps list-wide bans when none are sent", () => {
+    const tierList = buildTierList({
+      tiers: [],
+      banned: { moves: ["Explosion"], abilities: ["Moody"] },
     });
 
     tierList.applyTierUpdate([buildClientTier("S", 30, [])]);
 
-    expect(tierList.banned.moves).toEqual(["Explosion"]);
+    expect(tierList.banned).toEqual({ moves: ["Explosion"], abilities: ["Moody"] });
   });
 
   describe("the banned list", () => {
@@ -362,15 +391,15 @@ describe("TierList.applyTierUpdate", () => {
       expect(tierList.pokemon.get("pikachu")?.banned).toBe(true);
     });
 
-    it("merges banned bannedAbilities into the aggregate set alongside tiered ones", () => {
+    it("keeps a banned Pokemon's own ability bans", () => {
       const tierList = buildTierList({ tiers: [] });
 
       tierList.applyTierUpdate(
-        [buildClientTier("S", 30, [{ id: "raichu", name: "Raichu", bannedAbilities: ["Static"] }])],
+        [],
         [{ id: "pikachu", name: "Pikachu", bannedAbilities: ["Lightning Rod"] }],
       );
 
-      expect([...tierList.banned.abilities].sort()).toEqual(["Lightning Rod", "Static"]);
+      expect(tierList.bannedAbilitiesFor("pikachu")).toEqual(["Lightning Rod"]);
     });
 
     it("bans nothing when no banned list is sent", () => {
