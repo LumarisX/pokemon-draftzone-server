@@ -2,6 +2,7 @@ import { VersionedCache } from "@core/cache/versioned-cache";
 import { inTransaction } from "@core/database/transaction-runner";
 import { getFormat } from "@core/data/formats/formats";
 import { getRuleset } from "@core/data/rulesets/rulesets";
+import { getBST } from "@modules/data/domain/specie-stats";
 import { LeagueRole } from "@modules/league/league-access";
 import { PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
@@ -52,7 +53,14 @@ export type TierListSummary = {
   copiedFrom?: { slug: string; name: string } | null;
   access: TierListAccess;
   topPokemon: { id: string; name: string }[];
+  preview?: PreviewTier[];
   updatedAt?: Date;
+};
+
+export type PreviewTier = {
+  name: string;
+  cost: number;
+  pokemon: { id: string; name: string }[];
 };
 
 export type BrowseFilter = {
@@ -67,6 +75,7 @@ export type BrowseFilter = {
   pokemon?: string;
   official?: boolean;
   officialFirst?: boolean;
+  featuredFirst?: boolean;
   sort: TierListSort;
   limit: number;
   skip: number;
@@ -90,6 +99,8 @@ export type NewTierList = {
 const NOT_DELETED = { deletedAt: { $exists: false } };
 
 const TOP_POKEMON = 8;
+const PREVIEW_TIERS = 5;
+const PREVIEW_POKEMON = 4;
 
 export const CACHED_TIER_LISTS = 50;
 
@@ -127,14 +138,38 @@ function namedFormes(
 }
 
 type PokemonSummary = {
+  preview?: PreviewTier[];
   topPokemon: { id: string; name: string }[];
   pokemonCount: number;
 };
 
+type StoredTier = { name: string; cost: number; pokemon: string[] };
+
 type BrowseRow = Record<string, unknown> & {
   _pokemonCount: number;
   _topPokemon: { id: string; name: string }[];
+  _previewTiers: StoredTier[];
 };
+
+export function previewOf(tiers: StoredTier[], rulesetId: string): PreviewTier[] {
+  const { species } = getRuleset(rulesetId);
+  return tiers
+    .filter((tier) => tier.pokemon.length)
+    .sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0))
+    .slice(0, PREVIEW_TIERS)
+    .map((tier) => ({
+      name: tier.name,
+      cost: tier.cost,
+      pokemon: tier.pokemon
+        .map((id) => {
+          const specie = species.get(id);
+          return { id, name: specie?.name ?? id, bst: specie ? getBST(specie) : 0 };
+        })
+        .sort((a, b) => b.bst - a.bst)
+        .slice(0, PREVIEW_POKEMON)
+        .map(({ id, name }) => ({ id, name })),
+    }));
+}
 
 export function summarizePokemon(tierList: TierList): PokemonSummary {
   const topTier = [...tierList.tiers].sort((a, b) => b.cost - a.cost)[0];
@@ -207,6 +242,29 @@ const BROWSE_SUMMARY_STAGES: PipelineStage[] = [
           },
           TOP_POKEMON,
         ],
+      },
+      _previewTiers: {
+        $map: {
+          input: { $ifNull: ["$tiers", []] },
+          as: "tier",
+          in: {
+            name: "$$tier.name",
+            cost: "$$tier.cost",
+            pokemon: {
+              $map: {
+                input: {
+                  $filter: {
+                    input: "$_listed",
+                    as: "entry",
+                    cond: { $eq: ["$$entry.v.tierId", "$$tier._id"] },
+                  },
+                },
+                as: "entry",
+                in: "$$entry.k",
+              },
+            },
+          },
+        },
       },
     },
   },
@@ -465,16 +523,24 @@ export class TierListRepository {
           : filter.sort === "name"
             ? { name: 1 }
             : { updatedAt: -1 };
-    const sort: Record<string, 1 | -1> = filter.officialFirst
-      ? { official: -1, ...order }
-      : order;
+    const pinned = filter.featuredFirst
+      ? "$featured"
+      : filter.officialFirst
+        ? "$official"
+        : null;
 
     const query = { $and: conditions };
     const [rows, total] = await Promise.all([
       this.tierListModel
         .aggregate<BrowseRow>([
           { $match: query },
-          { $sort: sort },
+          ...(pinned
+            ? [
+                { $addFields: { _pinned: { $eq: [pinned, true] } } },
+                { $sort: { _pinned: -1 as const, ...order } },
+                { $unset: "_pinned" },
+              ]
+            : [{ $sort: order }]),
           { $skip: filter.skip },
           { $limit: filter.limit },
           ...BROWSE_SUMMARY_STAGES,
@@ -483,10 +549,11 @@ export class TierListRepository {
       this.tierListModel.countDocuments(query).exec(),
     ]);
 
-    const docs = rows.map(({ _pokemonCount, _topPokemon, ...row }) => ({
+    const docs = rows.map(({ _pokemonCount, _topPokemon, _previewTiers, ...row }) => ({
       doc: this.tierListModel.hydrate({ ...row, pokemon: {} }),
       pokemonCount: _pokemonCount,
       topPokemon: _topPokemon,
+      preview: previewOf(_previewTiers, row.ruleset as string),
     }));
     const sources = await this.sourcesFor(
       docs.map(({ doc }) => doc),
@@ -494,10 +561,11 @@ export class TierListRepository {
       filter.leagueRoles,
     );
     return {
-      rows: docs.map(({ doc, pokemonCount, topPokemon }) =>
+      rows: docs.map(({ doc, pokemonCount, topPokemon, preview }) =>
         this.toSummary(doc, filter.sub, filter.leagueRoles, sources, {
           pokemonCount,
           topPokemon,
+          preview,
         }),
       ),
       total,
@@ -557,7 +625,7 @@ export class TierListRepository {
     const source = doc.copiedFrom
       ? sources.get(doc.copiedFrom.toString())
       : undefined;
-    const { topPokemon, pokemonCount: tiered } =
+    const { topPokemon, preview, pokemonCount: tiered } =
       counted ?? summarizePokemon(tierList);
 
     return {
@@ -584,6 +652,7 @@ export class TierListRepository {
           : null,
       access,
       topPokemon,
+      preview,
       updatedAt: tierList.updatedAt,
     };
   }

@@ -229,6 +229,10 @@ export class BrowseTierListsDto {
   @IsOptional()
   officialFirst?: "true";
 
+  @IsIn(["true"])
+  @IsOptional()
+  featuredFirst?: "true";
+
   @IsIn(["updated", "forks", "uses", "name"])
   @IsOptional()
   sort?: "updated" | "forks" | "uses" | "name";

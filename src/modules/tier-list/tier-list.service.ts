@@ -418,6 +418,7 @@ export class TierListService {
       pokemon: dto.pokemon,
       official: dto.official === "true",
       officialFirst: dto.officialFirst === "true",
+      featuredFirst: dto.featuredFirst === "true",
       sort: dto.sort ?? "updated",
       limit,
       skip,

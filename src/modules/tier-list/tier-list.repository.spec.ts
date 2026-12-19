@@ -1,6 +1,6 @@
 import { TransactionRunner } from "@core/database/transaction-runner";
 import { Connection, Model, Types } from "mongoose";
-import { TierListRepository } from "./tier-list.repository";
+import { TierListRepository, previewOf } from "./tier-list.repository";
 import { TierListDocument } from "./tier-list.schema";
 import { applyState, emptyState } from "./tier-list.state";
 import { tierId } from "./tier-list.test-ids";
@@ -54,6 +54,45 @@ describe("TierListRepository.browse", () => {
       { deletedAt: { $exists: false } },
       { "owner.sub": { $eq: "auth0|me" } },
     ]);
+  });
+});
+
+describe("TierListRepository.browse order", () => {
+  async function stages(filter: { featuredFirst?: boolean; officialFirst?: boolean }) {
+    const aggregate = jest.fn((_stages: Record<string, unknown>[]) => ({
+      exec: async () => [],
+    }));
+    const repo = new TierListRepository(
+      {
+        aggregate,
+        countDocuments: () => ({ exec: async () => 0 }),
+      } as unknown as Model<TierListDocument>,
+      {} as never,
+    );
+    await repo.browse({
+      scope: "public",
+      leagueRoles: new Map(),
+      sort: "uses",
+      limit: 10,
+      skip: 0,
+      ...filter,
+    });
+    return aggregate.mock.calls[0][0].slice(1, 3);
+  }
+
+  it("pins featured or official lists above the chosen sort", async () => {
+    const sort = { $sort: { _pinned: -1, useCount: -1, updatedAt: -1 } };
+    expect(await stages({ featuredFirst: true })).toEqual([
+      { $addFields: { _pinned: { $eq: ["$featured", true] } } },
+      sort,
+    ]);
+    expect(await stages({ officialFirst: true })).toEqual([
+      { $addFields: { _pinned: { $eq: ["$official", true] } } },
+      sort,
+    ]);
+    expect((await stages({}))[0]).toEqual({
+      $sort: { useCount: -1, updatedAt: -1 },
+    });
   });
 });
 
@@ -226,5 +265,35 @@ describe("TierListRepository.findById", () => {
 
     expect(list.version).toBe(4);
     expect(list.pokemon.get("pikachu")?.name).toBe("Raichu");
+  });
+});
+
+describe("previewOf", () => {
+  const RULESET = "Gen9 NatDex";
+  const roster = ["pikachu", "garchomp", "bulbasaur", "gyarados", "dragonite"];
+  const tier = (cost: number, count: number) => ({
+    name: `${cost} pts`,
+    cost,
+    pokemon: roster.slice(0, count),
+  });
+  const costs = (tiers: { cost: number }[]) => tiers.map(({ cost }) => cost);
+
+  it("shows the five priciest tiers", () => {
+    const tiers = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((cost) => tier(cost, 4));
+    expect(costs(previewOf(tiers, RULESET))).toEqual([9, 8, 7, 6, 5]);
+  });
+
+  it("skips only empty tiers", () => {
+    const tiers = [tier(20, 1), tier(19, 0), tier(18, 2), tier(17, 5)];
+    expect(costs(previewOf(tiers, RULESET))).toEqual([20, 18, 17]);
+  });
+
+  it("shows a tier's four highest base stat totals, highest first", () => {
+    expect(previewOf([tier(20, 5)], RULESET)[0].pokemon).toEqual([
+      { id: "garchomp", name: "Garchomp" },
+      { id: "dragonite", name: "Dragonite" },
+      { id: "gyarados", name: "Gyarados" },
+      { id: "pikachu", name: "Pikachu" },
+    ]);
   });
 });
