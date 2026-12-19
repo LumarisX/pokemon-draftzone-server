@@ -274,6 +274,7 @@ export class TierListService {
 
     return {
       slug: tierList.slug,
+      description: tournament ? undefined : tierList.description,
       authorName: await this.access.authorOf(tierList),
       editableBy:
         league && editable
