@@ -30,6 +30,7 @@ import {
   HostedTournamentEntity,
   TournamentVisibility,
 } from "./hosted-tournament.schema";
+import { TierListPin, tierListMetas } from "./tier-list-pin";
 import { tournamentReadCache } from "./tournament-read-cache";
 
 export type TournamentAudience = {
@@ -123,7 +124,7 @@ export class HostedTournamentRepository {
       checked ?? (await this.loadRecord(leagueSlug, tournamentSlug));
     const [stages, meta] = await Promise.all([
       this.resolveStages(doc.stages),
-      this.resolveTierListMeta(doc.tierList),
+      this.resolveTierListMeta(doc),
     ]);
     return { doc, league, stages, meta };
   }
@@ -279,7 +280,7 @@ export class HostedTournamentRepository {
     const league = await this.leagueRepo.findById(doc.league);
     const [stages, tierListMeta] = await Promise.all([
       this.resolveStages(doc.stages),
-      this.resolveTierListMeta(doc.tierList),
+      this.resolveTierListMeta(doc),
     ]);
     return HostedTournamentMapper.fromDatabase(
       doc,
@@ -323,7 +324,7 @@ export class HostedTournamentRepository {
       .sort({ _id: 1 })
       .exec();
     const [metas, stagesByDoc] = await Promise.all([
-      this.resolveTierListMetas(docs.map((doc) => doc.tierList)),
+      tierListMetas(this.tierListModel, docs),
       this.resolveStagesFor(docs.map((doc) => doc.stages)),
     ]);
     return docs.map((doc, index) =>
@@ -331,7 +332,7 @@ export class HostedTournamentRepository {
         doc,
         league,
         stagesByDoc[index],
-        doc.tierList ? (metas.get(doc.tierList.toString()) ?? null) : null,
+        metas.get(doc._id.toString()) ?? null,
       ),
     );
   }
@@ -397,6 +398,33 @@ export class HostedTournamentRepository {
     return this.hydrate(docs);
   }
 
+  async findUsingTierLists(
+    tierListIds: readonly string[],
+  ): Promise<HostedTournament[]> {
+    if (!tierListIds.length) return [];
+    const docs = await this.hostedTournamentModel
+      .find({
+        tierList: { $in: tierListIds.map((id) => new Types.ObjectId(id)) },
+      })
+      .sort({ createdAt: -1 })
+      .exec();
+    if (!docs.length) return [];
+    return this.hydrate(docs);
+  }
+
+  async isTierListUsed(
+    tierListId: string,
+    { otherThan, live = false }: { otherThan?: string; live?: boolean } = {},
+  ): Promise<boolean> {
+    return !!(await this.hostedTournamentModel
+      .exists({
+        tierList: new Types.ObjectId(tierListId),
+        ...(otherThan && { _id: { $ne: new Types.ObjectId(otherThan) } }),
+        ...(live && { completedAt: null, archived: { $ne: true } }),
+      })
+      .exec());
+  }
+
   async findByStaff(sub: string): Promise<HostedTournament[]> {
     const leagues = await this.leagueRepo.findManagedBy(sub);
     if (leagues.length === 0) return [];
@@ -415,7 +443,7 @@ export class HostedTournamentRepository {
     const leagueIds = [...new Set(docs.map((doc) => doc.league.toString()))];
     const [leagues, metas, stagesByDoc] = await Promise.all([
       this.leagueRepo.findManyByIds(leagueIds),
-      this.resolveTierListMetas(docs.map((doc) => doc.tierList)),
+      tierListMetas(this.tierListModel, docs),
       this.resolveStagesFor(docs.map((doc) => doc.stages)),
     ]);
     const leaguesById = new Map(
@@ -430,45 +458,17 @@ export class HostedTournamentRepository {
           doc,
           league,
           stagesByDoc[index],
-          doc.tierList ? (metas.get(doc.tierList.toString()) ?? null) : null,
+          metas.get(doc._id.toString()) ?? null,
         ),
       ];
     });
   }
 
   private async resolveTierListMeta(
-    tierListId: Types.ObjectId | undefined,
+    doc: HostedTournamentDocument,
   ): Promise<TournamentTierListMeta> {
-    if (!tierListId) return null;
-    const doc = await this.tierListModel
-      .findById(tierListId)
-      .select("format ruleset")
-      .lean()
-      .exec();
-    if (!doc) return null;
-    return { format: doc.format, ruleset: doc.ruleset };
-  }
-
-  private async resolveTierListMetas(
-    tierListIds: (Types.ObjectId | undefined)[],
-  ): Promise<Map<string, TournamentTierListMeta>> {
-    const ids = [
-      ...new Set(
-        tierListIds.flatMap((id) => (id ? [id.toString()] : [])),
-      ),
-    ];
-    if (ids.length === 0) return new Map();
-    const docs = await this.tierListModel
-      .find({ _id: { $in: ids } })
-      .select("format ruleset")
-      .lean()
-      .exec();
-    return new Map(
-      docs.map((doc) => [
-        doc._id.toString(),
-        { format: doc.format, ruleset: doc.ruleset },
-      ]),
-    );
+    const metas = await tierListMetas(this.tierListModel, [doc]);
+    return metas.get(doc._id.toString()) ?? null;
   }
 
   private async resolveStages(stageIds: Types.ObjectId[]) {
@@ -515,6 +515,7 @@ export class HostedTournamentRepository {
     tournamentId: Types.ObjectId | string,
     update: Partial<{
       tierList: Types.ObjectId;
+      tierListPin: TierListPin;
       draftCount: { min: number; max: number };
       pointTotal: number | null;
       tierRequirements: { tierId: string; required: number; max?: number }[];

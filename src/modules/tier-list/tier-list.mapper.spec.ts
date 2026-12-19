@@ -15,7 +15,7 @@ function buildDoc(overrides: Record<string, unknown> = {}): TierListDocument {
     name: "Spring Tier List",
     description: "A spring tier list",
     createdBy: "auth0|owner",
-    owner: { kind: "user", sub: "auth0|owner" },
+    owner: { sub: "auth0|owner" },
     copiedFrom: undefined,
     pokemon: new Map([
       [
@@ -49,7 +49,8 @@ describe("TierListMapper.fromDatabase", () => {
     expect(result.name).toBe("Spring Tier List");
     expect(result.description).toBe("A spring tier list");
     expect(result.createdBy).toBe("auth0|owner");
-    expect(result.owner).toEqual({ kind: "user", sub: "auth0|owner" });
+    expect(result.owner).toBe("auth0|owner");
+    expect(result.editableBy).toBeUndefined();
     expect(result.format.name).toBe("Singles");
     expect(result.ruleset.name).toBe("Gen9 NatDex");
   });
@@ -113,15 +114,8 @@ describe("TierListMapper.fromDatabase", () => {
     ).toBe("unlisted");
   });
 
-  it("maps the tournament a copy belongs to and treats a missing version as 0", () => {
-    const tournamentId = new Types.ObjectId();
-    const result = TierListMapper.fromDatabase(
-      buildDoc({ tournament: tournamentId }),
-    );
-
-    expect(result.tournamentId).toBe(tournamentId.toString());
-    expect(result.isTournamentCopy).toBe(true);
-    expect(result.version).toBe(0);
+  it("treats a missing version as 0", () => {
+    expect(TierListMapper.fromDatabase(buildDoc()).version).toBe(0);
   });
 });
 
@@ -138,7 +132,6 @@ describe("TierListMapper.toSettingsPayload", () => {
       tags: ["singles"],
       format: "Singles",
       ruleset: "Gen9 NatDex",
-      isTournamentCopy: false,
     });
   });
 });

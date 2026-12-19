@@ -17,7 +17,10 @@ import {
   PopulatedStageMatchup,
 } from "@modules/stage/domain/standings";
 import { PopulatedTeam, TeamRepository } from "@modules/team/team.repository";
-import { TierListRepository } from "@modules/tier-list/tier-list.repository";
+import {
+  tierListKey,
+  TierListRepository,
+} from "@modules/tier-list/tier-list.repository";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { Injectable } from "@nestjs/common";
@@ -118,6 +121,7 @@ export class MySeasonsService {
       this.tierListRepo.findRosterFormes(
         seats.map((seat) => ({
           tierListId: seat.tournament.tierListId,
+          tierListVersion: seat.tournament.tierListVersion,
           pokemonIds: (rosters.get(seat.team._id.toString()) ?? []).map(
             (pokemon) => pokemon.id,
           ),
@@ -143,7 +147,7 @@ export class MySeasonsService {
     const tournaments = await Promise.all(
       seats.map(async ({ tournament, team, completedAt }) => {
         const teamId = team._id.toString();
-        const formes = formesByList.get(tournament.tierListId);
+        const formes = formesByList.get(tierListKey(tournament));
         const context = rosterContext(tournament);
         const roster = (rosters.get(teamId) ?? []).map((pokemon) => ({
           id: pokemon.id,

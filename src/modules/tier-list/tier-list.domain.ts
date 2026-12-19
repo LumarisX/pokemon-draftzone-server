@@ -8,7 +8,6 @@ import {
   scoreEntry,
   StatScores,
 } from "@modules/data/domain/specie-stats";
-import { LeagueRole } from "@modules/league/league-access";
 import { Types } from "mongoose";
 import { defaultFormes, isTierRow } from "./tier-list.formes";
 import { TierListVisibility } from "./tier-list.schema";
@@ -94,20 +93,8 @@ export class DraftCount {
 
 export type TierListAccess = "manage" | "edit" | "view" | "none";
 
-export type TierListOwner =
-  | { kind: "user"; sub: string }
-  | { kind: "league"; leagueId: string };
-
-export function upstreamOf(source: {
-  id: string;
-  version: number;
-  tournamentId?: string;
-  copiedFrom?: string;
-  copiedFromVersion?: number;
-}): { id: string; version?: number } {
-  if (source.tournamentId && source.copiedFrom)
-    return { id: source.copiedFrom, version: source.copiedFromVersion };
-  return { id: source.id, version: source.version };
+export function canEditTierList(access: TierListAccess): boolean {
+  return access === "edit" || access === "manage";
 }
 
 export type ClientTierPokemonInput = {
@@ -140,11 +127,11 @@ export class TierList {
   name: string;
   description?: string;
   createdBy: string;
-  owner: TierListOwner;
+  owner: string;
+  editableBy?: string;
   copiedFrom?: string;
   copiedFromVersion?: number;
-  tournamentId?: string;
-  retiredAt?: Date;
+  deletedAt?: Date;
   pokemon: TierListContent["pokemon"];
   tiers: TierListContent["tiers"];
   banned: TierListContent["banned"];
@@ -155,6 +142,7 @@ export class TierList {
   featured: boolean;
   official: boolean;
   version: number;
+  latestVersion: number;
   forkCount: number;
   useCount: number;
   updatedAt?: Date;
@@ -165,11 +153,11 @@ export class TierList {
     name: string;
     description?: string;
     createdBy: string;
-    owner: TierListOwner;
+    owner: string;
+    editableBy?: string;
     copiedFrom?: string;
     copiedFromVersion?: number;
-    tournamentId?: string;
-    retiredAt?: Date;
+    deletedAt?: Date;
     pokemon: TierListContent["pokemon"];
     tiers: TierListContent["tiers"];
     banned: TierListContent["banned"];
@@ -190,10 +178,10 @@ export class TierList {
     this.description = props.description;
     this.createdBy = props.createdBy;
     this.owner = props.owner;
+    this.editableBy = props.editableBy;
     this.copiedFrom = props.copiedFrom;
     this.copiedFromVersion = props.copiedFromVersion;
-    this.tournamentId = props.tournamentId;
-    this.retiredAt = props.retiredAt;
+    this.deletedAt = props.deletedAt;
     this.pokemon = props.pokemon;
     this.tiers = props.tiers;
     this.banned = props.banned;
@@ -204,25 +192,23 @@ export class TierList {
     this.featured = props.featured ?? false;
     this.official = props.official ?? false;
     this.version = props.version ?? 0;
+    this.latestVersion = this.version;
     this.forkCount = props.forkCount ?? 0;
     this.useCount = props.useCount ?? 0;
     this.updatedAt = props.updatedAt;
   }
 
-  get isTournamentCopy(): boolean {
-    return !!this.tournamentId;
-  }
-
   isOwnedBy(sub: string | undefined): boolean {
-    return !!sub && this.owner.kind === "user" && this.owner.sub === sub;
+    return !!sub && this.owner === sub;
   }
 
-  ownerAccess(
+  accessFor(
     sub: string | undefined,
-    leagueRole: LeagueRole | null = null,
+    organizesLeague = false,
   ): TierListAccess {
-    if (this.owner.kind === "league" ? !!leagueRole : this.isOwnedBy(sub))
-      return "manage";
+    if (this.deletedAt) return "none";
+    if (this.isOwnedBy(sub)) return "manage";
+    if (this.editableBy && organizesLeague) return "edit";
     return this.visibility === "private" ? "none" : "view";
   }
 

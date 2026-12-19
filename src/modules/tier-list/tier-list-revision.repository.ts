@@ -66,6 +66,49 @@ export class TierListRevisionRepository {
       .exec();
   }
 
+  async stateAt(
+    tierListId: string,
+    version: number,
+  ): Promise<TierListState | null> {
+    const revision = await this.revisionModel
+      .findOne({ tierList: new Types.ObjectId(tierListId), version })
+      .select("state")
+      .lean()
+      .exec();
+    return revision?.state ?? null;
+  }
+
+  async formesAt(
+    pins: readonly { tierListId: string; version: number }[],
+    pokemonIds: readonly string[],
+  ): Promise<
+    {
+      tierList: Types.ObjectId;
+      version: number;
+      state: {
+        ruleset?: string;
+        pokemon?: Record<string, { formes?: string[] }>;
+      };
+    }[]
+  > {
+    if (!pins.length) return [];
+    return this.revisionModel
+      .find({
+        $or: pins.map((pin) => ({
+          tierList: new Types.ObjectId(pin.tierListId),
+          version: pin.version,
+        })),
+      })
+      .select([
+        "tierList",
+        "version",
+        "state.ruleset",
+        ...pokemonIds.map((id) => `state.pokemon.${id}.formes`),
+      ])
+      .lean<never>()
+      .exec();
+  }
+
   async deleteForTierList(tierListId: string): Promise<void> {
     await this.revisionModel
       .deleteMany({ tierList: new Types.ObjectId(tierListId) })

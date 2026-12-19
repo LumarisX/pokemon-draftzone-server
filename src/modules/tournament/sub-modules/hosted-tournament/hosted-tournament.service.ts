@@ -652,7 +652,7 @@ export class HostedTournamentService {
       this.teamRepo.findAllByTournament(tournament.id),
       this.draftRepo.findAllByTournament(tournament.id),
       tournament.tierListId
-        ? nullIfNotFound(this.tierListRepo.findById(tournament.tierListId))
+        ? nullIfNotFound(this.tierListRepo.findForTournament(tournament))
         : null,
     ]);
     const poolById = new Map(
@@ -1716,7 +1716,7 @@ export class HostedTournamentService {
     const drafts = await this.draftRepo.findAllByTournament(tournament.id);
     const poolSlugsById = new Map(drafts.map((d) => [d._id.toString(), d.slug]));
 
-    const tierList = await this.tierListRepo.findById(tournament.tierListId);
+    const tierList = await this.tierListRepo.findForTournament(tournament);
     const populatedTournament = Object.assign(tournament, {
       tierList,
     }) as PopulatedTournament;
@@ -2358,7 +2358,7 @@ export class HostedTournamentService {
       dto.tierRequirements !== undefined || dto.draftCount !== undefined;
     const tierList =
       touchesRoster && tournament.tierListId
-        ? await this.tierListRepo.findById(tournament.tierListId)
+        ? await this.tierListRepo.findForTournament(tournament)
         : null;
     if (touchesRoster) {
       assertRosterRules({

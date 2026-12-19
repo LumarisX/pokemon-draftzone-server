@@ -7,6 +7,7 @@ import { TeamRepository } from "@modules/team/team.repository";
 import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
+import { pinOf } from "@modules/tournament/sub-modules/hosted-tournament/tier-list-pin";
 import { assertCan } from "@modules/tournament/tournament-policy";
 import { DraftDocument, DraftEntity } from "@modules/draft/draft.schema";
 import { canSeeTeamPicks, picksAreBlind } from "@modules/draft/domain/pick-visibility";
@@ -14,21 +15,25 @@ import { getLatestRoster } from "@modules/stage/domain/roster";
 import { rosterContext } from "@modules/stage/domain/stage-axis";
 import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
-import { Model } from "mongoose";
-import { Types } from "mongoose";
+import { Model, Types } from "mongoose";
 import { DraftRulesLockService, UnlockInput } from "./draft-rules-lock.service";
 import { TierListAccessService } from "./tier-list-access.service";
-import { TierListHistoryService } from "./tier-list-history.service";
-import { TierList, upstreamOf } from "./tier-list.domain";
-import { TierListRead, TierListRepository } from "./tier-list.repository";
-import { TierListService } from "./tier-list.service";
+import { SavedContent, TierListHistoryService } from "./tier-list-history.service";
+import { RevisionKind } from "./tier-list-revision.schema";
+import { canEditTierList, TierList } from "./tier-list.domain";
+import { TierListMapper } from "./tier-list.mapper";
+import { TierListRepository } from "./tier-list.repository";
+import { editedState, TierListService } from "./tier-list.service";
 import {
   diffStates,
   emptyState,
-  mergeStates,
   TierListState,
   toState,
 } from "./tier-list.state";
+import {
+  TournamentTierListSettingsDto,
+  UpdateTournamentTierListDto,
+} from "./tournament-tier-list.dto";
 
 export type RequirementPlan = {
   tierName: string;
@@ -43,7 +48,17 @@ type PoolSnapshot = {
   status?: string;
 };
 
+type EditInput = UnlockInput & { shared?: boolean };
+
+type EditContext = {
+  tournament: HostedTournament;
+  tierList: TierList;
+  unlockedLock: boolean;
+};
+
 const DRAFT_RUNNING_STATUSES = ["IN_PROGRESS", "PAUSED", "COMPLETED"];
+
+const NAME_MAX = 100;
 
 export type AffectedPick = {
   team?: string;
@@ -77,7 +92,6 @@ export class TournamentTierListService {
     leagueSlug: string,
     tournamentSlug: string,
     sub: string,
-    read?: TierListRead,
   ) {
     const tournament = await this.tournamentRepo.findBySlug(
       leagueSlug,
@@ -85,11 +99,169 @@ export class TournamentTierListService {
     );
     assertCan(tournament, sub, "manageSettings");
     const current = tournament.tierListId
-      ? await this.tierListRepo
-          .findById(tournament.tierListId, read)
-          .catch(() => null)
+      ? await this.tierListRepo.findForTournament(tournament).catch(() => null)
       : null;
     return { tournament, current };
+  }
+
+  private async editContext(
+    leagueSlug: string,
+    tournamentSlug: string,
+    sub: string,
+    input: EditInput,
+    changesContent: boolean,
+  ): Promise<EditContext> {
+    const tournament = await this.tournamentRepo.findBySlug(
+      leagueSlug,
+      tournamentSlug,
+    );
+    assertCan(tournament, sub, "manageSettings");
+    if (!tournament.tierListId)
+      throw new PDZError(ErrorCodes.TOURNAMENT.TIER_LIST_REQUIRED);
+    if (tournament.completed) throw new PDZError(ErrorCodes.TOURNAMENT.COMPLETED);
+
+    const tierList = await this.tierListRepo.findById(tournament.tierListId, {
+      fresh: true,
+    });
+    const { access } = await this.access.accessTo(tierList, sub);
+    if (!canEditTierList(access))
+      throw new PDZError(ErrorCodes.TIER_LIST.FORBIDDEN);
+
+    const unlockedLock = changesContent
+      ? await this.lock.check(tournament, input)
+      : false;
+    const used = tournament.tierListVersion ?? tierList.version;
+    if (changesContent && tierList.version !== used)
+      throw new PDZError(ErrorCodes.TIER_LIST.BEHIND, {
+        version: used,
+        latestVersion: tierList.version,
+      });
+    if (!input.shared) {
+      const shared = await this.access.sharedBeyond(tierList, tournament.id);
+      if (shared) throw new PDZError(ErrorCodes.TIER_LIST.SHARED, { shared });
+    }
+    return { tournament, tierList, unlockedLock };
+  }
+
+  private async saveEdit(
+    { tournament, tierList, unlockedLock }: EditContext,
+    sub: string,
+    input: {
+      next: TierListState;
+      expectedVersion: number;
+      kind: RevisionKind;
+      reason?: string;
+    },
+  ): Promise<SavedContent> {
+    const saved = await this.history.saveState({
+      tierList,
+      next: input.next,
+      expectedVersion: input.expectedVersion,
+      actor: sub,
+      kind: input.kind,
+    });
+    if (tournament.tierListVersion !== saved.version)
+      await this.tournamentRepo.updateSettings(tournament.id, {
+        tierListPin: pinOf(tierList),
+      });
+    if (!saved.changes.length) return saved;
+
+    if (unlockedLock)
+      await this.lock.recordUnlock(tournament, sub, input.reason);
+    await this.logWriter.record(tournament, sub, {
+      type: "tier-list.edited",
+      summary: saved.summary,
+      target: { kind: "tier-list", id: tierList.slug, name: tierList.name },
+      details: { version: saved.version, changes: saved.changes },
+      reason: input.reason,
+    });
+    return saved;
+  }
+
+  async update(
+    leagueSlug: string,
+    tournamentSlug: string,
+    sub: string,
+    dto: UpdateTournamentTierListDto,
+  ) {
+    const context = await this.editContext(
+      leagueSlug,
+      tournamentSlug,
+      sub,
+      dto,
+      true,
+    );
+    const { tournament, tierList } = context;
+    const saved = await this.transactions.run(() =>
+      this.saveEdit(context, sub, {
+        next: editedState(tierList, dto),
+        expectedVersion: dto.version ?? tierList.version,
+        kind: dto.kind ?? "edit",
+        reason: dto.reason,
+      }),
+    );
+
+    const tierIds = new Set(tierList.tiers.map((tier) => tier.id));
+    return {
+      message: "Tier list updated successfully",
+      version: saved.version,
+      summary: saved.summary,
+      ...(saved.merged && { merged: true }),
+      orphanedRequirements: tournament.tierRequirements.filter(
+        (requirement) => !tierIds.has(requirement.tierId),
+      ).length,
+    };
+  }
+
+  async updateSettings(
+    leagueSlug: string,
+    tournamentSlug: string,
+    sub: string,
+    dto: TournamentTierListSettingsDto,
+  ) {
+    if (dto.format !== undefined) getFormat(dto.format);
+    if (dto.ruleset !== undefined) getRuleset(dto.ruleset);
+    const rulesSent = dto.format !== undefined || dto.ruleset !== undefined;
+    const context = await this.editContext(
+      leagueSlug,
+      tournamentSlug,
+      sub,
+      dto,
+      rulesSent,
+    );
+    const { tournament, tierList } = context;
+
+    const { updated, version } = await this.transactions.run(async () => {
+      const saved = rulesSent
+        ? await this.saveEdit(context, sub, {
+            next: {
+              ...toState(tierList),
+              ...(dto.format !== undefined && { format: dto.format }),
+              ...(dto.ruleset !== undefined && { ruleset: dto.ruleset }),
+            },
+            expectedVersion: tierList.version,
+            kind: "edit",
+            reason: dto.reason,
+          })
+        : null;
+      const updated = await this.tierListRepo.updateSettings(tierList.id, {
+        ...(dto.name !== undefined && { name: dto.name.trim() }),
+        ...(dto.description !== undefined && {
+          description: dto.description.trim() || null,
+        }),
+      });
+      return {
+        updated,
+        version:
+          saved?.version ?? tournament.tierListVersion ?? tierList.version,
+      };
+    });
+
+    return {
+      message: "Tier list settings saved.",
+      version,
+      settings: TierListMapper.toSettingsPayload(updated),
+    };
   }
 
   planRequirements(
@@ -99,22 +271,32 @@ export class TournamentTierListService {
   ): { plan: RequirementPlan[]; requirements: { tierId: string; required: number; max?: number }[] } {
     const plan: RequirementPlan[] = [];
     const requirements: { tierId: string; required: number; max?: number }[] = [];
+    const byId = new Map(incoming.tiers.map((tier) => [tier.id, tier]));
+    const taken = new Set(
+      tournament.tierRequirements
+        .map((requirement) => requirement.tierId)
+        .filter((tierId) => byId.has(tierId)),
+    );
     for (const requirement of tournament.tierRequirements) {
       const tierName = current?.getTierById(requirement.tierId)?.name;
-      if (!tierName) continue;
-      const match = incoming.tiers.find((tier) => sameName(tier.name, tierName));
-      plan.push({
-        tierName,
+      const match =
+        byId.get(requirement.tierId) ??
+        incoming.tiers.find(
+          (tier) =>
+            tierName !== undefined &&
+            sameName(tier.name, tierName) &&
+            !taken.has(tier.id),
+        );
+      const label = tierName ?? match?.name;
+      if (!label) continue;
+      const limits = {
         required: requirement.required,
         ...(requirement.max != null && { max: requirement.max }),
-        kept: !!match,
-      });
-      if (match)
-        requirements.push({
-          tierId: match.id,
-          required: requirement.required,
-          ...(requirement.max != null && { max: requirement.max }),
-        });
+      };
+      plan.push({ tierName: label, ...limits, kept: !!match });
+      if (!match) continue;
+      taken.add(match.id);
+      requirements.push({ tierId: match.id, ...limits });
     }
     return { plan, requirements };
   }
@@ -192,18 +374,39 @@ export class TournamentTierListService {
     return { draftStarted, preview, record };
   }
 
+  private async chosenVersion(slug: string, sub: string, version?: number) {
+    const { tierList: latest, access } = await this.access.resolve(
+      slug,
+      sub,
+      "view",
+    );
+    const tierList =
+      version === undefined || version === latest.version
+        ? latest
+        : await this.tierListRepo.findForTournament({
+            tierListId: latest.id,
+            tierListVersion: version,
+          });
+    return { tierList, access };
+  }
+
   async preview(
     leagueSlug: string,
     tournamentSlug: string,
     sub: string,
     fromSlug: string,
+    version?: number,
   ) {
     const { tournament, current } = await this.organizerContext(
       leagueSlug,
       tournamentSlug,
       sub,
     );
-    const { tierList: incoming } = await this.access.resolve(fromSlug, sub, "view");
+    const { tierList: incoming, access } = await this.chosenVersion(
+      fromSlug,
+      sub,
+      version,
+    );
     const incomingState = toState(incoming);
     const { plan } = this.planRequirements(tournament, current, incomingState);
     const { draftStarted, preview: picks } = await this.affectedPicks(
@@ -217,12 +420,16 @@ export class TournamentTierListService {
       incoming: {
         slug: incoming.slug,
         name: incoming.name,
-        authorName: await this.access.bylineOf(incoming),
+        version: incoming.version,
+        authorName: await this.access.authorOf(incoming),
         format: incoming.format.name,
         ruleset: incoming.ruleset.name,
         tierCount: incoming.tiers.length,
       },
-      current: current ? { slug: current.slug, name: current.name } : null,
+      current: current
+        ? { slug: current.slug, name: current.name, version: current.version }
+        : null,
+      canShareEditing: access === "manage" && !incoming.editableBy,
       changes: diffStates(current ? toState(current) : emptyState(), incomingState),
       legality: await this.tierListService.legalityReport(incoming),
       requirements: plan,
@@ -237,6 +444,8 @@ export class TournamentTierListService {
     sub: string,
     input: UnlockInput & {
       tierListSlug?: string;
+      version?: number;
+      organizersCanEdit?: boolean;
       blank?: { name: string; format: string; ruleset: string };
     },
   ) {
@@ -251,15 +460,23 @@ export class TournamentTierListService {
       });
     const unlockedLock = await this.lock.check(tournament, input);
 
-    const source = input.tierListSlug
-      ? (await this.access.resolve(input.tierListSlug, sub, "view")).tierList
+    const chosen = input.tierListSlug
+      ? await this.chosenVersion(input.tierListSlug, sub, input.version)
       : null;
-    if (input.blank) {
-      getFormat(input.blank.format);
-      getRuleset(input.blank.ruleset);
+    if (chosen && input.organizersCanEdit && chosen.access !== "manage")
+      throw new PDZError(ErrorCodes.TIER_LIST.FORBIDDEN);
+    if (!chosen) {
+      getFormat(input.blank!.format);
+      getRuleset(input.blank!.ruleset);
     }
 
-    const state = source ? toState(source) : emptyState();
+    const sameList = !!chosen && chosen.tierList.id === current?.id;
+    if (sameList && chosen.tierList.version === current?.version)
+      throw new PDZError(ErrorCodes.VALIDATION.INVALID_PARAMS, {
+        reason: "The tournament already uses that version.",
+      });
+
+    const state = chosen ? toState(chosen.tierList) : emptyState();
     const { plan, requirements } = this.planRequirements(tournament, current, state);
     const { record: picks } = await this.affectedPicks(
       tournament,
@@ -268,53 +485,53 @@ export class TournamentTierListService {
       sub,
     );
 
-    const copy = await this.transactions.run(async () => {
-      const created = await this.tierListRepo.create({
-        name: source?.name ?? input.blank!.name,
-        description: source?.description,
-        createdBy: sub,
-        owner: { kind: "league", leagueId: tournament.leagueId },
-        format: source?.format.name ?? input.blank!.format,
-        ruleset: source?.ruleset.name ?? input.blank!.ruleset,
-        tournament: new Types.ObjectId(tournament.id),
-        ...(source && {
-          copiedFrom: new Types.ObjectId(upstreamOf(source).id),
-          copiedFromVersion: upstreamOf(source).version,
-        }),
-        state,
-      });
-      await this.history.recordCreated({
-        tierList: created,
-        actor: sub,
-        kind: "copy",
-        summary: source ? `Copied from ${source.name}` : "Started blank",
-      });
+    const used = await this.transactions.run(async () => {
+      const tierList =
+        chosen?.tierList ??
+        (await this.createFor(tournament, sub, {
+          name: input.blank!.name,
+          format: input.blank!.format,
+          ruleset: input.blank!.ruleset,
+          state,
+          kind: "create",
+          summary: "Started blank",
+        }));
+      if (chosen && input.organizersCanEdit)
+        await this.tierListRepo.updateSettings(tierList.id, {
+          editableBy: tournament.leagueId,
+        });
       await this.tournamentRepo.updateSettings(tournament.id, {
-        tierList: new Types.ObjectId(created.id),
+        tierList: new Types.ObjectId(tierList.id),
+        tierListPin: pinOf(tierList),
         tierRequirements: requirements,
       });
-      if (current?.tournamentId === tournament.id)
-        await this.tierListRepo.retire(current.id);
-      if (source && !source.isTournamentCopy)
-        await this.tierListRepo.incrementUseCount(source.id);
+      if (!sameList) await this.tierListRepo.incrementUseCount(tierList.id);
       if (unlockedLock)
         await this.lock.recordUnlock(tournament, sub, input.reason);
 
       await this.logWriter.record(tournament, sub, {
-        type: current ? "tier-list.swapped" : "tier-list.attached",
-        summary: current
-          ? `Replaced the tier list ${current.name} with ${created.name}`
-          : `Attached the tier list ${created.name}`,
-        target: { kind: "tier-list", id: created.slug, name: created.name },
-        before: current ? { slug: current.slug, name: current.name } : undefined,
+        type: sameList
+          ? "tier-list.updated"
+          : current
+            ? "tier-list.swapped"
+            : "tier-list.attached",
+        summary: sameList
+          ? `Changed the tier list from version ${current!.version} to version ${tierList.version}`
+          : current
+            ? `Replaced the tier list ${current.name} with ${tierList.name}`
+            : `Attached the tier list ${tierList.name}`,
+        target: { kind: "tier-list", id: tierList.slug, name: tierList.name },
+        before: current
+          ? { slug: current.slug, name: current.name, version: current.version }
+          : undefined,
         after: {
-          slug: created.slug,
-          name: created.name,
-          format: created.format.name,
-          ruleset: created.ruleset.name,
+          slug: tierList.slug,
+          name: tierList.name,
+          version: tierList.version,
+          format: tierList.format.name,
+          ruleset: tierList.ruleset.name,
         },
         details: {
-          ...(source && { source: { slug: source.slug, name: source.name } }),
           requirementsKept: plan
             .filter((entry) => entry.kept)
             .map((entry) => entry.tierName),
@@ -326,108 +543,27 @@ export class TournamentTierListService {
         },
         reason: input.reason,
       });
-      return created;
+      return tierList;
     });
 
     return {
-      slug: copy.slug,
-      name: copy.name,
+      slug: used.slug,
+      name: used.name,
+      version: used.version,
       requirements: plan,
-      message: current ? "Tier list replaced." : "Tier list attached.",
+      message: sameList
+        ? `Now using version ${used.version}.`
+        : current
+          ? "Tier list replaced."
+          : "Tier list attached.",
     };
   }
 
-  async sourceStatus(leagueSlug: string, tournamentSlug: string, sub: string) {
-    const { current } = await this.organizerContext(leagueSlug, tournamentSlug, sub);
-    if (!current?.copiedFrom) return { source: null };
-    const source = await this.tierListRepo.findById(current.copiedFrom).catch(() => null);
-    if (!source || !(await this.access.canView(source, sub)))
-      return { source: null };
-
-    const base =
-      current.copiedFromVersion !== undefined
-        ? await this.history.stateAt(source, current.copiedFromVersion)
-        : null;
-    const merged = mergeStates(base, toState(source), toState(current));
-    return {
-      source: {
-        slug: source.slug,
-        name: source.name,
-        authorName: await this.access.bylineOf(source),
-        version: source.version,
-      },
-      copiedFromVersion: current.copiedFromVersion ?? null,
-      hasBase: !!base,
-      behind:
-        current.copiedFromVersion === undefined ||
-        source.version > current.copiedFromVersion,
-      changes: merged.changes,
-      conflicts: merged.conflicts,
-    };
-  }
-
-  async pull(
+  async copy(
     leagueSlug: string,
     tournamentSlug: string,
     sub: string,
-    input: UnlockInput & {
-      version: number;
-      resolutions?: Record<string, "source" | "current">;
-    },
-  ) {
-    const { tournament, current } = await this.organizerContext(
-      leagueSlug,
-      tournamentSlug,
-      sub,
-      { fresh: true },
-    );
-    if (!current?.copiedFrom || current.tournamentId !== tournament.id)
-      throw new PDZError(ErrorCodes.VALIDATION.INVALID_PARAMS, {
-        reason: "This tier list has no source to pull from.",
-      });
-    const source = await this.tierListRepo.findById(current.copiedFrom);
-    if (!(await this.access.canView(source, sub)))
-      throw new PDZError(ErrorCodes.TIER_LIST.NOT_FOUND);
-
-    const base =
-      current.copiedFromVersion !== undefined
-        ? await this.history.stateAt(source, current.copiedFromVersion)
-        : null;
-    const merged = mergeStates(
-      base,
-      toState(source),
-      toState(current),
-      input.resolutions,
-    );
-    if (merged.conflicts.length)
-      throw new PDZError(ErrorCodes.TIER_LIST.MERGE_CONFLICT, {
-        conflicts: merged.conflicts.map((conflict) => conflict.pokemonId),
-      });
-
-    const resolved = await this.access.accessTo(current, sub);
-    const saved = await this.tierListService.save(resolved, sub, {
-      next: merged.state,
-      expectedVersion: input.version,
-      kind: "pull",
-      reason: input.reason,
-      unlocked: input.unlocked,
-      logType: "tier-list.pulled",
-      summaryPrefix: `Pulled changes from ${source.name}`,
-    });
-    await this.tierListRepo.setCopiedFromVersion(current.id, source.version);
-
-    return {
-      message: "Changes pulled.",
-      version: saved.version,
-      summary: saved.summary,
-    };
-  }
-
-  async saveAsPreset(
-    leagueSlug: string,
-    tournamentSlug: string,
-    sub: string,
-    input: { name: string; league?: string },
+    input: { version?: number } = {},
   ) {
     const { tournament, current } = await this.organizerContext(
       leagueSlug,
@@ -436,31 +572,69 @@ export class TournamentTierListService {
     );
     if (!current)
       throw new PDZError(ErrorCodes.TOURNAMENT.TIER_LIST_REQUIRED);
-    const { owner, league } = await this.access.ownerFor(sub, input.league);
+    if (tournament.completed) throw new PDZError(ErrorCodes.TOURNAMENT.COMPLETED);
+    if (input.version !== undefined && input.version !== current.version)
+      throw new PDZError(ErrorCodes.TIER_LIST.STALE);
 
-    const preset = await this.transactions.run(async () => {
-      const created = await this.tierListRepo.create({
-        name: input.name.trim(),
+    const copy = await this.transactions.run(async () => {
+      const created = await this.createFor(tournament, sub, {
+        name: `${tournament.name} Tier List`.slice(0, NAME_MAX),
         description: current.description,
-        createdBy: sub,
-        owner,
         format: current.format.name,
         ruleset: current.ruleset.name,
-        ...(current.copiedFrom && {
-          copiedFrom: new Types.ObjectId(current.copiedFrom),
-          copiedFromVersion: current.copiedFromVersion,
-        }),
+        copiedFrom: new Types.ObjectId(current.id),
+        copiedFromVersion: current.version,
         state: toState(current),
+        kind: "copy",
+        summary: `Copied from ${current.name}`,
       });
-      await this.history.recordCreated({
-        tierList: created,
-        actor: sub,
-        kind: "fork",
-        summary: `Saved from ${tournament.name}`,
+      await this.tournamentRepo.updateSettings(tournament.id, {
+        tierList: new Types.ObjectId(created.id),
+        tierListPin: pinOf(created),
+      });
+      await this.tierListRepo.incrementForkCount(current.id);
+      await this.tierListRepo.incrementUseCount(created.id);
+      await this.logWriter.record(tournament, sub, {
+        type: "tier-list.copied",
+        summary: `Made ${created.name}, a copy of ${current.name}, for this tournament`,
+        target: { kind: "tier-list", id: created.slug, name: created.name },
+        before: { slug: current.slug, name: current.name, version: current.version },
+        after: { slug: created.slug, name: created.name, version: created.version },
       });
       return created;
     });
 
-    return { slug: preset.slug, name: preset.name, league: league?.slug ?? null };
+    return { slug: copy.slug, name: copy.name, version: copy.version };
+  }
+
+  private async createFor(
+    tournament: HostedTournament,
+    sub: string,
+    input: {
+      name: string;
+      description?: string;
+      format: string;
+      ruleset: string;
+      copiedFrom?: Types.ObjectId;
+      copiedFromVersion?: number;
+      state: TierListState;
+      kind: RevisionKind;
+      summary: string;
+    },
+  ): Promise<TierList> {
+    const { kind, summary, ...list } = input;
+    const created = await this.tierListRepo.create({
+      ...list,
+      createdBy: sub,
+      owner: sub,
+      editableBy: tournament.leagueId,
+    });
+    await this.history.recordCreated({
+      tierList: created,
+      actor: sub,
+      kind,
+      summary,
+    });
+    return created;
   }
 }

@@ -762,6 +762,10 @@ export class CreateTournamentDto {
   @MaxLength(64)
   @IsOptional()
   tierListSlug?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  organizersCanEditTierList?: boolean;
 }
 
 export class TournamentAccessDto {

@@ -140,8 +140,8 @@ export async function seedWorld(
     _id: tierListId,
     slug: "sim-tier-list",
     name: `Sim copy of ${sourceTierList.name}`,
-    owner: { kind: "league", league: leagueId },
-    tournament: tournamentId,
+    owner: { sub: accountFor(ownerSub, "Sim Owner") },
+    editableBy: leagueId,
     createdAt: now,
     updatedAt: now,
   });
@@ -163,6 +163,7 @@ export async function seedWorld(
     archived: _archived,
     completedAt: _completedAt,
     finalOrganizers: _finalOrganizers,
+    tierListPin: _tierListPin,
     ...tournamentRest
   } = sourceTournament;
   await target.collection("leaguetournaments").insertOne({

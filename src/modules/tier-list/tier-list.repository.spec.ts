@@ -13,10 +13,55 @@ type Stored = {
   pokemonName: string;
 };
 
+describe("TierListRepository.browse", () => {
+  const LEAGUE = new Types.ObjectId();
+
+  async function matched(scope: "mine" | "leagues" | "public", sub?: string) {
+    const aggregate = jest.fn((_stages: { $match: { $and: unknown[] } }[]) => ({
+      exec: async () => [],
+    }));
+    const repo = new TierListRepository(
+      {
+        aggregate,
+        countDocuments: () => ({ exec: async () => 0 }),
+      } as unknown as Model<TierListDocument>,
+      {} as never,
+    );
+    await repo.browse({
+      scope,
+      sub,
+      leagueRoles: new Map([[LEAGUE.toString(), "organizer"]]),
+      sort: "updated",
+      limit: 10,
+      skip: 0,
+    });
+    return aggregate.mock.calls[0][0][0].$match.$and;
+  }
+
+  it("puts only lists their owner made public in Find", async () => {
+    expect(await matched("public")).toEqual([
+      { deletedAt: { $exists: false } },
+      { "settings.isPublic": true },
+    ]);
+  });
+
+  it("keeps your own lists out of the ones your leagues let you edit", async () => {
+    expect(await matched("leagues", "auth0|me")).toEqual([
+      { deletedAt: { $exists: false } },
+      { editableBy: { $in: [LEAGUE] }, "owner.sub": { $ne: "auth0|me" } },
+    ]);
+    expect(await matched("mine", "auth0|me")).toEqual([
+      { deletedAt: { $exists: false } },
+      { "owner.sub": { $eq: "auth0|me" } },
+    ]);
+  });
+});
+
 describe("TierListRepository.findById", () => {
   let stored: Stored;
   let reads: { header: number; content: number; full: number };
   let repo: TierListRepository;
+  let stateAt: jest.Mock;
 
   const header = () => ({
     _id: ID,
@@ -24,7 +69,7 @@ describe("TierListRepository.findById", () => {
     slug: "spring1",
     name: "Spring",
     createdBy: "auth0|owner",
-    owner: { kind: "user", sub: "auth0|owner" },
+    owner: { sub: "auth0|owner" },
     format: "Singles",
     ruleset: "Gen9 NatDex",
     settings: { isPublic: false, visibility: stored.visibility },
@@ -68,11 +113,49 @@ describe("TierListRepository.findById", () => {
         read({}, projection),
       ),
     } as unknown as Model<TierListDocument>;
-    repo = new TierListRepository(model);
+    stateAt = jest.fn(async (_id: string, version: number) =>
+      version === 2
+        ? {
+            format: "VGC",
+            ruleset: "Paldea Dex",
+            tiers: [{ id: tierId("S"), name: "S", cost: 25 }],
+            pokemon: { eevee: { name: "Eevee", tierId: tierId("S") } },
+            banned: { moves: [], abilities: [] },
+          }
+        : null,
+    );
+    repo = new TierListRepository(model, { stateAt } as never);
   });
 
   const nameOf = async (options?: { fresh?: boolean }) =>
     (await repo.findById("spring1", options)).pokemon.get("pikachu")?.name;
+
+  describe("at a tournament's version", () => {
+    const at = (tierListVersion?: number) =>
+      repo.findForTournament({ tierListId: ID.toString(), tierListVersion });
+
+    it("returns the saved version, rules and prices included", async () => {
+      const list = await at(2);
+      expect(list.version).toBe(2);
+      expect(list.name).toBe("Spring");
+      expect(list.format.name).toBe("VGC");
+      expect(list.ruleset.name).toBe("Paldea Dex");
+      expect(list.getPokemonCost("eevee")).toBe(25);
+      expect(list.hasPokemon("pikachu")).toBe(false);
+      await at(2);
+      expect(stateAt).toHaveBeenCalledTimes(1);
+    });
+
+    it("uses the list itself while that is the version in use", async () => {
+      expect((await at(3)).pokemon.get("pikachu")?.name).toBe("Pikachu");
+      expect((await at()).version).toBe(3);
+      expect(stateAt).not.toHaveBeenCalled();
+    });
+
+    it("refuses a missing version instead of showing the latest", async () => {
+      await expect(at(1)).rejects.toMatchObject({ code: "LR-TIER-001" });
+    });
+  });
 
   it("loads the content once for a version", async () => {
     expect(await nameOf()).toBe("Pikachu");

@@ -7,6 +7,7 @@ import {
   HostedTournamentDocument,
   HostedTournamentEntity,
 } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.schema";
+import { tierListMetas } from "@modules/tournament/sub-modules/hosted-tournament/tier-list-pin";
 import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model } from "mongoose";
@@ -37,26 +38,11 @@ export class HostedTournamentAdService {
       .populate<{ league: LeagueDocument }>("league")
       .exec();
 
-    const tierListIds = [
-      ...new Set(
-        docs.flatMap((doc) => (doc.tierList ? [doc.tierList.toString()] : [])),
-      ),
-    ];
-    const tierLists = await this.tierListModel
-      .find({ _id: { $in: tierListIds } })
-      .select("format ruleset")
-      .lean()
-      .exec();
-    const metaById = new Map(
-      tierLists.map((tierList) => [
-        tierList._id.toString(),
-        { format: tierList.format, ruleset: tierList.ruleset },
-      ]),
-    );
+    const metas = await tierListMetas(this.tierListModel, docs);
 
     return docs.flatMap((doc) => {
       if (!doc.league || !doc.tierList) return [];
-      const meta = metaById.get(doc.tierList.toString());
+      const meta = metas.get(doc._id.toString());
       if (!meta) return [];
       return [HostedTournamentAdMapper.toClientPayload(doc, doc.league, meta)];
     });

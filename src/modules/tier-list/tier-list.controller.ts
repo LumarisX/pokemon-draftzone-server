@@ -26,7 +26,6 @@ import {
   CompareTierListDto,
   CreateTierListDto,
   ForkTierListDto,
-  MoveTierListDto,
   RevertTierListDto,
   RevisionPageDto,
   SetFeaturedDto,
@@ -124,13 +123,20 @@ export class TierListController {
     return this.tierListService.fork(tierListSlug, body, sub);
   }
 
-  @Post(":tierListSlug/move")
-  async moveTierList(
+  @Post(":tierListSlug/save")
+  async saveForLater(
     @Param("tierListSlug") tierListSlug: string,
     @User() sub: string,
-    @Body() body: MoveTierListDto,
   ) {
-    return this.tierListService.moveToLeague(tierListSlug, sub, body.league);
+    return this.tierListService.saveForLater(tierListSlug, sub);
+  }
+
+  @Delete(":tierListSlug/save")
+  async unsave(
+    @Param("tierListSlug") tierListSlug: string,
+    @User() sub: string,
+  ) {
+    return this.tierListService.unsave(tierListSlug, sub);
   }
 
   @Get(":tierListSlug/settings")

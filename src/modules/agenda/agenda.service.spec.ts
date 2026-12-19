@@ -87,7 +87,7 @@ function buildService(
   const hostedTournamentRepo = {
     findById: jest.fn(async (id: string) => ({ id, tierListId: "tier-list" })),
   } as any;
-  const tierListRepo = { findById: jest.fn().mockResolvedValue({}) } as any;
+  const tierListRepo = { findForTournament: jest.fn().mockResolvedValue({}) } as any;
   const draftEngine = {
     restartClock: jest.fn().mockResolvedValue(undefined),
     retimeTurn: jest.fn().mockResolvedValue(true),

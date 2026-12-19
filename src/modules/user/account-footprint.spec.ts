@@ -25,6 +25,7 @@ const PLAN_INVENTORY: Record<string, string[]> = {
   teamidentities: ["owner"],
   teambuilderteams: ["userSub"],
   tierlistimportaliases: ["owner"],
+  tierlistsaves: ["account"],
   tierlistrevisions: ["actor"],
   leaguetierlists: ["createdBy", "owner.sub"],
   leagueads: ["owner"],
@@ -50,15 +51,15 @@ describe("ACCOUNT_FOOTPRINT", () => {
     expect(table).toEqual(expected);
   });
 
-  it("covers 43 fields in 26 collections once the users row is counted", () => {
+  it("covers 44 fields in 27 collections once the users row is counted", () => {
     const fields = ACCOUNT_FOOTPRINT.reduce(
       (total, source) => total + source.fields.length,
       1,
     );
 
-    expect(fields).toBe(43);
-    expect(ACCOUNT_FOOTPRINT.length + 1).toBe(26);
-    expect(Object.values(PLAN_INVENTORY).flat()).toHaveLength(43);
+    expect(fields).toBe(44);
+    expect(ACCOUNT_FOOTPRINT.length + 1).toBe(27);
+    expect(Object.values(PLAN_INVENTORY).flat()).toHaveLength(44);
   });
 
   it("never lists a collection twice", () => {

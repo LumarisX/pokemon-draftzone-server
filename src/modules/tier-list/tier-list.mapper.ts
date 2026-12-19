@@ -2,7 +2,6 @@ import {
   Tier,
   TierList,
   TierListContent,
-  TierListOwner,
   TierListPokemon,
   TierListPokemonAddon,
 } from "./tier-list.domain";
@@ -10,7 +9,6 @@ import { Types } from "mongoose";
 import {
   TierEntity,
   TierListDocument,
-  TierListOwnerEntity,
   TierListPokemonAddonEntity,
   TierListPokemonEntity,
   TierListVisibility,
@@ -74,11 +72,11 @@ export class TierListMapper {
       name: doc.name,
       description: doc.description,
       createdBy: doc.createdBy,
-      owner: TierListMapper.ownerOf(doc),
+      owner: doc.owner.sub ?? "",
+      editableBy: doc.editableBy?.toString(),
       copiedFrom: doc.copiedFrom?.toString(),
       copiedFromVersion: doc.copiedFromVersion,
-      tournamentId: doc.tournament?.toString(),
-      retiredAt: doc.retiredAt,
+      deletedAt: doc.deletedAt,
       format: doc.format,
       ruleset: doc.ruleset,
       visibility: TierListMapper.visibilityOf(doc),
@@ -90,18 +88,6 @@ export class TierListMapper {
       useCount: doc.useCount ?? 0,
       updatedAt: doc.updatedAt,
     });
-  }
-
-  static ownerOf(doc: Pick<TierListDocument, "owner">): TierListOwner {
-    return doc.owner.kind === "league"
-      ? { kind: "league", leagueId: String(doc.owner.league) }
-      : { kind: "user", sub: doc.owner.sub ?? "" };
-  }
-
-  static toOwnerEntity(owner: TierListOwner): TierListOwnerEntity {
-    return owner.kind === "league"
-      ? { kind: "league", league: new Types.ObjectId(owner.leagueId) }
-      : { kind: "user", sub: owner.sub };
   }
 
   static visibilityOf(doc: Pick<TierListDocument, "settings">): TierListVisibility {
@@ -118,7 +104,6 @@ export class TierListMapper {
       tags: tierList.tags,
       format: tierList.format.name,
       ruleset: tierList.ruleset.name,
-      isTournamentCopy: tierList.isTournamentCopy,
     };
   }
 

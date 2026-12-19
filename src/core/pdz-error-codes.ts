@@ -296,17 +296,6 @@ export const ErrorCodes = {
       message:
         "Someone else saved this tier list after you opened it. Review their changes before saving.",
     },
-    TOURNAMENT_COPY: {
-      code: "LR-TIER-008",
-      status: 400,
-      message:
-        "A tournament's tier list is managed from the tournament. Save it to your library to reuse it.",
-    },
-    MERGE_CONFLICT: {
-      code: "LR-TIER-009",
-      status: 409,
-      message: "Some Pokémon changed in both lists. Choose which version to keep.",
-    },
     IMPORT_FAILED: {
       code: "LR-TIER-010",
       status: 400,
@@ -317,6 +306,18 @@ export const ErrorCodes = {
       status: 409,
       message:
         "The draft has started, so this tier list is locked. Unlock Draft Rules to change it.",
+    },
+    BEHIND: {
+      code: "LR-TIER-012",
+      status: 409,
+      message:
+        "This tier list changed outside the tournament. Update to the latest version or make a copy.",
+    },
+    SHARED: {
+      code: "LR-TIER-013",
+      status: 409,
+      message:
+        "This tier list is used outside the tournament. Edit it anyway or make a copy.",
     },
   },
 

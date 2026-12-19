@@ -91,7 +91,7 @@ describe("StageService", () => {
       markFirstResult: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<HostedTournamentRepository>;
     tierListRepo = {
-      findById: jest.fn().mockResolvedValue(null),
+      findForTournament: jest.fn().mockResolvedValue(null),
     } as unknown as jest.Mocked<TierListRepository>;
     advancement = {
       applyToTournament: jest.fn().mockResolvedValue(0),

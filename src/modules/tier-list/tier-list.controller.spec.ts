@@ -99,16 +99,10 @@ describe("TierListController", () => {
     it("passes the version to restore and the version the editor started from", async () => {
       service.revert.mockResolvedValue({} as any);
 
-      await controller.revert("tierlist-1", 2, "auth0|owner", {
-        version: 5,
-        unlocked: true,
-        reason: "Undo the swap",
-      });
+      await controller.revert("tierlist-1", 2, "auth0|owner", { version: 5 });
 
       expect(service.revert).toHaveBeenCalledWith("tierlist-1", "auth0|owner", 2, {
         version: 5,
-        unlocked: true,
-        reason: "Undo the swap",
       });
     });
   });

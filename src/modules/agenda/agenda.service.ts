@@ -208,7 +208,7 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     );
     if (!tournament) return null;
 
-    const tierList = await this.tierListRepo.findById(tournament.tierListId);
+    const tierList = await this.tierListRepo.findForTournament(tournament);
     return Object.assign(tournament, { tierList }) as PopulatedTournament;
   }
 

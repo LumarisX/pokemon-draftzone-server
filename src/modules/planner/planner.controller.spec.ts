@@ -27,6 +27,7 @@ const mockedGetTeamTypechart = getTeamTypechart as jest.Mock;
 describe("PlannerController", () => {
   let controller: PlannerController;
   let resolve: jest.Mock;
+  let resolveForTournament: jest.Mock;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -37,13 +38,35 @@ describe("PlannerController", () => {
     resolve = jest.fn().mockResolvedValue({
       tierList: { bannedAbilitiesFor: () => ["Drought"] },
     });
+    resolveForTournament = jest.fn().mockResolvedValue({
+      tierList: { bannedAbilitiesFor: () => ["Drizzle"] },
+    });
     controller = new PlannerController(
       {} as PlannerService,
-      { resolve } as unknown as TierListAccessService,
+      { resolve, resolveForTournament } as unknown as TierListAccessService,
     );
   });
 
   describe("getPlanner", () => {
+    it("reads a tournament's own version of its tier list", async () => {
+      await controller.getPlanner(
+        {
+          ruleset: "Gen9 NatDex",
+          team: "pelipper",
+          league: "kanto",
+          tournament: "spring",
+        },
+        "auth0|coach",
+      );
+
+      expect(resolveForTournament).toHaveBeenCalledWith(
+        "kanto",
+        "spring",
+        "auth0|coach",
+      );
+      expect(resolve).not.toHaveBeenCalled();
+    });
+
     it("splits the comma-separated team string and resolves each id against the requested ruleset", async () => {
       await controller.getPlanner(
         { ruleset: "Gen9 NatDex", team: "pikachu,charizard" },

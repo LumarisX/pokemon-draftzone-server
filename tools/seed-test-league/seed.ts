@@ -151,9 +151,9 @@ async function removeExisting(db: Db): Promise<boolean> {
     "rankingsnapshots",
   ])
     await db.collection(collection).deleteMany({ tournament: { $in: ids } });
-  await db.collection("leaguetierlists").deleteMany({
-    $or: [{ tournament: { $in: ids } }, { "owner.league": league._id }],
-  });
+  await db
+    .collection("leaguetierlists")
+    .deleteMany({ editableBy: league._id });
   await db.collection("leaguetournaments").deleteMany({ league: league._id });
   await db.collection("leagues").deleteOne({ _id: league._id });
   return true;
@@ -545,8 +545,8 @@ async function main() {
       _id: tierListId,
       slug: `${TOURNAMENT_SLUG}-tier-list`,
       name: `Test copy of ${sourceTierList.name}`,
-      owner: { kind: "league", league: leagueId },
-      tournament: tournamentId,
+      owner: { sub: owner },
+      editableBy: leagueId,
       createdAt: now,
       updatedAt: now,
     });
@@ -564,6 +564,7 @@ async function main() {
       completedAt: _completedAt,
       finalOrganizers: _finalOrganizers,
       logSeq: _logSeq,
+      tierListPin: _tierListPin,
       ...tournamentRest
     } = sourceTournament;
     await db.collection("leaguetournaments").insertOne({

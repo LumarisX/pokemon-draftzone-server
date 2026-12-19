@@ -10,13 +10,12 @@ import { LeagueDocument } from "@modules/league/league.schema";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { TournamentAudienceService } from "@modules/tournament/sub-modules/hosted-tournament/tournament-audience.service";
-import { can } from "@modules/tournament/tournament-policy";
 import { UserService } from "@modules/user/user.service";
 import { Injectable } from "@nestjs/common";
-import { TierList, TierListAccess, TierListOwner } from "./tier-list.domain";
+import { TierList, TierListAccess } from "./tier-list.domain";
 import { TierListRead, TierListRepository } from "./tier-list.repository";
 
-export type OwningLeague = LeagueMembers & {
+export type OrganizerLeague = LeagueMembers & {
   id: string;
   slug: string;
   name: string;
@@ -26,7 +25,15 @@ export type ResolvedTierList = {
   tierList: TierList;
   access: TierListAccess;
   tournament: HostedTournament | null;
-  league: OwningLeague | null;
+  league: OrganizerLeague | null;
+};
+
+export type SharedWith = "public" | "tournaments";
+
+export type TournamentLink = {
+  name: string;
+  leagueSlug: string;
+  tournamentSlug: string;
 };
 
 const RANK: Record<TierListAccess, number> = {
@@ -65,113 +72,108 @@ export class TierListAccessService {
     tierList: TierList,
     sub: string | undefined,
   ): Promise<ResolvedTierList> {
-    if (tierList.tournamentId) return this.tournamentAccess(tierList, sub);
-
-    const league = await this.owningLeague(tierList);
+    const league = sub ? await this.organizerLeague(tierList) : null;
     return {
       tierList,
-      access: tierList.ownerAccess(sub, league ? leagueRole(league, sub) : null),
+      access: tierList.accessFor(sub, !!league && !!leagueRole(league, sub)),
       tournament: null,
       league,
     };
   }
 
-  async canView(tierList: TierList, sub: string | undefined): Promise<boolean> {
-    return (await this.accessTo(tierList, sub)).access !== "none";
+  async resolveForTournament(
+    leagueSlug: string,
+    tournamentSlug: string,
+    sub: string | undefined,
+  ): Promise<ResolvedTierList> {
+    const tournament = await this.tournamentRepo.findBySlugCached(
+      leagueSlug,
+      tournamentSlug,
+    );
+    if (!tournament.hasTierList || !(await this.audience.canView(tournament, sub)))
+      throw new PDZError(ErrorCodes.TIER_LIST.NOT_FOUND);
+    const tierList = await this.tierListRepo.findForTournament(tournament);
+    return { ...(await this.accessTo(tierList, sub)), tournament };
   }
 
-  async ownerFor(
+  async sharedBeyond(
+    tierList: TierList,
+    tournamentId: string,
+  ): Promise<SharedWith | null> {
+    if (tierList.visibility === "public") return "public";
+    return (await this.tournamentRepo.isTierListUsed(tierList.id, {
+      otherThan: tournamentId,
+      live: true,
+    }))
+      ? "tournaments"
+      : null;
+  }
+
+  async leagueRunBy(
     sub: string,
-    leagueSlug: string | undefined,
-  ): Promise<{ owner: TierListOwner; league: OwningLeague | null }> {
-    if (!leagueSlug) return { owner: { kind: "user", sub }, league: null };
-    const league = toOwningLeague(await this.leagueRepo.findBySlug(leagueSlug));
+    leagueSlug: string | null | undefined,
+  ): Promise<OrganizerLeague | null> {
+    if (!leagueSlug) return null;
+    const league = toOrganizerLeague(await this.leagueRepo.findBySlug(leagueSlug));
     if (!leagueRole(league, sub))
       throw new PDZError(ErrorCodes.TIER_LIST.FORBIDDEN);
-    return { owner: { kind: "league", leagueId: league.id }, league };
+    return league;
   }
 
   async managedLeagues(
     sub: string | undefined,
-  ): Promise<Map<string, OwningLeague & { role: LeagueRole }>> {
+  ): Promise<Map<string, OrganizerLeague & { role: LeagueRole }>> {
     if (!sub) return new Map();
     const docs = await this.leagueRepo.findManagedBy(sub);
     return new Map(
       docs.map((doc) => {
-        const league = toOwningLeague(doc);
+        const league = toOrganizerLeague(doc);
         return [league.id, { ...league, role: leagueRole(league, sub)! }];
       }),
     );
   }
 
-  async visibleTournamentIds(
-    tournamentIds: string[],
+  async visibleTournamentsUsing(
+    tierListIds: readonly string[],
     sub: string | undefined,
-  ): Promise<Set<string>> {
-    const tournaments = await this.tournamentRepo.findManyByIds(tournamentIds);
-    return this.audience.visibleIds(tournaments, sub);
-  }
-
-  async leaguesByIds(ids: string[]): Promise<OwningLeague[]> {
-    return (await this.leagueRepo.findManyByIds([...new Set(ids)])).map(
-      toOwningLeague,
+  ): Promise<Map<string, TournamentLink[]>> {
+    const tournaments = await this.tournamentRepo.findUsingTierLists(tierListIds);
+    const using = new Map<string, TournamentLink[]>(
+      tierListIds.map((id) => [id, []]),
     );
+    for (const tournament of await this.audience.visible(tournaments, sub))
+      using.get(tournament.tierListId)?.push({
+        name: tournament.name,
+        leagueSlug: tournament.leagueSlug,
+        tournamentSlug: tournament.slug,
+      });
+    return using;
   }
 
-  async leaguesById(ids: string[]): Promise<Map<string, OwningLeague>> {
+  async leaguesById(ids: string[]): Promise<Map<string, OrganizerLeague>> {
     const docs = await this.leagueRepo.findManyByIds([...new Set(ids)]);
-    return new Map(docs.map((doc) => [doc._id.toString(), toOwningLeague(doc)]));
+    return new Map(docs.map((doc) => [doc._id.toString(), toOrganizerLeague(doc)]));
   }
 
-  async authorOf(
-    resolved: Pick<ResolvedTierList, "tierList" | "league">,
-  ): Promise<string | null> {
-    if (resolved.league) return resolved.league.name;
-    const { owner } = resolved.tierList;
-    if (owner.kind !== "user") return null;
-    return (await this.userService.displayNamesFor([owner.sub])).get(owner.sub) ?? null;
-  }
-
-  async bylineOf(tierList: TierList): Promise<string | null> {
-    return this.authorOf({ tierList, league: await this.owningLeague(tierList) });
+  async authorOf({ owner }: TierList): Promise<string | null> {
+    if (!owner) return null;
+    return (await this.userService.displayNamesFor([owner])).get(owner) ?? null;
   }
 
   async displayNamesFor(subs: string[]): Promise<ReadonlyMap<string, string>> {
     return this.userService.displayNamesFor(subs);
   }
 
-  private async tournamentAccess(
-    tierList: TierList,
-    sub: string | undefined,
-  ): Promise<ResolvedTierList> {
-    const tournament = await this.tournamentRepo
-      .findById(tierList.tournamentId!)
-      .catch(() => null);
-    if (!tournament)
-      return { tierList, access: "view", tournament: null, league: null };
-    if (!(await this.audience.canView(tournament, sub)))
-      return { tierList, access: "none", tournament: null, league: null };
-
-    const organizer = can(tournament, sub, "manageSettings");
-    const writable = organizer && !tierList.retiredAt && !tournament.completed;
-    return {
-      tierList,
-      access: writable ? "edit" : "view",
-      tournament,
-      league: null,
-    };
-  }
-
-  private async owningLeague(tierList: TierList): Promise<OwningLeague | null> {
-    if (tierList.owner.kind !== "league") return null;
+  private async organizerLeague(tierList: TierList): Promise<OrganizerLeague | null> {
+    if (!tierList.editableBy) return null;
     const doc = await this.leagueRepo
-      .findById(tierList.owner.leagueId)
+      .findById(tierList.editableBy)
       .catch(() => null);
-    return doc ? toOwningLeague(doc) : null;
+    return doc ? toOrganizerLeague(doc) : null;
   }
 }
 
-function toOwningLeague(doc: LeagueDocument): OwningLeague {
+function toOrganizerLeague(doc: LeagueDocument): OrganizerLeague {
   return {
     id: doc._id.toString(),
     slug: doc.slug,

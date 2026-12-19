@@ -52,7 +52,7 @@ export class AccountMergeRepository {
         }),
         count("archives", { owner: { $eq: accountId } }),
         count("leaguetierlists", {
-          tournament: { $in: [null] },
+          deletedAt: { $in: [null] },
           ...ownedByUser(accountId),
         }),
         count(PLANNER_PLANS, { owner: { $eq: accountId } }),

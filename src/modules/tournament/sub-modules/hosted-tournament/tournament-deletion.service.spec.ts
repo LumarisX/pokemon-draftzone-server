@@ -126,7 +126,7 @@ describe("TournamentDeletionService.deleteLeague", () => {
 
     await service.deleteLeague("league", OWNER);
 
-    expect(deletion.deleteLeague).toHaveBeenCalledWith(league._id, OWNER, [
+    expect(deletion.deleteLeague).toHaveBeenCalledWith(league._id, [
       first.id,
       second.id,
     ]);

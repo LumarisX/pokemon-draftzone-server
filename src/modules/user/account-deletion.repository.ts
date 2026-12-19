@@ -27,6 +27,7 @@ const OWNED_COLLECTIONS: ReadonlyArray<{ collection: string; field: string }> = 
   { collection: "plannerplans", field: "owner" },
   { collection: "teambuilderteams", field: "userSub" },
   { collection: "tierlistimportaliases", field: "owner" },
+  { collection: "tierlistsaves", field: "account" },
   { collection: "teamidentities", field: "owner" },
   { collection: "leagueads", field: "owner" },
   { collection: "rankingballots", field: "account" },
@@ -142,11 +143,14 @@ export class AccountDeletionRepository {
     const lists = this.connection.collection("leaguetierlists");
     const created = await lists
       .find(ownedByUser(accountId) as never, {
-        projection: { _id: 1, tournament: 1 },
+        projection: { _id: 1 },
       })
       .toArray();
     if (created.length > 0) {
       const ids = created.map((list) => list._id);
+      await this.connection
+        .collection("tierlistsaves")
+        .deleteMany({ tierList: { $in: ids } } as never);
       const referenced = await this.connection
         .collection("leaguetournaments")
         .find({ tierList: { $in: ids } } as never, {
@@ -154,12 +158,22 @@ export class AccountDeletionRepository {
         })
         .toArray();
       const inUse = new Set(referenced.map((doc) => String(doc.tierList)));
-      const kept = created.filter(
-        (list) => list.tournament || inUse.has(String(list._id)),
-      );
-      const dropped = created
-        .filter((list) => !kept.includes(list))
-        .map((list) => list._id);
+      const kept = ids.filter((id) => inUse.has(String(id)));
+      const dropped = ids.filter((id) => !inUse.has(String(id)));
+      if (kept.length > 0)
+        await lists.updateMany(
+          { _id: { $in: kept } } as never,
+          {
+            $set: {
+              "owner.sub": "",
+              "settings.visibility": "private",
+              "settings.isPublic": false,
+              featured: false,
+              official: false,
+            },
+            $unset: { editableBy: "" },
+          },
+        );
       if (dropped.length > 0) {
         await lists.deleteMany({ _id: { $in: dropped } } as never);
         await this.connection

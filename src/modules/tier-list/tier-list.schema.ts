@@ -98,25 +98,16 @@ export const TierListSettingsSchema = SchemaFactory.createForClass(
   TierListSettingsEntity,
 );
 
-export const TIER_LIST_OWNER_KINDS = ["user", "league"] as const;
-export type TierListOwnerKind = (typeof TIER_LIST_OWNER_KINDS)[number];
-
 @Schema({ _id: false })
 export class TierListOwnerEntity {
-  @Prop({ type: String, enum: TIER_LIST_OWNER_KINDS, required: true })
-  kind!: TierListOwnerKind;
-
   @Prop()
   sub?: string;
-
-  @Prop({ type: SchemaTypes.ObjectId, ref: "LeagueEntity" })
-  league?: Types.ObjectId;
 }
 export const TierListOwnerSchema =
   SchemaFactory.createForClass(TierListOwnerEntity);
 
 export function ownedByUser(sub: string) {
-  return { "owner.kind": { $eq: "user" as const }, "owner.sub": { $eq: sub } };
+  return { "owner.sub": { $eq: sub } };
 }
 
 export type TierListDocument = HydratedDocument<TierListEntity>;
@@ -141,17 +132,17 @@ export class TierListEntity {
   @Prop({ type: TierListOwnerSchema, required: true })
   owner!: TierListOwnerEntity;
 
+  @Prop({ type: SchemaTypes.ObjectId, ref: "LeagueEntity" })
+  editableBy?: Types.ObjectId;
+
   @Prop({ type: SchemaTypes.ObjectId, ref: "TierListEntity" })
   copiedFrom?: Types.ObjectId;
 
   @Prop()
   copiedFromVersion?: number;
 
-  @Prop({ type: SchemaTypes.ObjectId, ref: "HostedTournamentEntity" })
-  tournament?: Types.ObjectId;
-
   @Prop()
-  retiredAt?: Date;
+  deletedAt?: Date;
 
   @Prop({ default: 0 })
   forkCount!: number;
@@ -204,9 +195,8 @@ export const TierListSchema = SchemaFactory.createForClass(TierListEntity);
 
 TierListSchema.index({ "settings.isPublic": 1, format: 1, ruleset: 1 });
 TierListSchema.index({ createdBy: 1 });
-TierListSchema.index({ "owner.kind": 1, "owner.sub": 1 });
-TierListSchema.index({ "owner.league": 1 });
-TierListSchema.index({ tournament: 1 });
+TierListSchema.index({ "owner.sub": 1 });
+TierListSchema.index({ editableBy: 1 });
 TierListSchema.index({ featured: 1, "settings.isPublic": 1 });
 TierListSchema.index({ official: 1, "settings.isPublic": 1 });
 TierListSchema.index({ tags: 1 });

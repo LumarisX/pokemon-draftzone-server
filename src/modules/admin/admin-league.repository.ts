@@ -27,6 +27,7 @@ import {
   HostedTournamentEntity,
 } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.schema";
 import { HostedTournamentMapper } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.mapper";
+import { tierListMetas } from "@modules/tournament/sub-modules/hosted-tournament/tier-list-pin";
 import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model, PipelineStage, Types } from "mongoose";
@@ -150,7 +151,7 @@ export class AdminLeagueRepository {
     const docs = await this.tournaments
       .find()
       .select(
-        "slug name league createdAt updatedAt phase completedAt archived visibility advertised tierList maxTeams rounds._id rounds.matchDeadline",
+        "slug name league createdAt updatedAt phase completedAt archived visibility advertised tierList tierListPin maxTeams rounds._id rounds.matchDeadline",
       )
       .lean<ById<HostedTournamentEntity>[]>()
       .exec();
@@ -164,7 +165,7 @@ export class AdminLeagueRepository {
     );
     const [tierLists, teams, pools, applications, matches, logs] =
       await Promise.all([
-        this.tierListsOf(docs),
+        tierListMetas(this.tierLists, docs),
         this.teamTallies(),
         this.poolTallies(),
         this.applicationTallies(),
@@ -174,9 +175,7 @@ export class AdminLeagueRepository {
 
     return docs.map((doc) => {
       const id = doc._id.toString();
-      const tierList = doc.tierList
-        ? tierLists.get(doc.tierList.toString())
-        : undefined;
+      const tierList = tierLists.get(id);
       const team = teams.get(id);
       const pool = pools.get(id);
       const application = applications.get(id);
@@ -260,16 +259,6 @@ export class AdminLeagueRepository {
       .aggregate<{ _id: Date; count: number }>(pipeline)
       .exec();
     return rows.map((row) => ({ date: row._id, count: row.count }));
-  }
-
-  private async tierListsOf(docs: readonly HostedTournamentEntity[]) {
-    const ids = docs.flatMap((doc) => (doc.tierList ? [doc.tierList] : []));
-    const rows = await this.tierLists
-      .find({ _id: { $in: ids } })
-      .select("format ruleset")
-      .lean<ById<{ format?: string; ruleset?: string }>[]>()
-      .exec();
-    return keyed(rows);
   }
 
   private async teamTallies() {

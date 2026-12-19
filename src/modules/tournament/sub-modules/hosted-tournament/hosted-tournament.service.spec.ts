@@ -2060,7 +2060,7 @@ function buildSettingsTierList(
     slug: "tier1",
     name: "Spring Tier List",
     createdBy: "auth0|owner",
-    owner: { kind: "user", sub: overrides.createdBy ?? "auth0|owner" },
+    owner: overrides.createdBy ?? "auth0|owner",
     pokemon: new Map(),
     tiers: [new Tier({ id: tierId("S"), name: "S", cost: 10 }), new Tier({ id: tierId("A"), name: "A", cost: 5 })],
     banned: { moves: [], abilities: [] },
@@ -2213,7 +2213,7 @@ describe("HostedTournamentService settings", () => {
       updateSettings: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<HostedTournamentRepository>;
     tierListRepo = {
-      findById: jest.fn().mockResolvedValue(buildSettingsTierList()),
+      findForTournament: jest.fn().mockResolvedValue(buildSettingsTierList()),
     } as unknown as jest.Mocked<TierListRepository>;
     discordService = {
       findTargetProblems: jest.fn().mockResolvedValue([]),
@@ -2815,7 +2815,7 @@ describe("HostedTournamentService settings", () => {
         name: "Summer Cup",
       });
 
-      expect(tierListRepo.findById).not.toHaveBeenCalled();
+      expect(tierListRepo.findForTournament).not.toHaveBeenCalled();
       expect(tournamentRepo.updateSettings).toHaveBeenCalled();
     });
 
@@ -3971,7 +3971,7 @@ describe("HostedTournamentService teams", () => {
       findBySlug: jest.fn().mockResolvedValue(overrides.tournament),
     } as unknown as jest.Mocked<HostedTournamentRepository>;
     const tierListRepo = {
-      findById: jest.fn().mockResolvedValue(tierList),
+      findForTournament: jest.fn().mockResolvedValue(tierList),
     } as unknown as jest.Mocked<TierListRepository>;
     const teamRepo = {
       findAllByTournament: jest.fn().mockResolvedValue(overrides.teams ?? []),

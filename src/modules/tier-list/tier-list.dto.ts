@@ -30,12 +30,12 @@ function NotReservedTierName() {
 
 export const MAX_TAGS = 8;
 
-export class TierListOwnerDto {
+export class OrganizerEditingDto {
   @IsString()
   @MinLength(1)
   @MaxLength(64)
   @IsOptional()
-  league?: string;
+  editableBy?: string;
 }
 
 export class UnlockableDto {
@@ -49,13 +49,6 @@ export class UnlockableDto {
   reason?: string;
 }
 
-export class MoveTierListDto {
-  @IsString()
-  @MinLength(1)
-  @MaxLength(64)
-  league!: string;
-}
-
 export class DraftCountDto {
   @IsInt()
   @Min(0)
@@ -66,7 +59,7 @@ export class DraftCountDto {
   max!: number;
 }
 
-export class UpdateTierListSettingsDto extends UnlockableDto {
+export class UpdateTierListSettingsDto {
   @IsString()
   @MinLength(1)
   @MaxLength(100)
@@ -100,6 +93,12 @@ export class UpdateTierListSettingsDto extends UnlockableDto {
   @MaxLength(64)
   @IsOptional()
   ruleset?: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  @IsOptional()
+  editableBy?: string | null;
 }
 
 export class TierListPokemonInputDto {
@@ -154,7 +153,7 @@ export class TierListTierInputDto {
   pokemon!: TierListPokemonInputDto[];
 }
 
-export class UpdateTierListDto extends UnlockableDto {
+export class UpdateTierListDto {
   @IsArray()
   @ArrayMaxSize(60)
   @ValidateNested({ each: true })
@@ -193,9 +192,9 @@ export class UpdateTierListDto extends UnlockableDto {
 }
 
 export class BrowseTierListsDto {
-  @IsIn(["mine", "leagues", "public", "featured"])
+  @IsIn(["mine", "leagues", "saved", "public", "featured"])
   @IsOptional()
-  scope?: "mine" | "leagues" | "public" | "featured";
+  scope?: "mine" | "leagues" | "saved" | "public" | "featured";
 
   @IsString()
   @MaxLength(100)
@@ -249,7 +248,7 @@ export class BrowseTierListsDto {
   skip?: number;
 }
 
-export class CreateTierListDto extends TierListOwnerDto {
+export class CreateTierListDto extends OrganizerEditingDto {
   @IsString()
   @MinLength(1)
   @MaxLength(100)
@@ -306,7 +305,7 @@ export class CreateTierListDto extends TierListOwnerDto {
   bannedAbilities?: string[];
 }
 
-export class ForkTierListDto extends TierListOwnerDto {
+export class ForkTierListDto extends OrganizerEditingDto {
   @IsString()
   @MinLength(1)
   @MaxLength(100)
@@ -314,7 +313,7 @@ export class ForkTierListDto extends TierListOwnerDto {
   name?: string;
 }
 
-export class RevertTierListDto extends UnlockableDto {
+export class RevertTierListDto {
   @IsInt()
   @Min(0)
   version!: number;
@@ -331,6 +330,12 @@ export class CompareTierListDto {
   @Min(0)
   @IsOptional()
   rev?: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @IsOptional()
+  at?: number;
 }
 
 export class RevisionPageDto {

@@ -21,6 +21,8 @@ import {
   TierListRevisionEntity,
   TierListRevisionSchema,
 } from "./tier-list-revision.schema";
+import { TierListSaveRepository } from "./tier-list-save.repository";
+import { TierListSaveEntity, TierListSaveSchema } from "./tier-list-save.schema";
 import { TierListController } from "./tier-list.controller";
 import { TierListRepository } from "./tier-list.repository";
 import { TierListEntity, TierListSchema } from "./tier-list.schema";
@@ -33,6 +35,7 @@ import { TournamentTierListService } from "./tournament-tier-list.service";
     MongooseModule.forFeature([
       { name: TierListEntity.name, schema: TierListSchema },
       { name: TierListRevisionEntity.name, schema: TierListRevisionSchema },
+      { name: TierListSaveEntity.name, schema: TierListSaveSchema },
       { name: ImportAliasEntity.name, schema: ImportAliasSchema },
       { name: HostedTournamentEntity.name, schema: HostedTournamentSchema },
       { name: DraftEntity.name, schema: DraftSchema },
@@ -48,6 +51,7 @@ import { TournamentTierListService } from "./tournament-tier-list.service";
     TierListService,
     TierListRepository,
     TierListRevisionRepository,
+    TierListSaveRepository,
     ImportAliasRepository,
     TierListAccessService,
     DraftRulesLockService,

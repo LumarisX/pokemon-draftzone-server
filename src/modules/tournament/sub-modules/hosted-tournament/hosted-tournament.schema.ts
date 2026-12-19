@@ -23,6 +23,20 @@ import { HydratedDocument, SchemaTypes, Types } from "mongoose";
 import { tournamentReadCache } from "./tournament-read-cache";
 
 @Schema({ _id: false })
+export class TierListPinEntity {
+  @Prop({ required: true })
+  version!: number;
+
+  @Prop({ required: true })
+  format!: string;
+
+  @Prop({ required: true })
+  ruleset!: string;
+}
+export const TierListPinSchema =
+  SchemaFactory.createForClass(TierListPinEntity);
+
+@Schema({ _id: false })
 export class FinalOrganizerEntity {
   @Prop({ required: true })
   sub!: string;
@@ -428,6 +442,9 @@ export class HostedTournamentEntity {
 
   @Prop({ type: SchemaTypes.ObjectId })
   tierList?: Types.ObjectId;
+
+  @Prop({ type: TierListPinSchema, default: undefined })
+  tierListPin?: TierListPinEntity;
 
   @Prop({ type: [TournamentRuleSchema], default: [] })
   rules!: TournamentRuleEntity[];

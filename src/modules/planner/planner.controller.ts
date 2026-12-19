@@ -39,9 +39,7 @@ export class PlannerController {
       });
     }
     const ruleset = getRuleset(query.ruleset);
-    const tierList = query.tierList
-      ? (await this.tierListAccess.resolve(query.tierList, sub, "view")).tierList
-      : undefined;
+    const tierList = await this.tierListFor(query, sub);
     const team = ids.map(
       (id) =>
         new PDZPokemon(
@@ -57,5 +55,18 @@ export class PlannerController {
       movechart: await getTeamMoves(team),
       coverage: await getTeamCoverage(team),
     };
+  }
+
+  private async tierListFor(
+    { league, tournament, tierList }: PlannerQueryDto,
+    sub: string | undefined,
+  ) {
+    if (league && tournament)
+      return (
+        await this.tierListAccess.resolveForTournament(league, tournament, sub)
+      ).tierList;
+    if (tierList)
+      return (await this.tierListAccess.resolve(tierList, sub, "view")).tierList;
+    return undefined;
   }
 }

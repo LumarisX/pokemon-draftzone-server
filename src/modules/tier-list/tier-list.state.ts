@@ -1,7 +1,10 @@
+import { getFormat } from "@core/data/formats/formats";
+import { getRuleset } from "@core/data/rulesets/rulesets";
 import { Types } from "mongoose";
 import {
   Tier,
   TierList,
+  TierListContent,
   TierListPokemon,
   TierListPokemonAddon,
 } from "./tier-list.domain";
@@ -23,7 +26,11 @@ export type PokemonState = {
   addons?: { name: string; cost: number; notes?: string }[];
 };
 
+export const RULE_FIELDS = ["format", "ruleset"] as const;
+
 export type TierListState = {
+  format?: string;
+  ruleset?: string;
   tiers: TierState[];
   pokemon: Record<string, PokemonState>;
   banned: { moves: string[]; abilities: string[] };
@@ -71,6 +78,12 @@ export type TierListChange =
       field: "moves" | "abilities";
       added: string[];
       removed: string[];
+    }
+  | {
+      kind: "rules";
+      field: (typeof RULE_FIELDS)[number];
+      from: string;
+      to: string;
     };
 
 export function toState(tierList: TierList): TierListState {
@@ -95,6 +108,8 @@ export function toState(tierList: TierList): TierListState {
     };
   }
   return {
+    format: tierList.format.name,
+    ruleset: tierList.ruleset.name,
     tiers: tierList.tiers.map((tier) => ({
       id: tier.id,
       name: tier.name,
@@ -109,28 +124,36 @@ export function toState(tierList: TierList): TierListState {
   };
 }
 
-export function applyState(tierList: TierList, state: TierListState): void {
-  tierList.tiers = state.tiers.map((tier) => new Tier(tier));
-  tierList.pokemon = new Map(
-    Object.entries(state.pokemon).map(([id, entry]) => [
-      id,
-      new TierListPokemon({
-        name: entry.name,
-        tierId: entry.tierId,
-        banned: entry.banned,
-        notes: entry.notes,
-        formes: entry.formes ? [...entry.formes] : undefined,
-        bannedAbilities: entry.bannedAbilities
-          ? [...entry.bannedAbilities]
-          : undefined,
-        addons: entry.addons?.map((addon) => new TierListPokemonAddon(addon)),
-      }),
-    ]),
-  );
-  tierList.banned = {
-    moves: [...state.banned.moves],
-    abilities: [...state.banned.abilities],
+export function contentOfState(state: TierListState): TierListContent {
+  return {
+    tiers: state.tiers.map((tier) => new Tier(tier)),
+    pokemon: new Map(
+      Object.entries(state.pokemon).map(([id, entry]) => [
+        id,
+        new TierListPokemon({
+          name: entry.name,
+          tierId: entry.tierId,
+          banned: entry.banned,
+          notes: entry.notes,
+          formes: entry.formes ? [...entry.formes] : undefined,
+          bannedAbilities: entry.bannedAbilities
+            ? [...entry.bannedAbilities]
+            : undefined,
+          addons: entry.addons?.map((addon) => new TierListPokemonAddon(addon)),
+        }),
+      ]),
+    ),
+    banned: {
+      moves: [...state.banned.moves],
+      abilities: [...state.banned.abilities],
+    },
   };
+}
+
+export function applyState(tierList: TierList, state: TierListState): void {
+  if (state.format) tierList.format = getFormat(state.format);
+  if (state.ruleset) tierList.ruleset = getRuleset(state.ruleset);
+  Object.assign(tierList, contentOfState(state));
 }
 
 export function emptyState(): TierListState {
@@ -184,6 +207,12 @@ export function diffStates(
   after: TierListState,
 ): TierListChange[] {
   const changes: TierListChange[] = [];
+  for (const field of RULE_FIELDS) {
+    const from = before[field];
+    const to = after[field];
+    if (from && to && from !== to)
+      changes.push({ kind: "rules", field, from, to });
+  }
   const matches = matchTiers(before.tiers, after.tiers);
   const matchedAfter = new Set(matches.values());
   const beforeTier = new Map(before.tiers.map((tier) => [tier.id, tier]));
@@ -303,6 +332,10 @@ export function summarizeChanges(changes: TierListChange[]): string {
     changes.filter((change) => change.kind === kind).length;
   const parts: string[] = [];
 
+  for (const change of changes)
+    if (change.kind === "rules")
+      parts.push(`changed the ${change.field} to ${change.to}`);
+
   const added = count("added");
   const removed = count("removed");
   const moved = count("moved");
@@ -376,15 +409,13 @@ function withTier(
 }
 
 export function mergeStates(
-  base: TierListState | null,
+  base: TierListState,
   source: TierListState,
   current: TierListState,
-  resolutions: Record<string, "source" | "current"> = {},
 ): MergeResult {
-  const ancestor = base ?? current;
   const sourceToCurrent = matchTiers(source.tiers, current.tiers);
-  const baseToSource = matchTiers(ancestor.tiers, source.tiers);
-  const baseToCurrent = matchTiers(ancestor.tiers, current.tiers);
+  const baseToSource = matchTiers(base.tiers, source.tiers);
+  const baseToCurrent = matchTiers(base.tiers, current.tiers);
   const sourceToBase = new Map(
     [...baseToSource.entries()].map(([baseId, sourceId]) => [sourceId, baseId]),
   );
@@ -396,7 +427,7 @@ export function mergeStates(
   for (const sourceTier of source.tiers) {
     const currentId = sourceToCurrent.get(sourceTier.id);
     const baseId = sourceToBase.get(sourceTier.id);
-    const baseTier = ancestor.tiers.find((tier) => tier.id === baseId);
+    const baseTier = base.tiers.find((tier) => tier.id === baseId);
 
     if (currentId) {
       sourceTierIds.set(sourceTier.id, currentId);
@@ -410,7 +441,7 @@ export function mergeStates(
       }
       continue;
     }
-    if (base && baseTier) continue;
+    if (baseTier) continue;
 
     const added = { ...sourceTier, id: new Types.ObjectId().toString() };
     tiers.push(added);
@@ -419,7 +450,7 @@ export function mergeStates(
   }
 
   const baseTierIds = new Map<string, string>();
-  for (const tier of ancestor.tiers) {
+  for (const tier of base.tiers) {
     const viaSource = baseToSource.get(tier.id);
     const mapped =
       (viaSource && sourceTierIds.get(viaSource)) ?? baseToCurrent.get(tier.id);
@@ -432,50 +463,42 @@ export function mergeStates(
   const conflicts: MergeConflict[] = [];
   const ids = new Set([
     ...Object.keys(source.pokemon),
-    ...Object.keys(ancestor.pokemon),
+    ...Object.keys(base.pokemon),
   ]);
 
   for (const id of [...ids].sort()) {
     const theirs = withTier(source.pokemon[id], sourceTierIds);
-    const ancestorEntry = base
-      ? withTier(ancestor.pokemon[id], baseTierIds)
-      : current.pokemon[id];
+    const original = withTier(base.pokemon[id], baseTierIds);
     const mine = current.pokemon[id];
 
-    if (samePokemon(theirs, ancestorEntry)) continue;
+    if (samePokemon(theirs, original)) continue;
     if (samePokemon(theirs, mine)) continue;
 
-    if (base && !samePokemon(mine, ancestorEntry)) {
-      const choice = resolutions[id];
-      if (!choice) {
-        conflicts.push({
-          pokemonId: id,
-          name: theirs?.name ?? mine?.name ?? id,
-          source: theirs ?? null,
-          current: mine ?? null,
-        });
-        continue;
-      }
-      if (choice === "current") continue;
+    if (!samePokemon(mine, original)) {
+      conflicts.push({
+        pokemonId: id,
+        name: theirs?.name ?? mine?.name ?? id,
+        source: theirs ?? null,
+        current: mine ?? null,
+      });
+      continue;
     }
 
     if (theirs) pokemon[id] = theirs;
     else delete pokemon[id];
   }
 
-  if (base) {
-    for (const baseTier of ancestor.tiers) {
-      if (baseToSource.has(baseTier.id)) continue;
-      const currentId = baseToCurrent.get(baseTier.id);
-      const mine = currentId ? tierById.get(currentId) : undefined;
-      if (!mine || mine.cost !== baseTier.cost) continue;
-      const used = Object.values(pokemon).some(
-        (entry) => entry.tierId === mine.id,
-      );
-      if (used) continue;
-      tiers.splice(tiers.indexOf(mine), 1);
-      tierById.delete(mine.id);
-    }
+  for (const baseTier of base.tiers) {
+    if (baseToSource.has(baseTier.id)) continue;
+    const currentId = baseToCurrent.get(baseTier.id);
+    const mine = currentId ? tierById.get(currentId) : undefined;
+    if (!mine || mine.cost !== baseTier.cost) continue;
+    const used = Object.values(pokemon).some(
+      (entry) => entry.tierId === mine.id,
+    );
+    if (used) continue;
+    tiers.splice(tiers.indexOf(mine), 1);
+    tierById.delete(mine.id);
   }
 
   for (const entry of Object.values(pokemon)) {
@@ -487,16 +510,22 @@ export function mergeStates(
     abilities: [...current.banned.abilities],
   };
   for (const field of ["moves", "abilities"] as const) {
-    const baseSet = new Set(ancestor.banned[field]);
+    const baseSet = new Set(base.banned[field]);
     const sourceSet = new Set(source.banned[field]);
     const next = new Set(banned[field]);
     for (const entry of sourceSet) if (!baseSet.has(entry)) next.add(entry);
-    if (base)
-      for (const entry of baseSet) if (!sourceSet.has(entry)) next.delete(entry);
+    for (const entry of baseSet) if (!sourceSet.has(entry)) next.delete(entry);
     banned[field] = [...next];
   }
 
   const state: TierListState = { tiers, pokemon, banned };
+  for (const field of RULE_FIELDS) {
+    const untouched = !!base[field] && current[field] === base[field];
+    const value = untouched
+      ? (source[field] ?? current[field])
+      : current[field];
+    if (value) state[field] = value;
+  }
   return { state, changes: diffStates(current, state), conflicts };
 }
 

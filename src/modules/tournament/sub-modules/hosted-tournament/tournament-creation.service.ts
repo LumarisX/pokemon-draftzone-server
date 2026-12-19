@@ -5,10 +5,8 @@ import { DraftRepository } from "@modules/draft/draft.repository";
 import { leagueRole } from "@modules/league/league-access";
 import { LeagueRepository } from "@modules/league/league.repository";
 import { TierListAccessService } from "@modules/tier-list/tier-list-access.service";
-import { TierListHistoryService } from "@modules/tier-list/tier-list-history.service";
-import { TierList, upstreamOf } from "@modules/tier-list/tier-list.domain";
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
-import { toState } from "@modules/tier-list/tier-list.state";
+import { pinOf } from "./tier-list-pin";
 import { Injectable } from "@nestjs/common";
 import { Types } from "mongoose";
 import { assertRosterRules } from "./hosted-tournament.domain";
@@ -77,7 +75,6 @@ export class TournamentCreationService {
     private readonly transactions: TransactionRunner,
     private readonly draftRepo: DraftRepository,
     private readonly tierListAccess: TierListAccessService,
-    private readonly tierListHistory: TierListHistoryService,
   ) {}
 
   async createTournament(
@@ -107,11 +104,19 @@ export class TournamentCreationService {
         ? source
         : await this.tournamentRepo.findPlainInLeague(league._id, tierListSlug);
 
-    const sourceTierList = dto.tierListSlug
-      ? (await this.tierListAccess.resolve(dto.tierListSlug, sub, "view")).tierList
+    const picked = dto.tierListSlug
+      ? await this.tierListAccess.resolve(dto.tierListSlug, sub, "view")
+      : null;
+    if (picked && dto.organizersCanEditTierList && picked.access !== "manage")
+      throw new PDZError(ErrorCodes.TIER_LIST.FORBIDDEN);
+    const sourceTierList = picked
+      ? picked.tierList
       : tierListTournament?.tierList
         ? await nullIfNotFound(
-            this.tierListRepo.findById(tierListTournament.tierList.toString()),
+            this.tierListRepo.findForTournament({
+              tierListId: tierListTournament.tierList.toString(),
+              tierListVersion: tierListTournament.tierListPin?.version,
+            }),
           )
         : null;
     if (dto.tierListFrom && !sourceTierList)
@@ -152,15 +157,15 @@ export class TournamentCreationService {
         tierRequirements,
       });
       if (sourceTierList) {
-        const copyId = await this.copyTierList(
-          sourceTierList,
-          tournament._id,
-          league._id,
-          sub,
-        );
         await this.tournamentRepo.updateSettings(tournament._id, {
-          tierList: copyId,
+          tierList: new Types.ObjectId(sourceTierList.id),
+          tierListPin: pinOf(sourceTierList),
         });
+        await this.tierListRepo.incrementUseCount(sourceTierList.id);
+        if (picked && dto.organizersCanEditTierList)
+          await this.tierListRepo.updateSettings(sourceTierList.id, {
+            editableBy: league._id.toString(),
+          });
       }
       await this.draftRepo.create({
         tournamentId: tournament._id,
@@ -170,35 +175,5 @@ export class TournamentCreationService {
     });
 
     return { tournamentSlug: created.slug };
-  }
-
-  private async copyTierList(
-    source: TierList,
-    tournamentId: Types.ObjectId,
-    leagueId: Types.ObjectId,
-    sub: string,
-  ): Promise<Types.ObjectId> {
-    const upstream = upstreamOf(source);
-    const copy = await this.tierListRepo.create({
-      name: source.name,
-      description: source.description,
-      createdBy: sub,
-      owner: { kind: "league", leagueId: leagueId.toString() },
-      format: source.format.name,
-      ruleset: source.ruleset.name,
-      tournament: tournamentId,
-      copiedFrom: new Types.ObjectId(upstream.id),
-      copiedFromVersion: upstream.version,
-      state: toState(source),
-    });
-    await this.tierListHistory.recordCreated({
-      tierList: copy,
-      actor: sub,
-      kind: "copy",
-      summary: `Copied from ${source.name}`,
-    });
-    if (!source.isTournamentCopy)
-      await this.tierListRepo.incrementUseCount(source.id);
-    return new Types.ObjectId(copy.id);
   }
 }

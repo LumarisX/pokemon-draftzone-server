@@ -4,7 +4,6 @@ import {
   TierList,
   TierListPokemon,
   TierListPokemonAddon,
-  upstreamOf,
 } from "./tier-list.domain";
 import { tierId } from "./tier-list.test-ids";
 
@@ -14,7 +13,7 @@ function buildTierList(overrides: Partial<ConstructorParameters<typeof TierList>
     slug: "tierlist1",
     name: "Spring Tier List",
     createdBy: "auth0|owner",
-    owner: { kind: "user", sub: overrides.createdBy ?? "auth0|owner" },
+    owner: overrides.createdBy ?? "auth0|owner",
     pokemon: new Map(),
     tiers: [],
     banned: { moves: [], abilities: [] },
@@ -25,81 +24,58 @@ function buildTierList(overrides: Partial<ConstructorParameters<typeof TierList>
   });
 }
 
-describe("TierList.ownerAccess", () => {
+describe("TierList.accessFor", () => {
   it("lets anyone view a public list but not edit it", () => {
     const tierList = buildTierList();
-    expect(tierList.ownerAccess(undefined)).toBe("view");
-    expect(tierList.ownerAccess("auth0|stranger")).toBe("view");
+    expect(tierList.accessFor(undefined)).toBe("view");
+    expect(tierList.accessFor("auth0|stranger")).toBe("view");
   });
 
-  it("treats the creator as owner when no owner is stored", () => {
+  it("lets the owner manage it", () => {
     const tierList = buildTierList({ createdBy: "auth0|owner" });
-    expect(tierList.owner).toEqual({ kind: "user", sub: "auth0|owner" });
-    expect(tierList.ownerAccess("auth0|owner")).toBe("manage");
+    expect(tierList.accessFor("auth0|owner")).toBe("manage");
   });
 
   it("follows the stored owner over the creator", () => {
     const tierList = buildTierList({
       visibility: "private",
       createdBy: "auth0|maker",
-      owner: { kind: "user", sub: "auth0|owner" },
+      owner: "auth0|owner",
     });
-    expect(tierList.ownerAccess("auth0|owner")).toBe("manage");
-    expect(tierList.ownerAccess("auth0|maker")).toBe("none");
+    expect(tierList.accessFor("auth0|owner")).toBe("manage");
+    expect(tierList.accessFor("auth0|maker")).toBe("none");
   });
 
   it("hides a private list from strangers", () => {
     const tierList = buildTierList({ visibility: "private" });
-    expect(tierList.ownerAccess(undefined)).toBe("none");
-    expect(tierList.ownerAccess("auth0|stranger")).toBe("none");
+    expect(tierList.accessFor(undefined)).toBe("none");
+    expect(tierList.accessFor("auth0|stranger")).toBe("none");
   });
 
   it("lets anyone with the link view an unlisted list", () => {
     const tierList = buildTierList({ visibility: "unlisted" });
-    expect(tierList.ownerAccess("auth0|stranger")).toBe("view");
+    expect(tierList.accessFor("auth0|stranger")).toBe("view");
   });
 
-  it("gives any league organizer manage access to a league's list", () => {
+  it("lets the chosen league's organizers edit but not manage", () => {
     const tierList = buildTierList({
       visibility: "private",
-      owner: { kind: "league", leagueId: "league-1" },
+      editableBy: "league-1",
     });
-    expect(tierList.ownerAccess("auth0|organizer", "organizer")).toBe("manage");
-    expect(tierList.ownerAccess("auth0|leagueowner", "owner")).toBe("manage");
+    expect(tierList.accessFor("auth0|organizer", true)).toBe("edit");
+    expect(tierList.accessFor("auth0|stranger", false)).toBe("none");
+    expect(tierList.accessFor("auth0|owner", false)).toBe("manage");
   });
 
-  it("gives a league list's creator no special access once they leave the league", () => {
-    const tierList = buildTierList({
-      visibility: "private",
-      createdBy: "auth0|owner",
-      owner: { kind: "league", leagueId: "league-1" },
-    });
-    expect(tierList.ownerAccess("auth0|owner")).toBe("none");
-  });
-});
-
-describe("upstreamOf", () => {
-  it("points a preset's copies at the preset itself", () => {
-    expect(upstreamOf({ id: "a", version: 4 })).toEqual({ id: "a", version: 4 });
+  it("gives organizers nothing once the owner turns their editing off", () => {
+    const tierList = buildTierList({ visibility: "private" });
+    expect(tierList.accessFor("auth0|organizer", true)).toBe("none");
   });
 
-  it("points a copy of a tournament copy at that copy's own source", () => {
-    expect(
-      upstreamOf({
-        id: "copy",
-        version: 9,
-        tournamentId: "t",
-        copiedFrom: "preset",
-        copiedFromVersion: 2,
-      }),
-    ).toEqual({ id: "preset", version: 2 });
-  });
-
-  it("falls back to the tournament copy when it has no source", () => {
-    expect(upstreamOf({ id: "copy", version: 9, tournamentId: "t" })).toEqual({
-      id: "copy",
-      version: 9,
-    });
+  it("belongs to nobody once its owner is gone", () => {
+    const tierList = buildTierList({ visibility: "private", owner: "" });
+    expect(tierList.accessFor("")).toBe("none");
+    expect(tierList.accessFor(undefined)).toBe("none");
   });
 });
 

@@ -84,7 +84,7 @@ describe("TournamentTradeService", () => {
     } as unknown as jest.Mocked<HostedTournamentRepository>;
 
     tierListRepo = {
-      findById: jest
+      findForTournament: jest
         .fn()
         .mockRejectedValue(new PDZError(ErrorCodes.TIER_LIST.NOT_FOUND)),
     } as unknown as jest.Mocked<TierListRepository>;
@@ -1078,7 +1078,7 @@ describe("TournamentTradeService", () => {
         }),
       );
       teamRepo.findManyByIds.mockResolvedValue([team]);
-      tierListRepo.findById.mockResolvedValue({
+      tierListRepo.findForTournament.mockResolvedValue({
         pokemon: new Map([["pikachu", { tierId: tierId("B") }]]),
         getPokemonTier: jest.fn().mockReturnValue({ name: "B" }),
         hasPokemon: jest.fn().mockReturnValue(true),

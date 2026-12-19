@@ -215,6 +215,7 @@ export class HostedTournament {
   staff: StaffMember[];
   finalOrganizers?: FinalOrganizer[];
   tierListId: string;
+  tierListVersion?: number;
   rules: TournamentRule[];
   logo?: string;
   discord?: string;
@@ -266,6 +267,7 @@ export class HostedTournament {
     staff?: StaffMember[];
     finalOrganizers?: FinalOrganizer[];
     tierListId: string;
+    tierListVersion?: number;
     rules: TournamentRule[];
     logo?: string;
     discord?: string;
@@ -316,6 +318,7 @@ export class HostedTournament {
     this.staff = props.staff ?? [];
     this.finalOrganizers = props.finalOrganizers;
     this.tierListId = props.tierListId;
+    this.tierListVersion = props.tierListVersion;
     this.rules = props.rules;
     this.logo = props.logo;
     this.discord = props.discord;

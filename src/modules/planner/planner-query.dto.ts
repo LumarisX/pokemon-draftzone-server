@@ -16,4 +16,16 @@ export class PlannerQueryDto {
   @IsNotEmpty()
   @MaxLength(128)
   tierList?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  league?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  tournament?: string;
 }

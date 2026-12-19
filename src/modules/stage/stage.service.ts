@@ -147,7 +147,7 @@ export class StageService {
     const format = tournament.requireFormat("matchupAnalysis");
 
     const tierList = await nullIfNotFound(
-      this.tierListRepo.findById(tournament.tierListId),
+      this.tierListRepo.findForTournament(tournament),
     );
 
     const rosterCtx = rosterContext(tournament);

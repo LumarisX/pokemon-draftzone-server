@@ -29,14 +29,13 @@ export class TournamentDeletionRepository {
 
   async deleteLeague(
     leagueId: Types.ObjectId,
-    owner: string,
     tournamentIds: readonly string[],
   ): Promise<void> {
     await this.connection.transaction(async (session) => {
       await this.deleteTournamentsIn(tournamentIds, session);
       await this.collection("leaguetierlists").updateMany(
-        { "owner.kind": "league", "owner.league": leagueId, tournament: null },
-        { $set: { owner: { kind: "user", sub: owner } } },
+        { editableBy: leagueId },
+        { $unset: { editableBy: "" } },
         { session },
       );
       await this.collection("leagueorganizerinvites").deleteMany(
@@ -76,16 +75,6 @@ export class TournamentDeletionRepository {
         { session },
       );
 
-    const tierLists = await this.collection("leaguetierlists")
-      .find({ tournament: inTournaments }, { projection: { _id: 1 }, session })
-      .toArray();
-    const tierListIds = tierLists.map((list) => list._id);
-    if (tierListIds.length)
-      await this.collection("tierlistrevisions").deleteMany(
-        { tierList: { $in: tierListIds } },
-        { session },
-      );
-
     for (const { collection, field } of BY_TOURNAMENT)
       await this.collection(collection).deleteMany(
         { [field]: inTournaments },
@@ -97,10 +86,6 @@ export class TournamentDeletionRepository {
     );
     await this.collection("leagueteams").deleteMany(
       { tournamentId: inTournaments },
-      { session },
-    );
-    await this.collection("leaguetierlists").deleteMany(
-      { tournament: inTournaments },
       { session },
     );
     await this.collection("leaguetournaments").deleteMany(

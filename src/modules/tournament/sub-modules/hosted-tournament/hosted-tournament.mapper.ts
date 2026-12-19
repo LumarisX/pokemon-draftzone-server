@@ -75,6 +75,7 @@ export class HostedTournamentMapper {
         owner: owner === true,
       })),
       tierListId: doc.tierList?.toString() ?? "",
+      tierListVersion: doc.tierListPin?.version,
       rules: doc.rules.map(
         (rule) => new TournamentRule({ title: rule.title, body: rule.body }),
       ),

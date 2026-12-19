@@ -99,7 +99,6 @@ export class TournamentDeletionService {
       });
     await this.deletion.deleteLeague(
       league._id,
-      league.owner,
       tournaments.map((tournament) => tournament.id),
     );
   }

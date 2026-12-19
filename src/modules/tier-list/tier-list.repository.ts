@@ -1,5 +1,6 @@
 import { VersionedCache } from "@core/cache/versioned-cache";
 import { inTransaction } from "@core/database/transaction-runner";
+import { getFormat } from "@core/data/formats/formats";
 import { getRuleset } from "@core/data/rulesets/rulesets";
 import { LeagueRole } from "@modules/league/league-access";
 import { PDZError } from "@core/pdz-error";
@@ -12,7 +13,6 @@ import {
   TierList,
   TierListAccess,
   TierListContent,
-  TierListOwner,
 } from "./tier-list.domain";
 import { TierListMapper } from "./tier-list.mapper";
 import {
@@ -21,30 +21,24 @@ import {
   TierListEntity,
   TierListVisibility,
 } from "./tier-list.schema";
-import { TierListState } from "./tier-list.state";
+import { TierListRevisionRepository } from "./tier-list-revision.repository";
+import { contentOfState, TierListState } from "./tier-list.state";
 
-export type TierListScope = "mine" | "leagues" | "public" | "featured";
+export type TierListScope =
+  | "mine"
+  | "leagues"
+  | "saved"
+  | "public"
+  | "featured";
 export type TierListSort = "updated" | "forks" | "uses" | "name";
-
-export type TierListSummaryOwner =
-  | { kind: "user"; sub?: string }
-  | { kind: "league"; id: string; slug: string | null; name: string | null };
-
-export type TierListSummaryTournament = {
-  id: string;
-  name: string | null;
-  tournamentSlug: string | null;
-  leagueSlug: string | null;
-};
 
 export type TierListSummary = {
   id: string;
   slug: string;
   name: string;
   description?: string;
-  authorName?: string;
-  owner: TierListSummaryOwner;
-  tournament: TierListSummaryTournament | null;
+  owner: string;
+  editableBy?: string;
   format: string;
   ruleset: string;
   tags: string[];
@@ -64,7 +58,7 @@ export type TierListSummary = {
 export type BrowseFilter = {
   sub?: string;
   leagueRoles: Map<string, LeagueRole>;
-  publicTournamentIds?: string[];
+  savedIds?: ReadonlySet<string>;
   scope: TierListScope;
   query?: string;
   format?: string;
@@ -82,20 +76,18 @@ export type NewTierList = {
   name: string;
   description?: string;
   createdBy: string;
-  owner: TierListOwner;
+  owner: string;
+  editableBy?: string;
   format: string;
   ruleset: string;
   visibility?: TierListVisibility;
   tags?: string[];
   copiedFrom?: Types.ObjectId;
   copiedFromVersion?: number;
-  tournament?: Types.ObjectId;
   state?: TierListState;
 };
 
-const PRESET = { tournament: { $exists: false } };
-
-const FIRST_VERSION = 1;
+const NOT_DELETED = { deletedAt: { $exists: false } };
 
 const TOP_POKEMON = 8;
 
@@ -104,6 +96,35 @@ export const CACHED_TIER_LISTS = 50;
 const WITHOUT_CONTENT = { pokemon: 0, tiers: 0, banned: 0 } as const;
 
 export type TierListRead = { fresh?: boolean };
+
+export type TierListRef = { tierListId: string; tierListVersion?: number };
+
+type PinnedContent = {
+  content: TierListContent;
+  format?: string;
+  ruleset?: string;
+};
+
+type RosterFormes = Record<string, { formes?: string[] }>;
+
+export function tierListKey(ref: TierListRef): string {
+  return `${ref.tierListId}@${ref.tierListVersion ?? "latest"}`;
+}
+
+function namedFormes(
+  ruleset: string | undefined,
+  pokemon: RosterFormes = {},
+): Map<string, { id: string; name: string }[]> {
+  const species = ruleset ? getRuleset(ruleset).species : null;
+  const named = new Map<string, { id: string; name: string }[]>();
+  for (const [pokemonId, entry] of Object.entries(pokemon))
+    if (entry.formes?.length)
+      named.set(
+        pokemonId,
+        entry.formes.map((id) => ({ id, name: species?.get(id)?.name ?? id })),
+      );
+  return named;
+}
 
 type PokemonSummary = {
   topPokemon: { id: string; name: string }[];
@@ -207,10 +228,14 @@ export class TierListRepository {
   private readonly contents = new VersionedCache<TierListContent | null>(
     CACHED_TIER_LISTS,
   );
+  private readonly pinned = new VersionedCache<PinnedContent | null>(
+    CACHED_TIER_LISTS,
+  );
 
   constructor(
     @InjectModel(TierListEntity.name)
     private readonly tierListModel: Model<TierListDocument>,
+    private readonly revisionRepo: TierListRevisionRepository,
   ) {}
 
   async findById(
@@ -220,7 +245,54 @@ export class TierListRepository {
     if (fresh || inTransaction())
       return TierListMapper.fromDatabase(await this.findDocument(idOrSlug));
 
-    const header = await this.findDocument(idOrSlug, WITHOUT_CONTENT);
+    return this.withContent(
+      await this.findDocument(idOrSlug, WITHOUT_CONTENT),
+    );
+  }
+
+  async findForTournament(tournament: TierListRef): Promise<TierList> {
+    const { tierListId, tierListVersion: version } = tournament;
+    if (version === undefined) return this.findById(tierListId);
+
+    const header = await this.findDocument(tierListId, WITHOUT_CONTENT);
+    if ((header.version ?? 0) === version) {
+      const latest = await (inTransaction()
+        ? this.findById(tierListId)
+        : this.withContent(header));
+      if (latest.version === version) return latest;
+    }
+
+    const load = () => this.loadPinned(header.id, version);
+    const pinned = await (inTransaction()
+      ? load()
+      : this.pinned.get(`${header.id}@${version}`, "", load));
+    if (!pinned)
+      throw new PDZError(ErrorCodes.TIER_LIST.NOT_FOUND, {
+        tierList: header.slug,
+        version,
+      });
+    const tierList = TierListMapper.fromDatabase(header, pinned.content);
+    tierList.version = version;
+    if (pinned.format) tierList.format = getFormat(pinned.format);
+    if (pinned.ruleset) tierList.ruleset = getRuleset(pinned.ruleset);
+    return tierList;
+  }
+
+  private async loadPinned(
+    tierListId: string,
+    version: number,
+  ): Promise<PinnedContent | null> {
+    const state = await this.revisionRepo.stateAt(tierListId, version);
+    return (
+      state && {
+        content: contentOfState(state),
+        format: state.format,
+        ruleset: state.ruleset,
+      }
+    );
+  }
+
+  private async withContent(header: TierListDocument): Promise<TierList> {
     const content = await this.contents.get(
       header.id,
       String(header.version ?? 0),
@@ -251,48 +323,62 @@ export class TierListRepository {
   }
 
   async findRosterFormes(
-    rosters: { tierListId: string; pokemonIds: string[] }[],
+    rosters: (TierListRef & { pokemonIds: string[] })[],
   ): Promise<Map<string, Map<string, { id: string; name: string }[]>>> {
-    const wanted = new Map<string, Set<string>>();
+    const refs = new Map<string, TierListRef>();
+    const pokemonIds = new Set<string>();
     for (const roster of rosters) {
       if (!Types.ObjectId.isValid(roster.tierListId)) continue;
-      const ids = wanted.get(roster.tierListId) ?? new Set<string>();
+      refs.set(tierListKey(roster), roster);
       for (const pokemonId of roster.pokemonIds)
-        if (/^[a-z0-9]+$/.test(pokemonId)) ids.add(pokemonId);
-      wanted.set(roster.tierListId, ids);
+        if (/^[a-z0-9]+$/.test(pokemonId)) pokemonIds.add(pokemonId);
     }
-    const pokemonIds = [...new Set([...wanted.values()].flatMap((ids) => [...ids]))];
-    if (wanted.size === 0 || pokemonIds.length === 0) return new Map();
+    if (refs.size === 0 || pokemonIds.size === 0) return new Map();
 
-    const docs = await this.tierListModel
-      .find({ _id: { $in: [...wanted.keys()] } })
-      .select(["ruleset", ...pokemonIds.map((id) => `pokemon.${id}.formes`)])
-      .lean<
-        {
-          _id: Types.ObjectId;
-          ruleset: string;
-          pokemon?: Record<string, { formes?: string[] }>;
-        }[]
-      >()
-      .exec();
+    const ids = [...pokemonIds];
+    const pins: { tierListId: string; version: number }[] = [];
+    const latest: string[] = [];
+    for (const { tierListId, tierListVersion } of refs.values()) {
+      if (tierListVersion === undefined) latest.push(tierListId);
+      else pins.push({ tierListId, version: tierListVersion });
+    }
 
-    return new Map(
-      docs.map((doc) => {
-        const species = getRuleset(doc.ruleset).species;
-        const formes = new Map<string, { id: string; name: string }[]>();
-        for (const [pokemonId, entry] of Object.entries(doc.pokemon ?? {})) {
-          if (!entry.formes?.length) continue;
-          formes.set(
-            pokemonId,
-            entry.formes.map((formeId) => ({
-              id: formeId,
-              name: species.get(formeId)?.name ?? formeId,
-            })),
-          );
-        }
-        return [doc._id.toString(), formes];
-      }),
-    );
+    const [lists, revisions] = await Promise.all([
+      latest.length
+        ? this.tierListModel
+            .find({ _id: { $in: latest } })
+            .select(["ruleset", ...ids.map((id) => `pokemon.${id}.formes`)])
+            .lean<
+              {
+                _id: Types.ObjectId;
+                ruleset: string;
+                pokemon?: RosterFormes;
+              }[]
+            >()
+            .exec()
+        : [],
+      this.revisionRepo.formesAt(pins, ids),
+    ]);
+
+    return new Map([
+      ...lists.map(
+        (doc) =>
+          [
+            tierListKey({ tierListId: doc._id.toString() }),
+            namedFormes(doc.ruleset, doc.pokemon),
+          ] as const,
+      ),
+      ...revisions.map(
+        ({ tierList, version, state }) =>
+          [
+            tierListKey({
+              tierListId: tierList.toString(),
+              tierListVersion: version,
+            }),
+            namedFormes(state.ruleset, state.pokemon),
+          ] as const,
+      ),
+    ]);
   }
 
   async findDocument(
@@ -323,41 +409,37 @@ export class TierListRepository {
   async browse(
     filter: BrowseFilter,
   ): Promise<{ rows: TierListSummary[]; total: number }> {
-    const conditions: Record<string, unknown>[] = [];
+    const conditions: Record<string, unknown>[] = [NOT_DELETED];
 
     if (filter.scope === "mine") {
       if (!filter.sub) return { rows: [], total: 0 };
-      conditions.push(PRESET, ownedByUser(filter.sub));
+      conditions.push(ownedByUser(filter.sub));
     } else if (filter.scope === "leagues") {
       const leagueIds = [...filter.leagueRoles.keys()];
       if (!filter.sub || !leagueIds.length) return { rows: [], total: 0 };
-      conditions.push(PRESET, {
-        "owner.kind": { $eq: "league" as const },
-        "owner.league": { $in: leagueIds.map((id) => new Types.ObjectId(id)) },
-      });
-    } else if (filter.scope === "featured") {
-      conditions.push(PRESET, { "settings.isPublic": true }, { featured: true });
-    } else {
-      const tournamentIds = (filter.publicTournamentIds ?? []).map(
-        (id) => new Types.ObjectId(id),
-      );
       conditions.push({
+        editableBy: { $in: leagueIds.map((id) => new Types.ObjectId(id)) },
+        "owner.sub": { $ne: filter.sub },
+      });
+    } else if (filter.scope === "saved") {
+      if (!filter.sub || !filter.savedIds?.size) return { rows: [], total: 0 };
+      conditions.push({
+        _id: { $in: [...filter.savedIds].map((id) => new Types.ObjectId(id)) },
+        "owner.sub": { $ne: filter.sub },
+        editableBy: {
+          $nin: [...filter.leagueRoles.keys()].map(
+            (id) => new Types.ObjectId(id),
+          ),
+        },
         $or: [
-          { ...PRESET, "settings.isPublic": true },
-          ...(tournamentIds.length
-            ? [
-                {
-                  tournament: { $in: tournamentIds },
-                  retiredAt: { $exists: false },
-                  $or: [
-                    { copiedFrom: { $exists: false } },
-                    { version: { $gt: FIRST_VERSION } },
-                  ],
-                },
-              ]
-            : []),
+          { "settings.visibility": { $in: ["public", "unlisted"] } },
+          { "settings.visibility": { $exists: false }, "settings.isPublic": true },
         ],
       });
+    } else if (filter.scope === "featured") {
+      conditions.push({ "settings.isPublic": true }, { featured: true });
+    } else {
+      conditions.push({ "settings.isPublic": true });
     }
 
     if (filter.format) conditions.push({ format: { $eq: filter.format } });
@@ -437,23 +519,21 @@ export class TierListRepository {
     if (!ids.length) return new Map();
     const found = await this.tierListModel
       .find({ _id: { $in: ids } })
-      .select("slug name settings tournament owner")
+      .select("slug name settings owner editableBy deletedAt")
       .lean()
       .exec();
     return new Map(
       found.map((doc) => {
-        const owner = TierListMapper.ownerOf(doc as TierListDocument);
         const ownerSees =
-          owner.kind === "league"
-            ? leagueRoles.has(owner.leagueId)
-            : owner.sub === sub;
+          (!!sub && doc.owner.sub === sub) ||
+          (!!doc.editableBy && leagueRoles.has(doc.editableBy.toString()));
         return [
           doc._id.toString(),
           {
             slug: doc.slug,
             name: doc.name,
             visible:
-              !doc.tournament &&
+              !doc.deletedAt &&
               (ownerSees ||
                 TierListMapper.visibilityOf(doc as TierListDocument) !== "private"),
           },
@@ -470,14 +550,10 @@ export class TierListRepository {
     counted?: PokemonSummary,
   ): TierListSummary {
     const tierList = TierListMapper.fromDatabase(doc);
-    const leagueId =
-      tierList.owner.kind === "league" ? tierList.owner.leagueId : null;
-    const access = tierList.tournamentId
-      ? "view"
-      : tierList.ownerAccess(
-          sub,
-          leagueId ? (leagueRoles.get(leagueId) ?? null) : null,
-        );
+    const access = tierList.accessFor(
+      sub,
+      !!tierList.editableBy && leagueRoles.has(tierList.editableBy),
+    );
     const source = doc.copiedFrom
       ? sources.get(doc.copiedFrom.toString())
       : undefined;
@@ -489,18 +565,8 @@ export class TierListRepository {
       slug: tierList.slug,
       name: tierList.name,
       description: tierList.description,
-      owner:
-        tierList.owner.kind === "league"
-          ? { kind: "league", id: tierList.owner.leagueId, slug: null, name: null }
-          : { kind: "user", sub: tierList.owner.sub },
-      tournament: tierList.tournamentId
-        ? {
-            id: tierList.tournamentId,
-            name: null,
-            tournamentSlug: null,
-            leagueSlug: null,
-          }
-        : null,
+      owner: tierList.owner,
+      editableBy: tierList.editableBy,
       format: tierList.format.name,
       ruleset: tierList.ruleset.name,
       tags: tierList.tags,
@@ -530,12 +596,14 @@ export class TierListRepository {
         name: input.name,
         description: input.description,
         createdBy: input.createdBy,
-        owner: TierListMapper.toOwnerEntity(input.owner),
+        owner: { sub: input.owner },
+        ...(input.editableBy && {
+          editableBy: new Types.ObjectId(input.editableBy),
+        }),
         format: input.format,
         ruleset: input.ruleset,
         copiedFrom: input.copiedFrom,
         copiedFromVersion: input.copiedFromVersion,
-        tournament: input.tournament,
         tags: input.tags ?? [],
         tiers: state
           ? state.tiers.map((tier) => ({
@@ -575,6 +643,8 @@ export class TierListRepository {
             tiers: TierListMapper.toTierEntities(tierList.tiers),
             pokemon: TierListMapper.toPokemonEntityMap(tierList.pokemon),
             banned: tierList.banned,
+            format: tierList.format.name,
+            ruleset: tierList.ruleset.name,
           },
           $inc: { version: 1 },
         },
@@ -595,9 +665,8 @@ export class TierListRepository {
       name: string;
       description: string | null;
       tags: string[];
-      format: string;
-      ruleset: string;
       visibility: TierListVisibility;
+      editableBy: string | null;
     }>,
   ): Promise<TierList> {
     const $set: Record<string, unknown> = {};
@@ -608,12 +677,15 @@ export class TierListRepository {
       else $unset.description = "";
     }
     if (update.tags !== undefined) $set.tags = update.tags;
-    if (update.format !== undefined) $set.format = update.format;
-    if (update.ruleset !== undefined) $set.ruleset = update.ruleset;
     if (update.visibility !== undefined) {
       $set["settings.visibility"] = update.visibility;
       $set["settings.isPublic"] = update.visibility === "public";
       if (update.visibility !== "public") $set.official = false;
+    }
+    if (update.editableBy !== undefined) {
+      if (update.editableBy)
+        $set.editableBy = new Types.ObjectId(update.editableBy);
+      else $unset.editableBy = "";
     }
     const doc = await this.tierListModel
       .findByIdAndUpdate(
@@ -638,24 +710,6 @@ export class TierListRepository {
       .exec();
   }
 
-  async moveToLeague(
-    tierListId: string,
-    from: string,
-    leagueId: string,
-  ): Promise<boolean> {
-    const result = await this.tierListModel
-      .updateOne(
-        { _id: tierListId, ...PRESET, ...ownedByUser(from) },
-        {
-          $set: {
-            owner: { kind: "league", league: new Types.ObjectId(leagueId) },
-          },
-        },
-      )
-      .exec();
-    return result.modifiedCount > 0;
-  }
-
   async incrementForkCount(tierListId: string): Promise<void> {
     await this.tierListModel
       .updateOne({ _id: tierListId }, { $inc: { forkCount: 1 } })
@@ -668,21 +722,20 @@ export class TierListRepository {
       .exec();
   }
 
-  async retire(tierListId: string): Promise<void> {
+  async hide(tierListId: string): Promise<void> {
     await this.tierListModel
-      .updateOne({ _id: tierListId }, { $set: { retiredAt: new Date() } })
-      .exec();
-  }
-
-  async setCopiedFromVersion(tierListId: string, version: number): Promise<void> {
-    await this.tierListModel
-      .updateOne({ _id: tierListId }, { $set: { copiedFromVersion: version } })
-      .exec();
-  }
-
-  async countCopiesOf(tierListId: string): Promise<number> {
-    return this.tierListModel
-      .countDocuments({ copiedFrom: new Types.ObjectId(tierListId) })
+      .updateOne(
+        { _id: tierListId },
+        {
+          $set: {
+            deletedAt: new Date(),
+            "settings.visibility": "private",
+            "settings.isPublic": false,
+            featured: false,
+            official: false,
+          },
+        },
+      )
       .exec();
   }
 

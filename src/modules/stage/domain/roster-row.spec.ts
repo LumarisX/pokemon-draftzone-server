@@ -11,7 +11,7 @@ function tierList(): TierList {
     slug: "tierlist1",
     name: "Spring Tier List",
     createdBy: "auth0|owner",
-    owner: { kind: "user", sub: "auth0|owner" },
+    owner: "auth0|owner",
     pokemon: new Map([
       ["garchomp", new TierListPokemon({ name: "Garchomp", tierId: "s" })],
       [

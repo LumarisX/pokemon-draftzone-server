@@ -105,7 +105,6 @@ function initialCollections(): Collections {
       [
         { _id: "tl-free", createdBy: ACC },
         { _id: "tl-used", createdBy: ACC },
-        { _id: "tl-copy", createdBy: ACC, tournament: "tour-1" },
         { _id: "tl-other", createdBy: OTHER },
       ],
     ],
@@ -233,7 +232,7 @@ function setup(options: Options = {}) {
       const used = new Set(docs("leaguetournaments").map((t) => t.tierList));
       removeWhere(
         "leaguetierlists",
-        (list) => list.createdBy === ACC && !list.tournament && !used.has(list._id),
+        (list) => list.createdBy === ACC && !used.has(list._id),
       );
     }),
     scrubSharedRecords: jest.fn(async () => {
@@ -501,10 +500,8 @@ describe("AccountDeletionService purge", () => {
 
     expect(find(ctx.collections, "leaguetierlists", "tl-free")).toBeUndefined();
     const used = find(ctx.collections, "leaguetierlists", "tl-used")!;
-    const copy = find(ctx.collections, "leaguetierlists", "tl-copy")!;
     const tombstone = find(ctx.collections, "tournamentmessages", "m1")!.author;
     expect(used.createdBy).toBe(tombstone);
-    expect(copy.createdBy).toBe(tombstone);
   });
 
   it("leaves other people's tier lists alone and removes the account from league admins", async () => {

@@ -1,7 +1,7 @@
 import { Type } from "class-transformer";
 import {
+  IsBoolean,
   IsInt,
-  IsObject,
   IsOptional,
   IsString,
   MaxLength,
@@ -9,7 +9,10 @@ import {
   MinLength,
   ValidateNested,
 } from "class-validator";
-import { TierListOwnerDto, UnlockableDto } from "./tier-list.dto";
+import {
+  UnlockableDto,
+  UpdateTierListDto,
+} from "./tier-list.dto";
 
 export class BlankTierListDto {
   @IsString()
@@ -31,43 +34,81 @@ export class AttachTierListDto extends UnlockableDto {
   @IsOptional()
   tierListSlug?: string;
 
+  @IsInt()
+  @Min(0)
+  @IsOptional()
+  version?: number;
+
+  @IsBoolean()
+  @IsOptional()
+  organizersCanEdit?: boolean;
+
   @ValidateNested()
   @Type(() => BlankTierListDto)
   @IsOptional()
   blank?: BlankTierListDto;
 }
 
+export class CopyForTournamentDto {
+  @IsInt()
+  @Min(0)
+  @IsOptional()
+  version?: number;
+}
+
 export class SwapPreviewDto {
   @IsString()
   @MinLength(1)
   from!: string;
-}
 
-export class PullTierListDto extends UnlockableDto {
+  @Type(() => Number)
   @IsInt()
   @Min(0)
-  version!: number;
-
-  @IsObject()
   @IsOptional()
-  resolutions?: Record<string, "source" | "current">;
+  version?: number;
 }
 
-export class SaveAsPresetDto extends TierListOwnerDto {
+export class UpdateTournamentTierListDto
+  extends UpdateTierListDto
+  implements UnlockableDto
+{
+  @IsBoolean()
+  @IsOptional()
+  unlocked?: boolean;
+
+  @IsString()
+  @MaxLength(300)
+  @IsOptional()
+  reason?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  shared?: boolean;
+}
+
+export class TournamentTierListSettingsDto extends UnlockableDto {
   @IsString()
   @MinLength(1)
   @MaxLength(100)
-  name!: string;
-}
+  @IsOptional()
+  name?: string;
 
-export const RESOLUTION_CHOICES = ["source", "current"] as const;
+  @IsString()
+  @MaxLength(500)
+  @IsOptional()
+  description?: string;
 
-export function cleanResolutions(
-  resolutions: Record<string, unknown> | undefined,
-): Record<string, "source" | "current"> {
-  const clean: Record<string, "source" | "current"> = {};
-  for (const [key, value] of Object.entries(resolutions ?? {}))
-    if ((RESOLUTION_CHOICES as readonly unknown[]).includes(value))
-      clean[key] = value as "source" | "current";
-  return clean;
+  @IsString()
+  @MaxLength(64)
+  @IsOptional()
+  format?: string;
+
+  @IsString()
+  @MaxLength(64)
+  @IsOptional()
+  ruleset?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  shared?: boolean;
 }

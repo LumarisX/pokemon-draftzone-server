@@ -292,7 +292,7 @@ function setup() {
       tierListId: "tier-list",
     })),
   };
-  const tierListRepo = { findById: jest.fn(async () => ({})) };
+  const tierListRepo = { findForTournament: jest.fn(async () => ({})) };
   const config = {
     get: jest.fn((key: string) => (key === "NODE_ENV" ? "test" : undefined)),
   } as unknown as ConfigService;

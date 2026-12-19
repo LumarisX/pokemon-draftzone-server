@@ -1,9 +1,12 @@
+import { TierList } from "./tier-list.domain";
 import { tierId } from "./tier-list.test-ids";
 import {
+  applyState,
   diffStates,
   mergeStates,
   summarizeChanges,
   TierListState,
+  toState,
 } from "./tier-list.state";
 
 function state(overrides: Partial<TierListState> = {}): TierListState {
@@ -102,6 +105,59 @@ describe("diffStates", () => {
   });
 });
 
+describe("format and ruleset", () => {
+  const rules = { format: "Singles", ruleset: "Gen9 NatDex" };
+
+  it("reports and describes a changed ruleset", () => {
+    const changes = diffStates(
+      state(rules),
+      state({ ...rules, ruleset: "Paldea Dex" }),
+    );
+    expect(changes).toEqual([
+      { kind: "rules", field: "ruleset", from: "Gen9 NatDex", to: "Paldea Dex" },
+    ]);
+    expect(summarizeChanges(changes)).toBe("Changed the ruleset to Paldea Dex");
+  });
+
+  it("reports nothing against a version saved before they were recorded", () => {
+    expect(diffStates(state(), state(rules))).toEqual([]);
+    expect(diffStates(state(rules), state())).toEqual([]);
+  });
+
+  it("restores them with a version, and keeps them when it has none", () => {
+    const list = new TierList({
+      id: "list",
+      slug: "list",
+      name: "List",
+      createdBy: "someone",
+      owner: "someone",
+      pokemon: new Map(),
+      tiers: [],
+      banned: { moves: [], abilities: [] },
+      format: "Singles",
+      ruleset: "Gen9 NatDex",
+    });
+    applyState(list, state({ format: "VGC", ruleset: "Paldea Dex" }));
+    expect(toState(list)).toMatchObject({ format: "VGC", ruleset: "Paldea Dex" });
+    applyState(list, state());
+    expect(toState(list)).toMatchObject({ format: "VGC", ruleset: "Paldea Dex" });
+  });
+
+  it("takes the source's change only where the copy kept the original", () => {
+    const source = state({ ...rules, ruleset: "Paldea Dex" });
+    expect(mergeStates(state(rules), source, state(rules)).state.ruleset).toBe(
+      "Paldea Dex",
+    );
+    const mine = state({ ...rules, ruleset: "Gen8 NatDex" });
+    expect(mergeStates(state(rules), source, mine).state.ruleset).toBe(
+      "Gen8 NatDex",
+    );
+    expect(mergeStates(state(), source, state(rules)).state.ruleset).toBe(
+      "Gen9 NatDex",
+    );
+  });
+});
+
 describe("mergeStates", () => {
   it("applies the source's changes where the copy kept the original", () => {
     const base = state();
@@ -130,7 +186,7 @@ describe("mergeStates", () => {
     expect(result.state.pokemon.rotomwash.tierId).toBe(tierId("S"));
   });
 
-  it("asks which version wins when both changed the same Pokémon", () => {
+  it("reports a conflict when both changed the same Pokémon", () => {
     const base = state();
     const source = state();
     source.pokemon.garchomp = { name: "Garchomp", tierId: tierId("A") };
@@ -142,13 +198,6 @@ describe("mergeStates", () => {
       "garchomp",
     ]);
     expect(conflicted.state.pokemon.garchomp).toEqual(current.pokemon.garchomp);
-
-    const resolved = mergeStates(base, source, current, { garchomp: "source" });
-    expect(resolved.conflicts).toEqual([]);
-    expect(resolved.state.pokemon.garchomp).toEqual({
-      name: "Garchomp",
-      tierId: tierId("A"),
-    });
   });
 
   it("keeps the copy's price for a tier the organizer repriced", () => {
@@ -179,19 +228,6 @@ describe("mergeStates", () => {
         expect.objectContaining({ kind: "added", pokemonId: "pikachu", tier: "B" }),
       ]),
     );
-  });
-
-  it("makes the copy match the source when there is no record of the original", () => {
-    const source = state();
-    source.pokemon.rotomwash = { name: "Rotom-Wash", tierId: tierId("S") };
-    const current = state();
-    current.pokemon.pikachu = { name: "Pikachu", tierId: tierId("A") };
-
-    const result = mergeStates(null, source, current);
-
-    expect(result.conflicts).toEqual([]);
-    expect(result.state.pokemon.pikachu).toBeUndefined();
-    expect(result.state.pokemon.rotomwash.tierId).toBe(tierId("S"));
   });
 
   it("does not modify the states it was given", () => {

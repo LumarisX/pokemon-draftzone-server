@@ -64,7 +64,7 @@ export class TournamentTradeService {
     };
 
     const tierList = await nullIfNotFound(
-      this.tierListRepo.findById(tournament.tierListId),
+      this.tierListRepo.findForTournament(tournament),
     );
 
     const canSeeRoster = rosterVisibilityFor(

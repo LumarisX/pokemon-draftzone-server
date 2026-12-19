@@ -62,7 +62,10 @@ export class TierListHistoryService {
         ...(merged && { merged }),
       };
 
-    if (tierList.version === 0)
+    if (
+      tierList.version === 0 &&
+      !(await this.revisionRepo.find(tierList.id, 0))
+    )
       await this.revisionRepo.create({
         tierListId: tierList.id,
         version: 0,
@@ -87,7 +90,7 @@ export class TierListHistoryService {
       kind: input.kind,
       summary,
       changes,
-      state: next,
+      state: toState(tierList),
       restoredFrom: input.restoredFrom,
     });
 

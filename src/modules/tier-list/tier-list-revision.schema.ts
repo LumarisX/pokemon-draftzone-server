@@ -7,7 +7,6 @@ export const REVISION_KINDS = [
   "edit",
   "import",
   "revert",
-  "pull",
   "fork",
   "copy",
 ] as const;
