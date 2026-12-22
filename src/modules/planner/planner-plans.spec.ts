@@ -63,6 +63,18 @@ describe("sanitizePlans", () => {
     });
   });
 
+  it("keeps a plan's tier list and drops a malformed one", () => {
+    const [kept, noSlug, junk] = sanitizePlans([
+      { tierList: { slug: "aB3dE5fG", name: "PDBL S4", extra: 1 } },
+      { tierList: { name: "No slug" } },
+      { tierList: { slug: { $ne: "" }, name: "Junk" } },
+    ]);
+
+    expect(kept.tierList).toEqual({ slug: "aB3dE5fG", name: "PDBL S4" });
+    expect(noSlug).not.toHaveProperty("tierList");
+    expect(junk).not.toHaveProperty("tierList");
+  });
+
   it("keeps at most nine plans and tolerates junk", () => {
     expect(sanitizePlans("nope")).toEqual([]);
     expect(sanitizePlans(Array.from({ length: 12 }, () => ({})))).toHaveLength(9);

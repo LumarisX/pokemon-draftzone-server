@@ -15,7 +15,10 @@ export type StoredPlan = {
   totalPoints: number;
   team: StoredPlanPokemon[];
   baseline?: string[];
+  tierList?: StoredPlanTierList;
 };
+
+export type StoredPlanTierList = { slug: string; name: string };
 
 export const MAX_PLANS = 9;
 export const MAX_PLAN_KEYS = 200;
@@ -64,6 +67,12 @@ function sanitizePokemon(value: unknown): StoredPlanPokemon | null {
   };
 }
 
+function sanitizeTierList(value: unknown): StoredPlanTierList | null {
+  const data = record(value);
+  const slug = text(data?.slug);
+  return slug ? { slug, name: text(data?.name) } : null;
+}
+
 export function sanitizePlans(value: unknown): StoredPlan[] {
   if (!Array.isArray(value)) return [];
   return value.slice(0, MAX_PLANS).flatMap((entry) => {
@@ -74,6 +83,7 @@ export function sanitizePlans(value: unknown): StoredPlan[] {
           .slice(0, MAX_TEAM)
           .flatMap((pokemon) => sanitizePokemon(pokemon) ?? [])
       : [];
+    const tierList = sanitizeTierList(data.tierList);
     return [
       {
         format: text(data.format),
@@ -92,6 +102,7 @@ export function sanitizePlans(value: unknown): StoredPlan[] {
                 .map(text),
             }
           : {}),
+        ...(tierList ? { tierList } : {}),
       },
     ];
   });
