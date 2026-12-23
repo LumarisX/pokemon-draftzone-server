@@ -56,7 +56,7 @@ function buildSource(overrides: Record<string, unknown> = {}) {
     signUpToken: "secret",
     signUpAccess: "invite",
     advertised: true,
-    adSettings: { platforms: ["showdown"] },
+    platforms: ["champions", "scarlet-violet"],
     ...overrides,
   } as any;
 }
@@ -219,10 +219,36 @@ describe("TournamentCreationService", () => {
         diffMode: "pokemon",
         draftCount: { min: 8, max: 10 },
         tierRequirements: [],
+        platforms: ["showdown"],
       }),
     );
     expect(tierListRepo.create).not.toHaveBeenCalled();
     expect(tournamentRepo.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it("keeps a copied tournament's platforms cleared but fills in ones never set", async () => {
+    tournamentRepo.findPlainInLeague.mockResolvedValue(
+      buildSource({ platforms: [] }),
+    );
+    await service.createTournament(
+      "league",
+      "auth0|owner",
+      dto({ copyFrom: "season1" }),
+    );
+    tournamentRepo.findPlainInLeague.mockResolvedValue(
+      buildSource({ platforms: undefined }),
+    );
+    await service.createTournament(
+      "league",
+      "auth0|owner",
+      dto({ copyFrom: "season1" }),
+    );
+
+    const [cleared, unset] = tournamentRepo.create.mock.calls.map(
+      ([created]) => created.platforms,
+    );
+    expect(cleared).toEqual([]);
+    expect(unset).toEqual(["showdown"]);
   });
 
   it("fills in a deadline, differential and roster size when none are given", async () => {
@@ -301,7 +327,7 @@ describe("TournamentCreationService", () => {
         pointTotal: 100,
         tierRequirements: [{ tierId, required: 1 }],
         signUpAccess: "closed",
-        adSettings: { platforms: ["showdown"] },
+        platforms: ["champions", "scarlet-violet"],
       }),
     );
     expect(created).not.toHaveProperty("advertised");

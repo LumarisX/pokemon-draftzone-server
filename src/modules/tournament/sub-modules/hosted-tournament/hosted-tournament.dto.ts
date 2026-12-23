@@ -7,6 +7,7 @@ import {
   TOURNAMENT_VISIBILITIES,
   TournamentVisibility,
 } from "./hosted-tournament.schema";
+import { Platform, PLATFORMS } from "./platforms";
 import { DraftCountDto } from "@modules/tier-list/tier-list.dto";
 import {
   CLOCK_MODES,
@@ -420,13 +421,6 @@ export class TournamentAdSettingsDto {
   @IsIn(["0", "1", "2", "3", "4"])
   @IsOptional()
   prizeValue?: "0" | "1" | "2" | "3" | "4";
-
-  @IsArray()
-  @ArrayMaxSize(200)
-  @IsString({ each: true })
-  @MaxLength(64, { each: true })
-  @IsOptional()
-  platforms?: string[];
 }
 
 export const MAX_STANDINGS_POINTS = 10;
@@ -597,6 +591,13 @@ export class UpdateHostedTournamentSettingsDto {
   @MaxLength(500)
   @IsOptional()
   logo?: string | null;
+
+  @IsArray()
+  @IsIn(PLATFORMS, { each: true })
+  @ArrayUnique()
+  @ArrayMaxSize(PLATFORMS.length)
+  @IsOptional()
+  platforms?: Platform[];
 
   @ValidateNested()
   @Type(() => TournamentDiscordSettingsDto)

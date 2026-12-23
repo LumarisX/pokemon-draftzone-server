@@ -122,6 +122,7 @@ export class HostedTournamentMapper {
         max: doc.draftCount.max,
       }),
       pointTotal: doc.pointTotal,
+      platforms: doc.platforms,
       enforceBudget: doc.enforceBudget,
       enforceTierLimits: doc.enforceTierLimits,
       maxTeams: doc.maxTeams,
@@ -154,7 +155,6 @@ export class HostedTournamentMapper {
                 }
               : undefined,
             prizeValue: doc.adSettings.prizeValue,
-            platforms: [...doc.adSettings.platforms],
           })
         : undefined,
       matchSettings: new TournamentMatchSettings({
@@ -218,6 +218,7 @@ export class HostedTournamentMapper {
       seasonEnd: tournament.seasonEnd,
       logo: tournament.logo,
       discord: tournament.discord,
+      platforms: tournament.platforms,
       discordSettings: tournament.discordSettings,
       forfeit: tournament.forfeit,
       diffMode: tournament.diffMode,

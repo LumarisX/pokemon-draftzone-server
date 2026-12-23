@@ -2353,6 +2353,21 @@ describe("HostedTournamentService settings", () => {
       );
     });
 
+    it("saves the platforms and logs their names", async () => {
+      (logWriter.record as jest.Mock).mockClear();
+      await service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+        platforms: ["scarlet-violet", "showdown"],
+      });
+
+      expect(tournamentRepo.updateSettings).toHaveBeenCalledWith(
+        tournament.id,
+        expect.objectContaining({ platforms: ["scarlet-violet", "showdown"] }),
+      );
+      expect(
+        JSON.stringify((logWriter.record as jest.Mock).mock.calls),
+      ).toContain('"after":["Pokémon Showdown","Scarlet & Violet"]');
+    });
+
     it("refuses a largest bank smaller than the starting bank", async () => {
       await expect(
         service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {

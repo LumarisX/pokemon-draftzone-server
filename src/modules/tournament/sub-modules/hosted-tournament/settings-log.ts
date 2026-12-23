@@ -5,6 +5,7 @@ import {
   LockableSection,
   UpdateHostedTournamentSettingsDto,
 } from "./hosted-tournament.dto";
+import { platformNames } from "./platforms";
 
 export const SECTION_LABELS: Record<LockableSection, string> = {
   draft: "Draft Rules",
@@ -52,7 +53,6 @@ const ads = (
     | {
         skillLevelRange?: { from: string; to: string };
         prizeValue?: string;
-        platforms?: string[];
       }
     | undefined,
 ) =>
@@ -60,7 +60,6 @@ const ads = (
     ? {
         skillLevelRange: value.skillLevelRange ?? null,
         prizeValue: value.prizeValue ?? null,
-        platforms: value.platforms ?? [],
       }
     : null;
 
@@ -90,6 +89,12 @@ const WATCHED: Watched[] = [
     label: "Discord invite",
     before: (t) => t.discord ?? "",
     opaque: true,
+  },
+  {
+    field: "platforms",
+    label: "Played on",
+    before: (t) => platformNames(t.platforms),
+    after: (dto) => platformNames(dto.platforms),
   },
   {
     field: "discordSettings",

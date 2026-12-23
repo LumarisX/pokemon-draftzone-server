@@ -22,6 +22,7 @@ import {
 } from "@modules/tier-list/tier-list.schema";
 import { Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
 import { HydratedDocument, SchemaTypes, Types } from "mongoose";
+import { Platform, PLATFORMS } from "./platforms";
 import { tournamentReadCache } from "./tournament-read-cache";
 
 @Schema({ _id: false })
@@ -285,9 +286,6 @@ export class TournamentAdSettingsEntity {
 
   @Prop({ type: String, enum: ["0", "1", "2", "3", "4"] })
   prizeValue?: "0" | "1" | "2" | "3" | "4";
-
-  @Prop({ type: [String], default: [] })
-  platforms!: string[];
 }
 export const TournamentAdSettingsSchema = SchemaFactory.createForClass(
   TournamentAdSettingsEntity,
@@ -459,6 +457,9 @@ export class HostedTournamentEntity {
 
   @Prop()
   discord?: string;
+
+  @Prop({ type: [String], enum: PLATFORMS, default: undefined })
+  platforms?: Platform[];
 
   @Prop({ type: TournamentDiscordSettingsSchema })
   discordSettings?: TournamentDiscordSettingsEntity;

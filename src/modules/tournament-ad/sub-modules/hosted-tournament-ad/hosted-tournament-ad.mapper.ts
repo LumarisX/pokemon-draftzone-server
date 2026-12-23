@@ -1,8 +1,11 @@
 import { getFormat } from "@core/data/formats/formats";
 import { LeagueDocument } from "@modules/league/league.schema";
 import { HostedTournamentDocument } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.schema";
+import {
+  DEFAULT_PLATFORMS,
+  platformNames,
+} from "@modules/tournament/sub-modules/hosted-tournament/platforms";
 
-const SHOWDOWN_PLATFORMS = ["Pokémon Showdown", "Pokemon Showdown"];
 const DEFAULT_SKILL_FROM = 0;
 const DEFAULT_SKILL_TO = 3;
 
@@ -23,9 +26,8 @@ export class HostedTournamentAdMapper {
     for (let i = skillMin; i <= skillMax; i++) skillLevels.push(i);
 
     const prizeValue = adSettings?.prizeValue ? +adSettings.prizeValue : 0;
-    const platforms = adSettings?.platforms?.length
-      ? [...adSettings.platforms]
-      : [SHOWDOWN_PLATFORMS[0]];
+    const played = doc.platforms?.length ? doc.platforms : DEFAULT_PLATFORMS;
+    const platforms = platformNames(played);
     const formats = [tierListMeta.format];
     const rulesets = [tierListMeta.ruleset];
 
@@ -38,8 +40,8 @@ export class HostedTournamentAdMapper {
       if (layout === "2") tags.doubles = true;
     }
 
-    tags.ps = platforms.some((p) => SHOWDOWN_PLATFORMS.includes(p));
-    tags.game = platforms.some((p) => !SHOWDOWN_PLATFORMS.includes(p));
+    tags.ps = played.includes("showdown");
+    tags.game = played.some((platform) => platform !== "showdown");
 
     if (skillMin <= 0 && skillMax >= 0) tags.poke = true;
     if (skillMin <= 1 && skillMax >= 1) tags.great = true;

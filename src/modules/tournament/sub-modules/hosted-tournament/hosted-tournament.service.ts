@@ -69,6 +69,7 @@ import {
   HostedTournament,
   TournamentRule,
 } from "./hosted-tournament.domain";
+import { platformNames } from "./platforms";
 import { shuffled, spreadAcrossPools } from "./pool-seating";
 import {
   DecideApplicationDto,
@@ -586,6 +587,7 @@ export class HostedTournamentService {
       description: tournament.description,
       format: tournament.format?.name ?? null,
       ruleset: tournament.ruleset?.name ?? null,
+      platforms: platformNames(tournament.platforms),
       signUpDeadline: tournament.signUpDeadline,
       draftStart: tournament.draftStart,
       draftEnd: tournament.draftEnd,
@@ -2402,6 +2404,7 @@ export class HostedTournamentService {
     if (dto.seasonStart !== undefined) update["seasonStart"] = dto.seasonStart;
     if (dto.seasonEnd !== undefined) update["seasonEnd"] = dto.seasonEnd;
     if (dto.discord !== undefined) update["discord"] = dto.discord;
+    if (dto.platforms !== undefined) update["platforms"] = dto.platforms;
     if (dto.logo !== undefined) {
       if (dto.logo && dto.logo !== tournament.logo)
         await this.uploads.claimUpload(dto.logo, {

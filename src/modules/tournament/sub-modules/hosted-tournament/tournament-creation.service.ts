@@ -13,6 +13,7 @@ import { assertRosterRules } from "./hosted-tournament.domain";
 import { CreateTournamentDto } from "./hosted-tournament.dto";
 import { HostedTournamentRepository } from "./hosted-tournament.repository";
 import { HostingAccessService } from "./hosting-access.service";
+import { DEFAULT_PLATFORMS } from "./platforms";
 import {
   HostedTournamentEntity,
   SignUpQuestionEntity,
@@ -149,6 +150,7 @@ export class TournamentCreationService {
     const created = await this.transactions.run(async () => {
       const tournament = await this.tournamentRepo.create({
         ...(source ? carriedSettings(source) : {}),
+        platforms: [...(source?.platforms ?? DEFAULT_PLATFORMS)],
         name: dto.name,
         league: league._id,
         signUpDeadline: dto.signUpDeadline ?? defaultSignUpDeadline(),

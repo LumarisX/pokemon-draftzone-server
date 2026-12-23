@@ -28,6 +28,8 @@ import {
   TournamentTradeEntity,
 } from "./hosted-tournament.schema";
 
+import { Platform } from "./platforms";
+
 export type SignUpMode = "team" | "sub" | "closed";
 
 const TEAM_SIGN_UP_PHASES: readonly TournamentPhase[] = ["setup", "signups"];
@@ -172,16 +174,13 @@ export class TournamentDiscordSettings {
 export class TournamentAdSettings {
   skillLevelRange?: { from: string; to: string };
   prizeValue?: "0" | "1" | "2" | "3" | "4";
-  platforms: string[];
 
   constructor(props: {
     skillLevelRange?: { from: string; to: string };
     prizeValue?: "0" | "1" | "2" | "3" | "4";
-    platforms?: string[];
   }) {
     this.skillLevelRange = props.skillLevelRange;
     this.prizeValue = props.prizeValue;
-    this.platforms = props.platforms ?? [];
   }
 }
 
@@ -219,6 +218,7 @@ export class HostedTournament {
   rules: TournamentRule[];
   logo?: string;
   discord?: string;
+  platforms: Platform[];
   discordSettings?: TournamentDiscordSettings;
   stages: StageDocument[];
   rounds: TournamentRoundEntity[];
@@ -273,6 +273,7 @@ export class HostedTournament {
     rules: TournamentRule[];
     logo?: string;
     discord?: string;
+    platforms?: readonly Platform[];
     discordSettings?: TournamentDiscordSettings;
     stages: StageDocument[];
     rounds?: TournamentRoundEntity[];
@@ -326,6 +327,7 @@ export class HostedTournament {
     this.rules = props.rules;
     this.logo = props.logo;
     this.discord = props.discord;
+    this.platforms = [...(props.platforms ?? [])];
     this.discordSettings = props.discordSettings;
     this.stages = props.stages;
     this.rounds = props.rounds ?? [];

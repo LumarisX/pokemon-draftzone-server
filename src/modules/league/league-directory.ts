@@ -15,6 +15,7 @@ export type DirectoryTournament = {
   tournamentSlug: string;
   format: string | null;
   ruleset: string | null;
+  platforms: string[];
   status: DirectoryStatus;
   signUpDeadline: Date | null;
   draftStart: Date | null;

@@ -13,6 +13,7 @@ import { leagueRole } from "./league-access";
 import { CoachRepository } from "@modules/coach/coach.repository";
 import { TeamRepository } from "@modules/team/team.repository";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
+import { platformNames } from "@modules/tournament/sub-modules/hosted-tournament/platforms";
 import { TournamentApplicationRepository } from "@modules/tournament-application/tournament-application.repository";
 import {
   DirectoryViewer,
@@ -130,6 +131,7 @@ export class LeagueService {
                 tournamentSlug: tournament.slug,
                 format: tournament.format?.name ?? null,
                 ruleset: tournament.ruleset?.name ?? null,
+                platforms: platformNames(tournament.platforms),
                 status: directoryStatus(
                   tournament.phase,
                   tournament.publicSignUpsOpen(),
