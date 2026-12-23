@@ -218,6 +218,29 @@ describe("TournamentScheduleService", () => {
     expect(result.rounds.map((r) => r.name)).toEqual(["Week 2"]);
   });
 
+  it.each([
+    ["the live round after a bye", 2, [0, 2, 3], "Round 3"],
+    ["the next round it plays when the live one is its bye", 1, [0, 2], "Round 3"],
+    ["the live round when it has had no bye", 2, [0, 1, 2], "Round 3"],
+    ["no round once its matches are all behind", 3, [0, 1], undefined],
+  ])("points a filtered team at %s", async (_case, live, plays, expected) => {
+    const axis = [1, 2, 3, 4].map((n) => round(`Round ${n}`));
+    const groups = buildStage();
+    tournamentRepo.findBySlug.mockResolvedValue(
+      buildTournament({ rounds: axis, currentRoundIndex: live }),
+    );
+    stageRepo.findAllByTournament.mockResolvedValue([groups]);
+    matchupRepo.findByRoundsAcrossStages.mockResolvedValue(
+      plays.map((index) =>
+        buildMatchup(groups._id, axis[index]._id, team("A"), team("B")),
+      ),
+    );
+
+    const result = await get({ teamSlug: "team-a-slug" });
+
+    expect(result.rounds[result.currentRoundIndex]?.name).toBe(expected);
+  });
+
   it("narrows to the current round when asked", async () => {
     stageRepo.findAllByTournament.mockResolvedValue([buildStage()]);
 

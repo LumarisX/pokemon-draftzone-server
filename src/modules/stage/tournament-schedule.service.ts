@@ -205,11 +205,19 @@ export class TournamentScheduleService {
         };
       });
 
+    const returned = hasTeamFilter
+      ? view.filter((round) => round.stages.length > 0)
+      : view;
+    const earlierRounds = new Set(
+      axis.slice(0, Math.max(currentIndex, 0)).map((r) => r._id.toString()),
+    );
+
     return {
-      rounds: hasTeamFilter
-        ? view.filter((round) => round.stages.length > 0)
-        : view,
-      currentRoundIndex: currentIndex,
+      rounds: returned,
+      currentRoundIndex:
+        currentIndex < 0
+          ? currentIndex
+          : returned.filter((r) => earlierRounds.has(r._id.toString())).length,
       weekCount: axis.length,
     };
   }
