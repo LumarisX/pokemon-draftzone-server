@@ -102,13 +102,7 @@ export class SetCurrentPickDto {
   position!: number;
 }
 
-export class UpdateDraftSettingsDto {
-  @IsString()
-  @MinLength(1)
-  @MaxLength(64)
-  @IsOptional()
-  name?: string;
-
+export class PoolSettingsDto {
   @Matches(/^\d{17,20}$/, { message: "channelId must be a Discord ID" })
   @IsOptional()
   channelId?: string | null;
@@ -146,10 +140,64 @@ export class UpdateDraftSettingsDto {
   @IsDateString()
   @IsOptional()
   draftEnd?: string | null;
+}
+
+export class UpdateDraftSettingsDto extends PoolSettingsDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  @IsOptional()
+  name?: string;
 
   @IsDateString()
   @IsOptional()
   orderRevealAt?: string | null;
+}
+
+export class PoolRulesDto extends PoolSettingsDto {
+  @IsBoolean()
+  @IsOptional()
+  noTimer?: boolean;
+}
+
+export class PoolRulesChangeDto {
+  @IsString()
+  @MaxLength(64)
+  poolSlug!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  @IsOptional()
+  name?: string;
+
+  @IsDateString()
+  @IsOptional()
+  orderRevealAt?: string | null;
+
+  @ValidateNested()
+  @Type(() => PoolRulesDto)
+  @IsOptional()
+  rules?: PoolRulesDto;
+}
+
+export class UpdatePoolRulesDto {
+  @ValidateNested()
+  @Type(() => PoolRulesDto)
+  @IsOptional()
+  shared?: PoolRulesDto;
+
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => PoolRulesChangeDto)
+  @IsOptional()
+  pools?: PoolRulesChangeDto[];
+
+  @IsString()
+  @MaxLength(500)
+  @IsOptional()
+  reason?: string;
 }
 
 export class SetSkipCountDto {

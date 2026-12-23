@@ -1,6 +1,7 @@
 import { DailyWindow, isTimeOfDay, isTimeZone } from "./clock";
 
 export const MIN_TURN_SECONDS = 60;
+export const DEFAULT_TURN_SECONDS = 60 * 60;
 
 export const SKIP_PENALTIES = ["none", "three-quarters", "half"] as const;
 export type SkipPenalty = (typeof SKIP_PENALTIES)[number];
@@ -242,7 +243,7 @@ export function turnLengthSeconds(
   skipCount: number,
   penalty: SkipPenalty,
 ): number {
-  const base = Math.max(MIN_TURN_SECONDS, timerLength ?? MIN_TURN_SECONDS);
+  const base = Math.max(MIN_TURN_SECONDS, timerLength ?? DEFAULT_TURN_SECONDS);
   const shortened = base * Math.pow(PENALTY_FACTOR[penalty], skipCount);
   return Math.max(MIN_TURN_SECONDS, Math.round(shortened));
 }

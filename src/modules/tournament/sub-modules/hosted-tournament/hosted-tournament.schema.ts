@@ -10,6 +10,14 @@ import {
   TIMEOUT_ACTIONS,
   TimeoutAction,
 } from "@modules/draft/domain/draft-clock";
+import {
+  PICKS_VISIBLE_TO,
+  PicksVisibleTo,
+} from "@modules/draft/domain/pick-visibility";
+import {
+  ORDER_PROGRESSIONS,
+  OrderProgression,
+} from "@modules/draft/domain/progression";
 import { LeagueEntity } from "@modules/league/league.schema";
 import { TIEBREAKERS, Tiebreaker } from "@modules/stage/domain/scoring";
 import {
@@ -401,6 +409,42 @@ export const TournamentDraftClockSchema = SchemaFactory.createForClass(
   TournamentDraftClockEntity,
 );
 
+@Schema({ _id: false })
+export class TournamentPoolRulesEntity {
+  @Prop({ type: Boolean })
+  sequentialTurns?: boolean;
+
+  @Prop({ type: String, enum: ORDER_PROGRESSIONS })
+  orderProgression?: OrderProgression;
+
+  @Prop({ type: Boolean })
+  noTimer?: boolean;
+
+  @Prop({ type: Number })
+  timerLength?: number;
+
+  @Prop({ type: Date })
+  draftStart?: Date;
+
+  @Prop({ type: Date })
+  draftEnd?: Date;
+
+  @Prop({ type: Boolean })
+  allowDuplicates?: boolean;
+
+  @Prop({ type: Boolean })
+  allowRemovals?: boolean;
+
+  @Prop({ type: String, enum: PICKS_VISIBLE_TO })
+  picksVisibleTo?: PicksVisibleTo;
+
+  @Prop({ type: String })
+  channelId?: string;
+}
+export const TournamentPoolRulesSchema = SchemaFactory.createForClass(
+  TournamentPoolRulesEntity,
+);
+
 export type HostedTournamentDocument = HydratedDocument<HostedTournamentEntity>;
 
 @Schema({
@@ -577,6 +621,9 @@ export class HostedTournamentEntity {
 
   @Prop({ type: TournamentDraftClockSchema })
   draftClock?: TournamentDraftClockEntity;
+
+  @Prop({ type: TournamentPoolRulesSchema })
+  poolRules?: TournamentPoolRulesEntity;
 
   @Prop({ default: 0 })
   logSeq!: number;

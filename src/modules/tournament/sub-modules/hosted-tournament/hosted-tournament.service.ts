@@ -19,6 +19,7 @@ import {
   mergeDraftClock,
 } from "@modules/draft/domain/draft-clock";
 import { isPreDraftStatus } from "@modules/draft/domain/pick-order";
+import { sharedPoolRules } from "@modules/draft/domain/pool-rules";
 import { isTeamRosterValid } from "@modules/draft/domain/tier-cost";
 import { DraftDocument } from "@modules/draft/draft.schema";
 import {
@@ -2312,7 +2313,11 @@ export class HostedTournamentService {
       tournamentSlug,
     );
     assertCan(tournament, sub, "manageSettings");
-    return HostedTournamentMapper.toSettingsPayload(tournament);
+    const pools = await this.draftRepo.findAllByTournament(tournament.id);
+    return {
+      ...HostedTournamentMapper.toSettingsPayload(tournament),
+      poolRules: sharedPoolRules(tournament.poolRules, pools),
+    };
   }
 
   async updateSettings(

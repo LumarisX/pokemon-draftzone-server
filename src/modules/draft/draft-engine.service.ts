@@ -2071,6 +2071,21 @@ export class DraftEngineService {
     draft: PopulatedDraft,
     dto: UpdateDraftSettingsDto,
   ) {
+    this.applySettings(draft, dto);
+    await draft.save();
+    await this.afterSettings(tournament, draft, dto);
+  }
+
+  async afterSettings(
+    tournament: PopulatedTournament,
+    draft: PopulatedDraft,
+    dto: UpdateDraftSettingsDto,
+  ) {
+    if (dto.orderRevealAt !== undefined)
+      await this.agendaService.syncOrderReveal(tournament, draft);
+  }
+
+  applySettings(draft: PopulatedDraft, dto: UpdateDraftSettingsDto) {
     const changesDraftRules =
       dto.orderProgression !== undefined ||
       dto.sequentialTurns !== undefined ||
@@ -2125,10 +2140,6 @@ export class DraftEngineService {
       throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
         reason: "The order would be revealed after drafting opens. Move one of them.",
       });
-
-    await draft.save();
-    if (dto.orderRevealAt !== undefined)
-      await this.agendaService.syncOrderReveal(tournament, draft);
   }
 
   private setRevealTime(draft: PopulatedDraft, value: string | null) {

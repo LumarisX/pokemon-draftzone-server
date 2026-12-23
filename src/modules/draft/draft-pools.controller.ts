@@ -6,10 +6,11 @@ import {
   Delete,
   Get,
   Param,
+  Patch,
   Post,
   UseGuards,
 } from "@nestjs/common";
-import { CreatePoolDto } from "./draft.dto";
+import { CreatePoolDto, UpdatePoolRulesDto } from "./draft.dto";
 import { DraftService } from "./draft.service";
 
 @Controller([
@@ -37,6 +38,21 @@ export class DraftPoolsController {
     @Body() body: CreatePoolDto,
   ) {
     return this.draftService.createPool(
+      leagueSlug,
+      tournamentSlug,
+      sub,
+      body,
+    );
+  }
+
+  @Patch()
+  async updateRules(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @User() sub: string,
+    @Body() body: UpdatePoolRulesDto,
+  ) {
+    return this.draftService.updatePoolRules(
       leagueSlug,
       tournamentSlug,
       sub,

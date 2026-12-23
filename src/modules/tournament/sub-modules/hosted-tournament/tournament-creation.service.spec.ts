@@ -1,3 +1,4 @@
+import { DEFAULT_POOL_RULES } from "@modules/draft/domain/pool-rules";
 import { TransactionRunner } from "@core/database/transaction-runner";
 import { PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
@@ -156,6 +157,7 @@ describe("TournamentCreationService", () => {
     expect(draftRepo.create).toHaveBeenCalledWith({
       tournamentId: createdTournamentId,
       name: "Draft Pool",
+      rules: DEFAULT_POOL_RULES,
     });
   });
 

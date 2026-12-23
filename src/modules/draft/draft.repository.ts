@@ -10,6 +10,7 @@ import { InjectModel } from "@nestjs/mongoose";
 import { Model, Types } from "mongoose";
 import { DraftDocument, DraftEntity } from "./draft.schema";
 import { seatLateTeams } from "./domain/pick-order";
+import { PoolRules, storedRules } from "./domain/pool-rules";
 
 export type { PopulatedTeam } from "@modules/team/team.repository";
 
@@ -203,17 +204,30 @@ export class DraftRepository {
     return this.draftModel.countDocuments({ tournamentId }).exec();
   }
 
-  async create(data: {
+  async create({
+    tournamentId,
+    name,
+    rules,
+  }: {
     tournamentId: Types.ObjectId | string;
     name: string;
-    draftStart?: Date;
-    draftEnd?: Date;
+    rules: PoolRules;
   }): Promise<DraftDocument> {
     return this.draftModel.create({
-      tournamentId: new Types.ObjectId(data.tournamentId.toString()),
-      name: data.name,
-      draftStart: data.draftStart,
-      draftEnd: data.draftEnd,
+      tournamentId: new Types.ObjectId(tournamentId.toString()),
+      name,
+      ...storedRules(rules),
+    });
+  }
+
+  async savePoolRules(
+    tournamentId: Types.ObjectId | string,
+    rules: PoolRules,
+    window: { draftStart?: Date | null; draftEnd?: Date | null } = {},
+  ): Promise<void> {
+    await this.hostedTournamentRepo.updateSettings(tournamentId, {
+      poolRules: storedRules(rules),
+      ...window,
     });
   }
 

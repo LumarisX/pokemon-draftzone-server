@@ -1,5 +1,3 @@
-import { UpdateDraftSettingsDto } from "../draft.dto";
-
 export type PoolSettingChange = {
   field: string;
   label: string;
@@ -15,14 +13,19 @@ type PoolSettings = {
   picksVisibleTo: string;
   allowDuplicates: boolean;
   allowRemovals: boolean;
+  noTimer?: boolean;
   timerLength?: number | null;
   draftStart?: Date | string | null;
   draftEnd?: Date | string | null;
   orderRevealAt?: Date | string | null;
 };
 
+export type PoolSettingsPatch = {
+  [K in keyof PoolSettings]?: PoolSettings[K] | null;
+};
+
 type Field = {
-  key: keyof UpdateDraftSettingsDto & keyof PoolSettings;
+  key: keyof PoolSettings;
   label: string;
   show?: (value: unknown) => unknown;
   opaque?: true;
@@ -31,6 +34,7 @@ type Field = {
 const WORDS: Record<string, string> = {
   snake: "Snake",
   linear: "Linear",
+  thuemorse: "Thue–Morse",
   everyone: "Everyone",
   ownTeam: "Own team only",
 };
@@ -52,6 +56,7 @@ const FIELDS: Field[] = [
   { key: "picksVisibleTo", label: "Who sees picks", show: word },
   { key: "allowDuplicates", label: "Duplicate picks" },
   { key: "allowRemovals", label: "Pick removals" },
+  { key: "noTimer", label: "Pick timer", show: (value) => !value },
   { key: "timerLength", label: "Pick timer length", show: minutes },
   { key: "draftStart", label: "Draft start", show: instant },
   { key: "draftEnd", label: "Draft end", show: instant },
@@ -67,6 +72,7 @@ export function snapshotPool(pool: PoolSettings): PoolSettings {
     picksVisibleTo: pool.picksVisibleTo,
     allowDuplicates: pool.allowDuplicates,
     allowRemovals: pool.allowRemovals,
+    noTimer: pool.noTimer ?? false,
     timerLength: pool.timerLength ?? null,
     draftStart: instant(pool.draftStart),
     draftEnd: instant(pool.draftEnd),
@@ -76,13 +82,13 @@ export function snapshotPool(pool: PoolSettings): PoolSettings {
 
 export function poolChanges(
   before: PoolSettings,
-  dto: UpdateDraftSettingsDto,
+  patch: PoolSettingsPatch,
 ): PoolSettingChange[] {
   return FIELDS.flatMap((field) => {
-    if (dto[field.key] === undefined) return [];
+    if (patch[field.key] === undefined) return [];
     const show = field.show ?? ((value: unknown) => value);
     const from = show(before[field.key] ?? null) ?? null;
-    const to = show(dto[field.key] ?? null) ?? null;
+    const to = show(patch[field.key] ?? null) ?? null;
     if (JSON.stringify(from) === JSON.stringify(to)) return [];
     return [
       field.opaque
@@ -93,7 +99,7 @@ export function poolChanges(
 }
 
 export function describePoolChanges(
-  poolName: string,
+  where: string,
   changes: PoolSettingChange[],
 ): string {
   const labels = changes.map(
@@ -103,5 +109,5 @@ export function describePoolChanges(
     labels.length <= 3
       ? labels.join(", ")
       : `${labels.slice(0, 3).join(", ")} and ${labels.length - 3} more`;
-  return `Changed ${listed} in ${poolName}`;
+  return `Changed ${listed} ${where}`;
 }

@@ -18,6 +18,7 @@ import {
   DraftClockRules,
   draftClockRules,
 } from "@modules/draft/domain/draft-clock";
+import { PoolRules } from "@modules/draft/domain/pool-rules";
 import {
   rolesOf,
   StaffMember,
@@ -248,6 +249,7 @@ export class HostedTournament {
   adSettings?: TournamentAdSettings;
   matchSettings?: TournamentMatchSettings;
   draftClock: DraftClockRules;
+  poolRules?: PoolRules;
 
   constructor(props: {
     id: string;
@@ -303,6 +305,7 @@ export class HostedTournament {
     adSettings?: TournamentAdSettings;
     matchSettings?: TournamentMatchSettings;
     draftClock?: Partial<DraftClockRules>;
+    poolRules?: PoolRules;
   }) {
     this.id = props.id;
     this.name = props.name;
@@ -357,6 +360,7 @@ export class HostedTournament {
     this.adSettings = props.adSettings;
     this.matchSettings = props.matchSettings;
     this.draftClock = draftClockRules(props.draftClock);
+    this.poolRules = props.poolRules;
   }
 
   get hasTierList(): boolean {

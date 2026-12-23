@@ -1,4 +1,5 @@
 import { StageDocument } from "@modules/stage/stage.schema";
+import { rulesOf } from "@modules/draft/domain/pool-rules";
 import { DraftCount } from "@modules/tier-list/tier-list.domain";
 import {
   HostedTournament,
@@ -161,6 +162,7 @@ export class HostedTournamentMapper {
         chat: doc.matchSettings?.chat,
         coachReporting: doc.matchSettings?.coachReporting,
       }),
+      poolRules: doc.poolRules ? rulesOf(doc.poolRules) : undefined,
       draftClock: {
         mode: doc.draftClock?.mode,
         onTimeout: doc.draftClock?.onTimeout,

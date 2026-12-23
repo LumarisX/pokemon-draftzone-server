@@ -1,5 +1,11 @@
 # Draft
 
+**Shared pool rules** (2026-12-23): the tournament's `poolRules` holds the rules every pool
+shares, but each draft keeps its own final values, and those are what the engine reads. A
+pool follows a shared rule when its value matches (`domain/pool-rules.ts`), so change them
+through `updatePoolRules` (`PATCH pools`), which moves the matching pools and saves all or
+nothing. Turns, order, timer length and duplicates are fixed once a pool starts.
+
 **Stuck teams** (2026-12-01): a pick is legal only if the team can still finish a legal
 roster (minimum picks, tier minimums and maximums, budget) from Pokémon nobody has taken yet
 (`planAfterPick` in `domain/tier-cost.ts`). A team short of a legal roster with no legal pick

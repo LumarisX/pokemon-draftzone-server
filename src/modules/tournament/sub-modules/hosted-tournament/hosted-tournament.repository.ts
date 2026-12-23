@@ -2,6 +2,7 @@ import { nullIfNotFound, PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
 import { shareInRequest, takeFromRequest } from "@core/request/request-handoff";
 import { CoachRepository } from "@modules/coach/coach.repository";
+import { StoredPoolRules } from "@modules/draft/domain/pool-rules";
 import { LeagueMembers } from "@modules/league/league-access";
 import { LeagueRepository } from "@modules/league/league.repository";
 import { LeagueDocument } from "@modules/league/league.schema";
@@ -522,6 +523,9 @@ export class HostedTournamentRepository {
       logo: string | null;
       signUpToken: string;
       signUpTokenRotatedAt: Date;
+      poolRules: StoredPoolRules;
+      draftStart: Date | null;
+      draftEnd: Date | null;
     }>,
   ): Promise<void> {
     const setFields: Record<string, unknown> = {};
@@ -646,6 +650,7 @@ export class HostedTournamentRepository {
           $unset: {
             "discordSettings.coachRoleId": "",
             "discordSettings.signUpChannelId": "",
+            "poolRules.channelId": "",
           },
         },
       )
@@ -664,6 +669,7 @@ export class HostedTournamentRepository {
             "discordSettings.linkedBy": "",
             "discordSettings.coachRoleId": "",
             "discordSettings.signUpChannelId": "",
+            "poolRules.channelId": "",
           },
         },
       )

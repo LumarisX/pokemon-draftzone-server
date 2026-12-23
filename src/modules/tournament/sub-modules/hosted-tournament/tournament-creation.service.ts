@@ -1,6 +1,7 @@
 import { TransactionRunner } from "@core/database/transaction-runner";
 import { nullIfNotFound, PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
+import { rulesOf, storedRules } from "@modules/draft/domain/pool-rules";
 import { DraftRepository } from "@modules/draft/draft.repository";
 import { leagueRole } from "@modules/league/league-access";
 import { LeagueRepository } from "@modules/league/league.repository";
@@ -43,6 +44,16 @@ export function carriedQuestions(
   );
 }
 
+function carriedPoolRules(rules: HostedTournamentEntity["poolRules"]) {
+  if (!rules) return undefined;
+  return storedRules({
+    ...rulesOf(rules),
+    draftStart: null,
+    draftEnd: null,
+    channelId: null,
+  });
+}
+
 export function carriedSettings(
   source: HostedTournamentEntity,
 ): Partial<HostedTournamentEntity> {
@@ -64,6 +75,7 @@ export function carriedSettings(
     prizeSplit: source.prizeSplit,
     matchSettings: source.matchSettings,
     draftClock: source.draftClock,
+    poolRules: carriedPoolRules(source.poolRules),
     adSettings: source.adSettings,
   };
 }
@@ -174,6 +186,7 @@ export class TournamentCreationService {
       await this.draftRepo.create({
         tournamentId: tournament._id,
         name: DEFAULT_POOL_NAME,
+        rules: rulesOf(carriedPoolRules(source?.poolRules) ?? {}),
       });
       return tournament;
     });

@@ -1,4 +1,5 @@
 import {
+  DEFAULT_TURN_SECONDS,
   bankChangeProblem,
   bankRule,
   bankTurnSeconds,
@@ -38,7 +39,7 @@ describe("turnLengthSeconds", () => {
   it("never goes under a minute", () => {
     expect(turnLengthSeconds(120, 3, "half")).toBe(MIN_TURN_SECONDS);
     expect(turnLengthSeconds(30, 0, "none")).toBe(MIN_TURN_SECONDS);
-    expect(turnLengthSeconds(undefined, 0, "half")).toBe(MIN_TURN_SECONDS);
+    expect(turnLengthSeconds(undefined, 0, "half")).toBe(DEFAULT_TURN_SECONDS);
   });
 });
 

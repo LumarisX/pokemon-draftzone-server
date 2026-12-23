@@ -41,8 +41,18 @@ import { summarizePool } from "./domain/pool-overview";
 import {
   describePoolChanges,
   poolChanges,
+  PoolSettingChange,
   snapshotPool,
 } from "./domain/pool-log";
+import {
+  draftWindow,
+  fixedRulesChanged,
+  planPoolRules,
+  PoolRules,
+  readRules,
+  rulesOf,
+  sharedPoolRules,
+} from "./domain/pool-rules";
 import { getDraftDetails, isCoach } from "./domain/team-summary";
 import { DraftEngineService } from "./draft-engine.service";
 import {
@@ -59,6 +69,7 @@ import {
   SetRoundPickDto,
   SetSkipCountDto,
   UpdateDraftSettingsDto,
+  UpdatePoolRulesDto,
 } from "./draft.dto";
 import {
   DraftRepository,
@@ -66,6 +77,20 @@ import {
   PopulatedTeam,
   PopulatedTournament,
 } from "./draft.repository";
+
+function settingsDto({
+  noTimer: _noTimer,
+  draftStart,
+  draftEnd,
+  ...rules
+}: Partial<PoolRules>): UpdateDraftSettingsDto {
+  const text = (date: Date | null) => date?.toISOString() ?? null;
+  return {
+    ...rules,
+    ...(draftStart !== undefined && { draftStart: text(draftStart) }),
+    ...(draftEnd !== undefined && { draftEnd: text(draftEnd) }),
+  };
+}
 
 @Injectable()
 export class DraftService {
@@ -494,16 +519,7 @@ export class DraftService {
     );
     assertCan(tournament, sub, "manageDrafts");
 
-    if (dto.channelId) {
-      const problems = await this.discordService.findTargetProblems({
-        guildId: tournament.discordSettings?.guildId,
-        channelIds: [dto.channelId],
-      });
-      if (problems.length)
-        throw new PDZError(ErrorCodes.TOURNAMENT.INVALID_SETTINGS, {
-          reason: problems.join(" "),
-        });
-    }
+    await this.assertChannels(tournament, [dto.channelId]);
 
     const before = snapshotPool(draft);
     const changes = poolChanges(before, dto);
@@ -511,7 +527,7 @@ export class DraftService {
     if (changes.length)
       await this.logWriter.record(tournament, sub, {
         type: "pool.changed",
-        summary: describePoolChanges(before.name, changes),
+        summary: describePoolChanges(`in ${before.name}`, changes),
         target: { kind: "pool", id: draft.slug, name: dto.name ?? before.name },
         details: { changes },
       });
@@ -519,6 +535,174 @@ export class DraftService {
     const { tournament: freshTournament, draft: freshDraft } =
       await this.loadContext(leagueSlug, tournamentSlug, poolSlug);
     return getDraftDetails(freshTournament, freshDraft, sub);
+  }
+
+  async updatePoolRules(
+    leagueSlug: string,
+    tournamentSlug: string,
+    sub: string,
+    dto: UpdatePoolRulesDto,
+  ) {
+    const tournament = await this.draftRepo.findTournament(
+      leagueSlug,
+      tournamentSlug,
+    );
+    assertCan(tournament, sub, "manageDrafts");
+    if (tournament.completed)
+      throw new PDZError(ErrorCodes.TOURNAMENT.COMPLETED, { tournamentSlug });
+
+    const drafts = await this.populatedPools(tournament.id);
+    const sent = new Map((dto.pools ?? []).map((pool) => [pool.poolSlug, pool]));
+    for (const poolSlug of sent.keys())
+      if (!drafts.some((draft) => draft.slug === poolSlug))
+        throw new PDZError(ErrorCodes.TOURNAMENT.POOL_NOT_FOUND, {
+          poolSlug,
+          tournamentSlug,
+        });
+
+    const plan = planPoolRules(
+      tournament.poolRules,
+      drafts,
+      readRules(dto.shared),
+      drafts.map((draft) => readRules(sent.get(draft.slug)?.rules)),
+    );
+    if (
+      drafts.length &&
+      drafts.every((draft) => !isPreDraftStatus(draft.status)) &&
+      fixedRulesChanged(plan.sharedChanges)
+    )
+      throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
+        reason:
+          "Turn order, duplicates and the pick timer can only be changed before the draft starts.",
+      });
+    await this.assertChannels(tournament, [
+      plan.sharedChanges.channelId,
+      ...plan.pools.map(({ own }) => own.channelId),
+    ]);
+
+    const alone = drafts.length === 1;
+    const sharedLog = poolChanges(
+      snapshotPool({
+        ...sharedPoolRules(tournament.poolRules, drafts),
+        name: "",
+      }),
+      plan.sharedChanges,
+    );
+    const work = drafts.map((draft, index) => {
+      const { own, followed } = plan.pools[index];
+      const { name, orderRevealAt } = sent.get(draft.slug) ?? {};
+      const rules = { ...followed, ...own };
+      const settings = {
+        ...settingsDto(rules),
+        ...(name != null && name !== draft.name && { name }),
+        ...(orderRevealAt !== undefined && { orderRevealAt }),
+      };
+      const before = snapshotPool(draft);
+      const log = poolChanges(before, {
+        ...(alone ? rules : own),
+        ...(settings.name !== undefined && { name: settings.name }),
+        ...(orderRevealAt !== undefined && { orderRevealAt }),
+      });
+      const live = draft.status === "IN_PROGRESS";
+      return { draft, rules, settings, before, log, live };
+    });
+
+    for (const { draft, rules, settings, before, live } of work) {
+      try {
+        this.draftEngine.applySettings(draft, settings);
+      } catch (error) {
+        if (alone || !(error instanceof PDZError)) throw error;
+        throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
+          reason: `${before.name}: ${error.message}`,
+        });
+      }
+      if (rules.noTimer !== undefined && !live) draft.noTimer = rules.noTimer;
+    }
+
+    const datesChanged = work.some(
+      ({ rules }) =>
+        rules.draftStart !== undefined || rules.draftEnd !== undefined,
+    );
+    await this.transactions.run(async () => {
+      await this.draftRepo.savePoolRules(
+        tournament.id,
+        plan.shared,
+        datesChanged ? draftWindow(drafts.map(rulesOf)) : {},
+      );
+      for (const { draft } of work) await draft.save();
+      if (sharedLog.length && !alone)
+        await this.recordPoolChange(tournament, sub, {
+          where: "for every pool",
+          changes: sharedLog,
+          reason: dto.reason,
+        });
+      for (const { draft, before, log } of work)
+        if (log.length)
+          await this.recordPoolChange(tournament, sub, {
+            where: `in ${before.name}`,
+            changes: log,
+            pool: draft,
+            reason: dto.reason,
+          });
+    });
+
+    for (const { draft, rules, settings, live } of work) {
+      await this.draftEngine.afterSettings(tournament, draft, settings);
+      if (rules.noTimer !== undefined && live)
+        await this.draftEngine.setNoTimer(tournament, draft, rules.noTimer);
+    }
+    return { message: "Pool settings saved." };
+  }
+
+  private recordPoolChange(
+    tournament: PopulatedTournament,
+    sub: string,
+    entry: {
+      where: string;
+      changes: PoolSettingChange[];
+      pool?: PopulatedDraft;
+      reason?: string;
+    },
+  ) {
+    const { where, changes, pool, reason } = entry;
+    return this.logWriter.record(tournament, sub, {
+      type: "pool.changed",
+      summary: describePoolChanges(where, changes),
+      target: pool
+        ? { kind: "pool", id: pool.slug, name: pool.name }
+        : { kind: "settings", id: "pools", name: "Every Pool" },
+      details: { changes },
+      reason,
+    });
+  }
+
+  private async assertChannels(
+    tournament: PopulatedTournament,
+    channels: (string | null | undefined)[],
+  ) {
+    const channelIds = [
+      ...new Set(channels.filter((channel): channel is string => !!channel)),
+    ];
+    if (!channelIds.length) return;
+    const problems = await this.discordService.findTargetProblems({
+      guildId: tournament.discordSettings?.guildId,
+      channelIds,
+    });
+    if (problems.length)
+      throw new PDZError(ErrorCodes.TOURNAMENT.INVALID_SETTINGS, {
+        reason: problems.join(" "),
+      });
+  }
+
+  private async populatedPools(tournamentId: string): Promise<PopulatedDraft[]> {
+    const drafts = await this.draftRepo.findAllByTournament(tournamentId);
+    return Promise.all(
+      drafts.map(async (draft) =>
+        Object.assign(draft, {
+          teams: await this.teamRepo.findAllByDraft(draft._id),
+        }) as PopulatedDraft,
+      ),
+    );
   }
 
   async getOverview(
@@ -530,14 +714,7 @@ export class DraftService {
       leagueSlug,
       tournamentSlug,
     );
-    const drafts = await this.draftRepo.findAllByTournament(tournament.id);
-    const populated = await Promise.all(
-      drafts.map(async (draft) =>
-        Object.assign(draft, {
-          teams: await this.teamRepo.findAllByDraft(draft._id),
-        }) as PopulatedDraft,
-      ),
-    );
+    const populated = await this.populatedPools(tournament.id);
     return {
       pools: populated.map((draft) => summarizePool(tournament, draft, sub)),
     };
@@ -586,12 +763,18 @@ export class DraftService {
         reason: `This tournament already has a pool called "${name}".`,
       });
 
+    const shared = sharedPoolRules(tournament.poolRules, existing);
     const draft = await this.transactions.run(async () => {
+      if (existing.length)
+        await this.draftRepo.savePoolRules(tournament.id, shared);
       const created = await this.draftRepo.create({
         tournamentId: tournament.id,
         name,
-        draftStart: start,
-        draftEnd: end,
+        rules: {
+          ...shared,
+          ...(start && { draftStart: start }),
+          ...(end && { draftEnd: end }),
+        },
       });
       await this.logWriter.record(tournament, sub, {
         type: "pool.created",

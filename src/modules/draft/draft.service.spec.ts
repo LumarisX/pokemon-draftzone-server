@@ -24,7 +24,7 @@ import { getCurrentPickingTeam, getDraftOrder } from "./domain/pick-order";
 import { owedPicks } from "./domain/tier-cost";
 import { getDraftDetails, isCoach } from "./domain/team-summary";
 import { DraftEngineService } from "./draft-engine.service";
-import { DraftDto, SetPicksDto } from "./draft.dto";
+import { DraftDto, SetPicksDto, UpdatePoolRulesDto } from "./draft.dto";
 import { DraftRepository } from "./draft.repository";
 import { DraftService } from "./draft.service";
 
@@ -147,6 +147,7 @@ describe("DraftService", () => {
       findTeamInDraftOrThrow: jest.fn(),
       findAllByTournament: jest.fn().mockResolvedValue([]),
       create: jest.fn(),
+      savePoolRules: jest.fn().mockResolvedValue(undefined),
       delete: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<DraftRepository>;
     matchupRepo = {
@@ -161,6 +162,7 @@ describe("DraftService", () => {
     } as unknown as jest.Mocked<StageRepository>;
     teamRepo = {
       findManyByIds: jest.fn(),
+      findAllByDraft: jest.fn().mockResolvedValue([]),
       findAllByTournament: jest.fn().mockResolvedValue([]),
       updatePicks: jest.fn(),
       update: jest.fn().mockResolvedValue(undefined),
@@ -793,6 +795,178 @@ describe("DraftService", () => {
         expect.objectContaining({ name: "Alpha", tournamentId: "tournament-1" }),
       );
       expect(result).toEqual({ poolSlug: "alpha", name: "Alpha" });
+    });
+  });
+
+  describe("a new pool's rules", () => {
+    it("starts from the shared rules and keeps them on the tournament", async () => {
+      draftRepo.findTournament.mockResolvedValue(buildTournament());
+      draftRepo.findAllByTournament.mockResolvedValue([
+        buildDraft({ name: "Alpha", timerLength: 7200, allowRemovals: true }),
+      ]);
+      draftRepo.create.mockResolvedValue(
+        buildDraft({ slug: "beta", name: "Beta" }),
+      );
+
+      await service.createPool("league-1", "tournament-1", "auth0|owner", {
+        name: "Beta",
+      });
+
+      const rules = expect.objectContaining({
+        timerLength: 7200,
+        allowRemovals: true,
+      });
+      expect(draftRepo.savePoolRules).toHaveBeenCalledWith("tournament-1", rules);
+      expect(draftRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Beta", rules }),
+      );
+    });
+  });
+
+  describe("updatePoolRules", () => {
+    const pool = (slug: string, overrides: Record<string, unknown> = {}) =>
+      buildDraft({
+        slug,
+        name: slug,
+        status: "PRE_DRAFT",
+        timerLength: 3600,
+        noTimer: false,
+        save: jest.fn().mockResolvedValue(undefined),
+        ...overrides,
+      });
+    const save = (dto: UpdatePoolRulesDto, sub = "auth0|owner") =>
+      service.updatePoolRules("league-1", "tournament-1", sub, dto);
+
+    beforeEach(() => {
+      draftRepo.findTournament.mockResolvedValue(buildTournament());
+      Object.assign(draftEngine, {
+        applySettings: jest.fn(
+          DraftEngineService.prototype.applySettings.bind(draftEngine),
+        ),
+        afterSettings: jest.fn().mockResolvedValue(undefined),
+        setNoTimer: jest.fn().mockResolvedValue(undefined),
+      });
+    });
+
+    it("refuses anyone who can't run drafts", async () => {
+      await expect(save({}, "auth0|nobody")).rejects.toThrow();
+      expect(draftRepo.savePoolRules).not.toHaveBeenCalled();
+    });
+
+    it("refuses once the tournament is completed", async () => {
+      draftRepo.findTournament.mockResolvedValue(
+        buildTournament({ completed: true }),
+      );
+      await expect(
+        save({ shared: { allowRemovals: true } }),
+      ).rejects.toMatchObject({ code: ErrorCodes.TOURNAMENT.COMPLETED.code });
+    });
+
+    it("gives a shared change to the pools that follow it, in one log entry", async () => {
+      const pools = [pool("a"), pool("b", { timerLength: 600 }), pool("c")];
+      draftRepo.findAllByTournament.mockResolvedValue(pools);
+
+      await save({ shared: { timerLength: 7200 }, reason: "Slower" });
+
+      expect(pools.map(({ timerLength }) => timerLength)).toEqual([
+        7200, 600, 7200,
+      ]);
+      expect(logWriter.record).toHaveBeenCalledTimes(1);
+      expect(logWriter.record).toHaveBeenCalledWith(
+        expect.anything(),
+        "auth0|owner",
+        expect.objectContaining({
+          summary: "Changed pick timer length for every pool",
+          reason: "Slower",
+        }),
+      );
+    });
+
+    it("names the pool when only that pool changes", async () => {
+      const pools = [pool("a"), pool("b")];
+      draftRepo.findAllByTournament.mockResolvedValue(pools);
+
+      await save({
+        pools: [{ poolSlug: "b", rules: { orderProgression: "linear" } }],
+      });
+
+      expect(pools.map(({ orderProgression }) => orderProgression)).toEqual([
+        "snake",
+        "linear",
+      ]);
+      expect(logWriter.record).toHaveBeenCalledWith(
+        expect.anything(),
+        "auth0|owner",
+        expect.objectContaining({ summary: "Changed pick order in b" }),
+      );
+    });
+
+    it("saves nothing when one pool's dates don't work", async () => {
+      const pools = [
+        pool("a"),
+        pool("b", { draftStart: new Date("2027-02-01T00:00:00Z") }),
+        pool("c"),
+      ];
+      draftRepo.findAllByTournament.mockResolvedValue(pools);
+
+      await expect(
+        save({ shared: { draftEnd: "2027-01-10T00:00:00.000Z" } }),
+      ).rejects.toThrow("b: This pool closes before it opens.");
+      expect(draftRepo.savePoolRules).not.toHaveBeenCalled();
+      for (const { save: saved } of pools) expect(saved).not.toHaveBeenCalled();
+    });
+
+    it("keeps the tournament's dates at the widest pool window", async () => {
+      draftRepo.findAllByTournament.mockResolvedValue([pool("a"), pool("b")]);
+
+      await save({
+        shared: { draftStart: "2027-01-10T00:00:00.000Z" },
+        pools: [
+          {
+            poolSlug: "b",
+            rules: { draftStart: "2027-01-05T00:00:00.000Z" },
+          },
+        ],
+      });
+
+      expect(draftRepo.savePoolRules).toHaveBeenCalledWith(
+        "tournament-1",
+        expect.anything(),
+        { draftStart: new Date("2027-01-05T00:00:00.000Z"), draftEnd: null },
+      );
+    });
+
+    it("restarts the clock only in a pool that is drafting", async () => {
+      const pools = [pool("a"), pool("b", { status: "IN_PROGRESS" })];
+      draftRepo.findAllByTournament.mockResolvedValue(pools);
+
+      await save({ shared: { noTimer: true } });
+
+      expect(pools[0].noTimer).toBe(true);
+      expect(draftEngine.setNoTimer).toHaveBeenCalledTimes(1);
+      expect(draftEngine.setNoTimer).toHaveBeenCalledWith(
+        expect.anything(),
+        pools[1],
+        true,
+      );
+    });
+
+    it("refuses a turn order change once every pool has started", async () => {
+      draftRepo.findAllByTournament.mockResolvedValue([
+        pool("a", { status: "IN_PROGRESS" }),
+      ]);
+      await expect(
+        save({ shared: { orderProgression: "linear" } }),
+      ).rejects.toThrow("before the draft starts");
+    });
+
+    it("refuses a channel outside the linked server", async () => {
+      draftRepo.findAllByTournament.mockResolvedValue([pool("a")]);
+      discordService.findTargetProblems.mockResolvedValue(["Not in the server."]);
+      await expect(
+        save({ shared: { channelId: "123456789012345678" } }),
+      ).rejects.toThrow("Not in the server.");
+      expect(draftRepo.savePoolRules).not.toHaveBeenCalled();
     });
   });
 
