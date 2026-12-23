@@ -49,7 +49,9 @@ export function tournamentOfKey(
   key: string,
 ): { leagueSlug: string; tournamentSlug: string } | null {
   if (key === FREE_KEY) return null;
-  const [leagueSlug, tournamentSlug] = key.slice(FREE_KEY.length + 1).split("/");
+  const [leagueSlug, tournamentSlug] = key
+    .slice(FREE_KEY.length + 1)
+    .split("/");
   return { leagueSlug, tournamentSlug };
 }
 

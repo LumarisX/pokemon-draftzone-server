@@ -22,6 +22,8 @@
     "gen:legends": "ts-node -r tsconfig-paths/register src/mods/legends/generate.ts",
     "sim:draft": "ts-node --transpile-only tools/draft-sim/sim.ts",
     "seed:test-league": "ts-node --transpile-only tools/seed-test-league/seed.ts",
+    "seed:demo-league": "ts-node --transpile-only -r tsconfig-paths/register tools/demo-league/seed.ts",
+    "record:demo-league": "ts-node --transpile-only -r tsconfig-paths/register tools/demo-league/record.ts",
     "metrics:rankings": "ts-node --transpile-only -r tsconfig-paths/register tools/ranking-metrics/metrics.ts"
   },
   "engines": {

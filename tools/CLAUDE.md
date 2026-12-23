@@ -58,6 +58,19 @@ npm run seed:test-league -- --drafting --me <username>
 npm run seed:test-league -- --drafting 3 --until 0 --me <username>
 ```
 
+## Demo league
+
+`npm run seed:demo-league` (`demo-league/`) writes the user-facing demo league (slug
+`demo-league`, `demo: true`) to a local database as five tournaments, one simulated season cut
+at five points. `season.ts` picks the first seed whose results pass `goodStory`, so changing a
+team, trade or the simulation can change every result. `--remove` deletes it.
+
+`npm run record:demo-league` is what the site uses: it seeds a throwaway
+`draftzone_test_demo`, boots the simulator's API on port 3872, saves every answer the demo
+pages need, as the coach and as the organizer, into the client repo's `src/assets/demo/`, then drops the database. The demo
+is never in the production database. Run it after changing a response the league pages read;
+a new endpoint needs its path added to `record.ts`.
+
 ## Power ranking metrics
 
 `npm run metrics:rankings` (`ranking-metrics/`, math in
