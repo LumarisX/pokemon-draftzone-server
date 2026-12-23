@@ -21,6 +21,7 @@ import {
 import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { ClientSession, Model, Types } from "mongoose";
+import { DISCORD_CHANNEL_KEYS } from "./discord-channels";
 import { HostedTournament, TournamentRule } from "./hosted-tournament.domain";
 import {
   HostedTournamentMapper,
@@ -64,6 +65,13 @@ function phaseIn(phases: readonly TournamentPhase[]) {
     ? { $or: [{ phase: { $in: phases } }, { phase: null }] }
     : { phase: { $in: phases } };
 }
+
+const DISCORD_CHANNELS_UNSET = {
+  ...Object.fromEntries(
+    DISCORD_CHANNEL_KEYS.map((key) => [`discordSettings.${key}`, ""]),
+  ),
+  "poolRules.channelId": "",
+};
 
 @Injectable()
 export class HostedTournamentRepository {
@@ -630,6 +638,22 @@ export class HostedTournamentRepository {
       .exec();
   }
 
+  async findRoundPostIds(): Promise<string[]> {
+    const docs = await this.hostedTournamentModel
+      .find(
+        {
+          "discordSettings.guildId": { $type: "string" },
+          "discordSettings.roundsChannelId": { $type: "string" },
+          phase: { $ne: "completed" },
+          currentRoundIndex: { $gte: 0 },
+        },
+        { _id: 1 },
+      )
+      .lean()
+      .exec();
+    return docs.map((doc) => doc._id.toString());
+  }
+
   async findAutoRoundIds(): Promise<string[]> {
     const docs = await this.hostedTournamentModel
       .find({ "autoStart.rounds": true, phase: "matches" }, { _id: 1 })
@@ -703,8 +727,7 @@ export class HostedTournamentRepository {
         {
           $unset: {
             "discordSettings.coachRoleId": "",
-            "discordSettings.signUpChannelId": "",
-            "poolRules.channelId": "",
+            ...DISCORD_CHANNELS_UNSET,
           },
         },
       )
@@ -722,8 +745,7 @@ export class HostedTournamentRepository {
             "discordSettings.linkedAt": "",
             "discordSettings.linkedBy": "",
             "discordSettings.coachRoleId": "",
-            "discordSettings.signUpChannelId": "",
-            "poolRules.channelId": "",
+            ...DISCORD_CHANNELS_UNSET,
           },
         },
       )

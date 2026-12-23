@@ -51,6 +51,14 @@ type StoredStats = Map<string, PokemonResultStatsEntity>;
 
 export type MatchupView = LeagueMatchupEntity & { _id: Types.ObjectId };
 
+const POST_FIELDS =
+  "stage round winner advances deadline report.submittedAt side1.team side1.score side2.team side2.score";
+
+export type PostMatchup = Pick<
+  LeagueMatchupEntity,
+  "stage" | "round" | "winner" | "advances" | "deadline" | "side1" | "side2"
+> & { _id: Types.ObjectId; report?: { submittedAt?: Date } };
+
 function bothSides(team: typeof NAMED_TEAM | typeof ROSTER_TEAM) {
   return [
     { path: "side1.team", ...team },
@@ -296,6 +304,61 @@ export class LeagueMatchupRepository {
       })
       .select("stage round deadline report.submittedAt report.dispute")
       .lean();
+  }
+
+  async findForRoundPost(
+    stageIds: Types.ObjectId[],
+    roundId: Types.ObjectId,
+  ): Promise<PostMatchup[]> {
+    if (stageIds.length === 0) return [];
+    return this.matchupModel
+      .find({ stage: { $in: stageIds }, round: roundId })
+      .select(POST_FIELDS)
+      .sort({ _id: 1 })
+      .lean<PostMatchup[]>()
+      .exec();
+  }
+
+  async findOpenDueBetween(due: {
+    stageIds: Types.ObjectId[];
+    roundIds: Types.ObjectId[];
+    dueRoundIds: Types.ObjectId[];
+    from: Date;
+    to: Date;
+  }): Promise<PostMatchup[]> {
+    if (!due.stageIds.length || !due.roundIds.length) return [];
+    return this.matchupModel
+      .find({
+        stage: { $in: due.stageIds },
+        round: { $in: due.roundIds },
+        winner: { $eq: null },
+        advances: { $eq: null },
+        "report.submittedAt": { $eq: null },
+        "side1.team": { $ne: null },
+        "side2.team": { $ne: null },
+        $or: [
+          { deadline: { $gt: due.from, $lte: due.to } },
+          { deadline: { $eq: null }, round: { $in: due.dueRoundIds } },
+        ],
+      })
+      .select(POST_FIELDS)
+      .sort({ _id: 1 })
+      .lean<PostMatchup[]>()
+      .exec();
+  }
+
+  async claimReminder(
+    matchupId: Types.ObjectId,
+    deadline: Date,
+  ): Promise<boolean> {
+    const result = await this.matchupModel
+      .updateOne(
+        { _id: matchupId, remindedFor: { $ne: deadline } },
+        { $set: { remindedFor: deadline } },
+        { timestamps: false },
+      )
+      .exec();
+    return result.modifiedCount > 0;
   }
 
   async hasPlayedInRounds(

@@ -232,6 +232,9 @@ export class LeagueMatchupEntity {
   @Prop({ type: Date })
   deadline?: Date | null;
 
+  @Prop({ type: Date })
+  remindedFor?: Date;
+
   @Prop()
   playedAt?: Date;
 

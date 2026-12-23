@@ -325,6 +325,7 @@ function setup() {
     { tagOf: jest.fn(async () => null) } as never,
     { changes: new Subject<unknown>(), pauses: () => [] } as never,
     { startDue: jest.fn(async () => 0) } as never,
+    { remindDue: jest.fn(async () => undefined) } as never,
   );
 
   return { agenda, repository, service, draft, skips, draftEngine };

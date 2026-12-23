@@ -1,3 +1,4 @@
+import { EventEmitter2 } from "@nestjs/event-emitter";
 import { PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
 import { DraftRepository } from "@modules/draft/draft.repository";
@@ -65,6 +66,7 @@ function buildTournament(overrides: Record<string, unknown> = {}) {
 }
 
 describe("TournamentTradeService", () => {
+  const events = { emit: jest.fn() };
   let teamRepo: jest.Mocked<TeamRepository>;
   let tournamentRepo: jest.Mocked<HostedTournamentRepository>;
   let tierListRepo: jest.Mocked<TierListRepository>;
@@ -73,6 +75,7 @@ describe("TournamentTradeService", () => {
   let service: TournamentTradeService;
 
   beforeEach(async () => {
+    events.emit.mockReset();
     teamRepo = {
       findManyByIds: jest.fn().mockResolvedValue([]),
       findByIdOrNull: jest.fn().mockResolvedValue(null),
@@ -110,6 +113,7 @@ describe("TournamentTradeService", () => {
         { provide: TierListRepository, useValue: tierListRepo },
         { provide: DraftRepository, useValue: draftRepo },
         { provide: LeagueMatchupRepository, useValue: matchupRepo },
+        { provide: EventEmitter2, useValue: events },
       ],
     }).compile();
 
@@ -205,6 +209,10 @@ describe("TournamentTradeService", () => {
         activeRoundId: tournament.rounds[1]._id,
       });
       expect(written.activeRound).toBeUndefined();
+      expect(events.emit).toHaveBeenCalledWith(
+        "tournament.trade.approved",
+        expect.objectContaining({ roundIndex: 1 }),
+      );
     });
 
     it("holds a coach's own trade for approval", async () => {
@@ -629,6 +637,7 @@ describe("TournamentTradeService", () => {
         status: "PENDING",
         agreedAt: expect.any(Date),
       });
+      expect(events.emit).not.toHaveBeenCalled();
     });
 
     it("finishes an agreed trade when only coaches decide", async () => {

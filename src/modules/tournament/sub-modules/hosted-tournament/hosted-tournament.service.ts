@@ -59,6 +59,7 @@ import { assertCan, can } from "@modules/tournament/tournament-policy";
 import { assertPhase, phaseAllows } from "@modules/tournament/tournament-phase";
 import { TeamDropRepository } from "@modules/team-drop/team-drop.repository";
 import { CoachHistoryService } from "./coach-history.service";
+import { SEASON_CHANNEL_KEYS } from "./discord-channels";
 import { visibilityProblem } from "./tournament-visibility";
 import { Injectable } from "@nestjs/common";
 import { UserService } from "@modules/user/user.service";
@@ -2424,10 +2425,19 @@ export class HostedTournamentService {
     if (dto.discordSettings !== undefined) {
       const { coachRoleId, signUpChannelId, autoGrantCoachRole } =
         dto.discordSettings;
+      const moved = SEASON_CHANNEL_KEYS.filter(
+        (key) =>
+          dto.discordSettings![key] !== undefined &&
+          (dto.discordSettings![key] ?? null) !==
+            (tournament.discordSettings?.[key] ?? null),
+      );
       const problems = await this.discordService.findTargetProblems({
         guildId: tournament.discordSettings?.guildId,
         roleId: coachRoleId,
-        channelIds: [signUpChannelId],
+        channelIds: [
+          signUpChannelId,
+          ...moved.map((key) => dto.discordSettings![key] ?? undefined),
+        ],
       });
       if (problems.length)
         throw new PDZError(ErrorCodes.TOURNAMENT.INVALID_SETTINGS, {
@@ -2435,6 +2445,8 @@ export class HostedTournamentService {
         });
       update["discordSettings.coachRoleId"] = coachRoleId ?? null;
       update["discordSettings.signUpChannelId"] = signUpChannelId ?? null;
+      for (const key of moved)
+        update[`discordSettings.${key}`] = dto.discordSettings[key] ?? null;
       if (autoGrantCoachRole !== undefined)
         update["discordSettings.autoGrantCoachRole"] = autoGrantCoachRole;
     }

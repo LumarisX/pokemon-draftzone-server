@@ -155,6 +155,9 @@ export class TournamentDiscordSettings {
   linkedAt?: Date;
   coachRoleId?: string;
   signUpChannelId?: string;
+  resultsChannelId?: string;
+  tradesChannelId?: string;
+  roundsChannelId?: string;
   autoGrantCoachRole?: boolean;
 
   constructor(props: {
@@ -163,6 +166,9 @@ export class TournamentDiscordSettings {
     linkedAt?: Date;
     coachRoleId?: string;
     signUpChannelId?: string;
+    resultsChannelId?: string;
+    tradesChannelId?: string;
+    roundsChannelId?: string;
     autoGrantCoachRole?: boolean;
   }) {
     this.guildId = props.guildId;
@@ -170,6 +176,9 @@ export class TournamentDiscordSettings {
     this.linkedAt = props.linkedAt;
     this.coachRoleId = props.coachRoleId;
     this.signUpChannelId = props.signUpChannelId;
+    this.resultsChannelId = props.resultsChannelId;
+    this.tradesChannelId = props.tradesChannelId;
+    this.roundsChannelId = props.roundsChannelId;
     this.autoGrantCoachRole = props.autoGrantCoachRole;
   }
 }

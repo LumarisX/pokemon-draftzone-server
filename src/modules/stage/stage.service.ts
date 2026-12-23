@@ -25,6 +25,8 @@ import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writ
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
 import { UserService } from "@modules/user/user.service";
 import { Injectable } from "@nestjs/common";
+import { EventEmitter2 } from "@nestjs/event-emitter";
+import { ResultApprovedEvent, SEASON_EVENTS } from "./season-events";
 import { DraftRepository } from "@modules/draft/draft.repository";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { copyKos } from "@modules/matchup/domain/kos";
@@ -81,7 +83,27 @@ export class StageService {
     private readonly teamRepo: TeamRepository,
     private readonly userService: UserService,
     private readonly logWriter: TournamentLogWriter,
+    private readonly events: EventEmitter2,
   ) {}
+
+  private outcomeOf(matchup: LeagueMatchupDocument) {
+    return matchup.winner
+      ? [matchup.winner, matchup.side1.score ?? 0, matchup.side2.score ?? 0].join()
+      : null;
+  }
+
+  private announceResult(
+    tournamentId: string,
+    matchup: LeagueMatchupDocument,
+    before: string | null,
+  ) {
+    if (this.outcomeOf(matchup) === before) return;
+    this.events.emit(SEASON_EVENTS.resultApproved, {
+      tournamentId,
+      matchupSlug: matchup.slug,
+      corrected: before !== null,
+    } satisfies ResultApprovedEvent);
+  }
 
   private async rosterVisibility(
     tournament: HostedTournament,
@@ -501,6 +523,7 @@ export class StageService {
     const submittedAt = new Date();
 
     if (viewer.isOrganizer) {
+      const before = this.outcomeOf(matchupDoc);
       matchupDoc.results = results;
       matchupDoc.side1.score = score.team1;
       matchupDoc.side2.score = score.team2;
@@ -516,6 +539,7 @@ export class StageService {
         this.draftRepo.markPlaying(pools, submittedAt),
       );
       await this.hostedTournamentRepo.markFirstResult(tournament.id, submittedAt);
+      this.announceResult(tournament.id, matchupDoc, before);
       return { message: "Result recorded.", status: "approved" as const };
     }
 
@@ -653,6 +677,7 @@ export class StageService {
       return { message: "Report rejected.", status: "rejected" as const };
     }
 
+    const before = this.outcomeOf(matchupDoc);
     matchupDoc.results = report.results.map(copyMatchResult);
     matchupDoc.side1.score = report.side1Score ?? 0;
     matchupDoc.side2.score = report.side2Score ?? 0;
@@ -672,6 +697,7 @@ export class StageService {
     await this.saveAndAdvance(matchupDoc, sameReport, () =>
       this.draftRepo.markPlaying(pools, report.submittedAt),
     );
+    this.announceResult(tournament.id, matchupDoc, before);
 
     return { message: "Report approved.", status: "approved" as const };
   }

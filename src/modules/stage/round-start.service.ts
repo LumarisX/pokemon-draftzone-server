@@ -6,6 +6,7 @@ import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writ
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { Injectable, Logger } from "@nestjs/common";
+import { EventEmitter2 } from "@nestjs/event-emitter";
 import { toAdvancementMatchup } from "./bracket-advancement.service";
 import {
   mayStartRound,
@@ -13,6 +14,7 @@ import {
   RoundStart,
   RoundStartMatch,
 } from "./domain/round-start";
+import { RoundStartedEvent, SEASON_EVENTS } from "./season-events";
 
 @Injectable()
 export class RoundStartService {
@@ -23,6 +25,7 @@ export class RoundStartService {
     private readonly matchupRepo: LeagueMatchupRepository,
     private readonly logWriter: TournamentLogWriter,
     private readonly transactions: TransactionRunner,
+    private readonly events: EventEmitter2,
   ) {}
 
   async startDue(now = new Date()): Promise<number> {
@@ -44,15 +47,34 @@ export class RoundStartService {
 
   private async catchUp(tournamentId: string, now: Date): Promise<number> {
     let started = 0;
-    for (;;) {
-      const tournament = await nullIfNotFound(
-        this.tournamentRepo.findById(tournamentId),
-      );
-      if (!tournament || !mayStartRound(tournament, now)) return started;
-      const next = nextRoundStart(tournament, await this.matchesOf(tournament), now);
-      if (!next?.due || !(await this.start(tournament, next))) return started;
-      started += 1;
+    let latest: string | null = null;
+    try {
+      for (;;) {
+        const next = await this.startNext(tournamentId, now);
+        if (!next) return started;
+        latest = next;
+        started += 1;
+      }
+    } finally {
+      if (latest)
+        this.events.emit(SEASON_EVENTS.roundStarted, {
+          tournamentId,
+          roundId: latest,
+        } satisfies RoundStartedEvent);
     }
+  }
+
+  private async startNext(
+    tournamentId: string,
+    now: Date,
+  ): Promise<string | null> {
+    const tournament = await nullIfNotFound(
+      this.tournamentRepo.findById(tournamentId),
+    );
+    if (!tournament || !mayStartRound(tournament, now)) return null;
+    const next = nextRoundStart(tournament, await this.matchesOf(tournament), now);
+    if (!next?.due || !(await this.start(tournament, next))) return null;
+    return tournament.rounds[next.index]._id.toString();
   }
 
   private async start(

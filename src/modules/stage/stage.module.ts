@@ -1,3 +1,4 @@
+import { DiscordModule } from "@modules/discord/discord.module";
 import { DraftCoreModule } from "@modules/draft/draft-core.module";
 import { LeagueMatchupModule } from "@modules/matchup/sub-modules/league-matchup/league-matchup.module";
 import { TeamModule } from "@modules/team/team.module";
@@ -8,6 +9,8 @@ import { UserModule } from "@modules/user/user.module";
 import { Module } from "@nestjs/common";
 import { BracketAdvancementService } from "./bracket-advancement.service";
 import { RoundStartService } from "./round-start.service";
+import { SeasonPostsController } from "./season-posts.controller";
+import { SeasonPostsService } from "./season-posts.service";
 import { StageCoreModule } from "./stage-core.module";
 import { StageController } from "./stage.controller";
 import { StageService } from "./stage.service";
@@ -28,6 +31,7 @@ import { TournamentTradeService } from "./tournament-trade.service";
     TierListModule,
     HostedTournamentCoreModule,
     UserModule,
+    DiscordModule,
     TournamentLogCoreModule,
   ],
   controllers: [
@@ -36,6 +40,7 @@ import { TournamentTradeService } from "./tournament-trade.service";
     TournamentBracketController,
     TournamentTradeController,
     TournamentScheduleController,
+    SeasonPostsController,
   ],
   providers: [
     StageService,
@@ -44,7 +49,8 @@ import { TournamentTradeService } from "./tournament-trade.service";
     TournamentTradeService,
     TournamentScheduleService,
     RoundStartService,
+    SeasonPostsService,
   ],
-  exports: [RoundStartService],
+  exports: [RoundStartService, SeasonPostsService],
 })
 export class StageModule {}

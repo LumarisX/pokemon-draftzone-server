@@ -9,6 +9,8 @@ import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournam
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { assertCan, can } from "@modules/tournament/tournament-policy";
 import { Injectable } from "@nestjs/common";
+import { EventEmitter2 } from "@nestjs/event-emitter";
+import { RoundStartedEvent, SEASON_EVENTS } from "./season-events";
 import { isValidObjectId, Types } from "mongoose";
 import { BracketAdvancementService } from "./bracket-advancement.service";
 import { deadlineView } from "./domain/match-deadline";
@@ -136,6 +138,7 @@ export class TournamentBracketService {
     private readonly transactions: TransactionRunner,
     private readonly roundStart: RoundStartService,
     private readonly logWriter: TournamentLogWriter,
+    private readonly events: EventEmitter2,
   ) {}
 
   async getBracket(leagueSlug: string, tournamentSlug: string, sub?: string) {
@@ -1133,6 +1136,11 @@ export class TournamentBracketService {
           },
         });
       });
+      if (currentRoundIndex > from)
+        this.events.emit(SEASON_EVENTS.roundStarted, {
+          tournamentId: tournament.id,
+          roundId: tournament.rounds[currentRoundIndex]._id.toString(),
+        } satisfies RoundStartedEvent);
     }
 
     return {

@@ -89,6 +89,9 @@ export class HostedTournamentMapper {
             linkedAt: doc.discordSettings.linkedAt,
             coachRoleId: doc.discordSettings.coachRoleId,
             signUpChannelId: doc.discordSettings.signUpChannelId,
+            resultsChannelId: doc.discordSettings.resultsChannelId,
+            tradesChannelId: doc.discordSettings.tradesChannelId,
+            roundsChannelId: doc.discordSettings.roundsChannelId,
             autoGrantCoachRole: doc.discordSettings.autoGrantCoachRole,
           })
         : undefined,

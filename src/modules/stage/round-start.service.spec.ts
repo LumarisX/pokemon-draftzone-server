@@ -40,18 +40,20 @@ function build(options: { moved?: boolean; season?: object } = {}) {
     ),
   };
   const logWriter = { record: jest.fn(async () => undefined) };
+  const events = { emit: jest.fn() };
   const service = new RoundStartService(
     tournamentRepo as never,
     matchupRepo as never,
     logWriter as never,
     { run: (work: () => Promise<unknown>) => work() } as never,
+    events as never,
   );
-  return { service, tournament, tournamentRepo, matchupRepo, logWriter };
+  return { service, tournament, tournamentRepo, matchupRepo, logWriter, events };
 }
 
 describe("RoundStartService", () => {
   it("catches up through every round whose turn has come and logs each", async () => {
-    const { service, tournament, logWriter } = build();
+    const { service, tournament, logWriter, events } = build();
 
     await expect(service.startDue(NOW)).resolves.toBe(2);
 
@@ -65,13 +67,19 @@ describe("RoundStartService", () => {
         summary: "Started Round 3 automatically",
       }),
     );
+    expect(events.emit).toHaveBeenCalledTimes(1);
+    expect(events.emit).toHaveBeenCalledWith("tournament.round.started", {
+      tournamentId: "t1",
+      roundId: String(tournament.rounds[2]._id),
+    });
   });
 
   it("stops and logs nothing when someone else moved the round first", async () => {
-    const { service, logWriter } = build({ moved: false });
+    const { service, logWriter, events } = build({ moved: false });
 
     await expect(service.startDue(NOW)).resolves.toBe(0);
     expect(logWriter.record).not.toHaveBeenCalled();
+    expect(events.emit).not.toHaveBeenCalled();
   });
 
   it("doesn't read matches before the deadline", async () => {

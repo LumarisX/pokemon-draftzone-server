@@ -266,6 +266,15 @@ export class TournamentDiscordSettingsEntity {
   @Prop()
   signUpChannelId?: string;
 
+  @Prop()
+  resultsChannelId?: string;
+
+  @Prop()
+  tradesChannelId?: string;
+
+  @Prop()
+  roundsChannelId?: string;
+
   @Prop({ default: true })
   autoGrantCoachRole!: boolean;
 

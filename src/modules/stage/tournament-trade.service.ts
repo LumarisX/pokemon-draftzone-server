@@ -9,6 +9,8 @@ import { assertCan, can } from "@modules/tournament/tournament-policy";
 import { assertWhen } from "@modules/tournament/tournament-phase";
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
 import { Injectable } from "@nestjs/common";
+import { EventEmitter2 } from "@nestjs/event-emitter";
+import { SEASON_EVENTS, TradeApprovedEvent } from "./season-events";
 import { isValidObjectId, Types } from "mongoose";
 import { DraftRepository } from "@modules/draft/draft.repository";
 import { duplicatesAllowed } from "@modules/draft/domain/pick-visibility";
@@ -41,7 +43,20 @@ export class TournamentTradeService {
     private readonly tierListRepo: TierListRepository,
     private readonly draftRepo: DraftRepository,
     private readonly matchupRepo: LeagueMatchupRepository,
+    private readonly events: EventEmitter2,
   ) {}
+
+  private announce(
+    tournament: HostedTournament,
+    trade: Pick<TradeLike, "side1" | "side2">,
+    roundIndex: number,
+  ) {
+    this.events.emit(SEASON_EVENTS.tradeApproved, {
+      tournamentId: tournament.id,
+      trade: { side1: trade.side1, side2: trade.side2 },
+      roundIndex,
+    } as TradeApprovedEvent);
+  }
 
   async getTrades(
     leagueSlug: string,
@@ -297,6 +312,8 @@ export class TournamentTradeService {
         candidate,
       );
       if (!written) return undefined;
+      if (status === "APPROVED")
+        this.announce(tournament, candidate, dto.roundIndex);
 
       return {
         message:
@@ -363,6 +380,7 @@ export class TournamentTradeService {
         },
       );
       if (!written) return undefined;
+      if (status === "APPROVED") this.announce(tournament, trade, activeRound);
 
       return { message: `Trade ${status.toLowerCase()}.`, status, activeRound };
     });
@@ -428,6 +446,7 @@ export class TournamentTradeService {
         },
       );
       if (!written) return undefined;
+      if (status === "APPROVED") this.announce(tournament, trade, roundIndex);
 
       return {
         message: accept ? "Trade accepted." : "Trade declined.",

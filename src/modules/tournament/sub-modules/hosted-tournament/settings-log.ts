@@ -9,6 +9,7 @@ import {
   UpdateHostedTournamentSettingsDto,
 } from "./hosted-tournament.dto";
 import { platformNames } from "./platforms";
+import { DISCORD_CHANNEL_KEYS, SEASON_CHANNEL_KEYS } from "./discord-channels";
 
 export const SECTION_LABELS: Record<LockableSection, string> = {
   draft: "Draft Rules",
@@ -119,11 +120,24 @@ const WATCHED: Watched[] = [
     label: "Discord notifications",
     before: (t) => ({
       coachRoleId: t.discordSettings?.coachRoleId ?? null,
-      signUpChannelId: t.discordSettings?.signUpChannelId ?? null,
+      ...Object.fromEntries(
+        DISCORD_CHANNEL_KEYS.map((key) => [
+          key,
+          t.discordSettings?.[key] ?? null,
+        ]),
+      ),
       autoGrantCoachRole: t.discordSettings?.autoGrantCoachRole ?? null,
     }),
     after: (dto, _tierName, t) => ({
       coachRoleId: dto.discordSettings!.coachRoleId ?? null,
+      ...Object.fromEntries(
+        SEASON_CHANNEL_KEYS.map((key) => [
+          key,
+          (dto.discordSettings![key] === undefined
+            ? t.discordSettings?.[key]
+            : dto.discordSettings![key]) ?? null,
+        ]),
+      ),
       signUpChannelId: dto.discordSettings!.signUpChannelId ?? null,
       autoGrantCoachRole:
         dto.discordSettings!.autoGrantCoachRole ??

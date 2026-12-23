@@ -279,7 +279,7 @@ describe("TournamentDiscordService", () => {
     });
   });
 
-  describe("sendSignUpTestMessage", () => {
+  describe("sendTestMessage", () => {
     it("posts to the saved sign-up channel", async () => {
       tournamentRepo.findBySlug.mockResolvedValue(
         tournament({
@@ -289,7 +289,7 @@ describe("TournamentDiscordService", () => {
       );
 
       await expect(
-        service.sendSignUpTestMessage("league", "spring-cup", OWNER),
+        service.sendTestMessage("league", "spring-cup", OWNER),
       ).resolves.toEqual({ delivered: true });
       expect(discord.sendMessage).toHaveBeenCalledWith(
         "444444444444444444",
@@ -305,7 +305,7 @@ describe("TournamentDiscordService", () => {
       );
 
       await expect(
-        service.sendSignUpTestMessage("league", "spring-cup", OWNER),
+        service.sendTestMessage("league", "spring-cup", OWNER),
       ).rejects.toMatchObject({ code: ErrorCodes.VALIDATION.INVALID_PARAMS.code });
       expect(discord.sendMessage).not.toHaveBeenCalled();
     });
@@ -318,7 +318,7 @@ describe("TournamentDiscordService", () => {
       );
 
       await expect(
-        service.sendSignUpTestMessage("league", "spring-cup", "auth0|stranger"),
+        service.sendTestMessage("league", "spring-cup", "auth0|stranger"),
       ).rejects.toMatchObject({ code: ErrorCodes.AUTH.FORBIDDEN.code });
       expect(discord.sendMessage).not.toHaveBeenCalled();
     });

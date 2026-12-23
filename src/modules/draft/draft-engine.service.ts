@@ -16,6 +16,7 @@ import { ConfigService } from "@nestjs/config";
 import { InjectConnection } from "@nestjs/mongoose";
 import { toID, TypeName } from "@pkmn/data";
 import { EmbedBuilder, EmbedField } from "discord.js";
+import { clientUrl } from "@core/client-url";
 import { ClientSession, Connection, Types } from "mongoose";
 import { actingCoach, activeCoaches } from "@modules/tournament/membership";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
@@ -104,7 +105,6 @@ const typeColorMap = new Map<TypeName, number>([
   ["Water", 0x2980ef],
 ]);
 
-const DEFAULT_CLIENT_URL = "https://pokemondraftzone.com";
 
 const DRAW_SUMMARY: Record<OrderDrawTrigger, string> = {
   organizer: "Revealed the draft order for",
@@ -223,10 +223,10 @@ export class DraftEngineService {
   }
 
   private draftUrl(tournament: PopulatedTournament, draft: PopulatedDraft) {
-    const baseUrl = (
-      this.configService.get<string>("CLIENT_URL") ?? DEFAULT_CLIENT_URL
-    ).replace(/\/+$/, "");
-    return `${baseUrl}/leagues/${tournament.leagueSlug}/tournaments/${tournament.slug}/pools/${draft.slug}/draft`;
+    return clientUrl(
+      this.configService,
+      `/leagues/${tournament.leagueSlug}/tournaments/${tournament.slug}/pools/${draft.slug}/draft`,
+    );
   }
 
   private pickSummary(

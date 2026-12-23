@@ -1,3 +1,4 @@
+import { EventEmitter2 } from "@nestjs/event-emitter";
 import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
 import { TransactionRunner } from "@core/database/transaction-runner";
 import { ErrorCodes } from "@core/pdz-error-codes";
@@ -63,6 +64,7 @@ function buildStage(overrides: Record<string, unknown> = {}) {
 }
 
 describe("StageService", () => {
+  const emit = jest.fn();
   let stageRepo: jest.Mocked<StageRepository>;
   let matchupRepo: jest.Mocked<LeagueMatchupRepository>;
   let hostedTournamentRepo: jest.Mocked<HostedTournamentRepository>;
@@ -75,6 +77,7 @@ describe("StageService", () => {
   let logWriter: { record: jest.Mock };
 
   beforeEach(() => {
+    emit.mockReset();
     logWriter = { record: jest.fn().mockResolvedValue(undefined) };
     transactionLog = [];
     teamRepo = {
@@ -129,6 +132,7 @@ describe("StageService", () => {
         ),
       } as unknown as UserService,
       logWriter as unknown as TournamentLogWriter,
+      { emit } as unknown as EventEmitter2,
     );
 
     mockedGetRosterByRound.mockReturnValue([]);
@@ -751,6 +755,37 @@ describe("StageService", () => {
       const stamped = setup({ winner: "side2", playedAt: decided });
       await record(stamped);
       expect(stamped.playedAt).toEqual(decided);
+    });
+
+    it("announces a new result and a corrected score, not an unchanged one", async () => {
+      const record = async (overrides: Record<string, unknown>) => {
+        emit.mockReset();
+        const matchup = setup(overrides);
+        await service.submitMatchupReport(
+          "league-1",
+          "tournament-1",
+          matchup.slug,
+          "auth0|owner",
+          twoNil,
+        );
+        return emit.mock.calls.map(([, event]) => event.corrected);
+      };
+
+      expect(await record({})).toEqual([false]);
+      expect(await record({ winner: "side2" })).toEqual([true]);
+      const matchup = setup();
+      const submit = () =>
+        service.submitMatchupReport(
+          "league-1",
+          "tournament-1",
+          matchup.slug,
+          "auth0|owner",
+          twoNil,
+        );
+      await submit();
+      emit.mockReset();
+      await submit();
+      expect(emit).not.toHaveBeenCalled();
     });
 
     it("refuses a coach's forfeit with no reason", async () => {

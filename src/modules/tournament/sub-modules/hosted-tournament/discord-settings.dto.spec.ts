@@ -24,7 +24,7 @@ describe("TournamentDiscordSettingsDto", () => {
     expect(settings).not.toHaveProperty("guildId");
   });
 
-  it.each([{ coachRoleId: "@Coach" }, { signUpChannelId: "#sign-ups" }])(
+  it.each([{ coachRoleId: "@Coach" }, { signUpChannelId: "#sign-ups" }, { roundsChannelId: "#rounds" }])(
     "rejects a non-snowflake id in %j",
     (settings) => {
       expect(check(settings).valid).toBe(false);

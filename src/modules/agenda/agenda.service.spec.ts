@@ -100,6 +100,7 @@ function buildService(
     pauses: jest.fn((): { start: Date; end: Date }[] => []),
   };
   const roundStart = { startDue: jest.fn(async () => 0) };
+  const seasonPosts = { remindDue: jest.fn(async () => undefined) };
 
   const service = new AgendaService(
     agenda,
@@ -114,6 +115,7 @@ function buildService(
     { tagOf: jest.fn(async () => null) } as any,
     siteStatus as any,
     roundStart as any,
+    seasonPosts as any,
   );
 
   return {
@@ -125,6 +127,7 @@ function buildService(
     stored,
     siteStatus,
     roundStart,
+    seasonPosts,
   };
 }
 

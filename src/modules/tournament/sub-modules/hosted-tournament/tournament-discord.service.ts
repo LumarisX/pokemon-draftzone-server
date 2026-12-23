@@ -12,6 +12,7 @@ import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { randomBytes } from "crypto";
 import { PermissionFlagsBits } from "discord.js";
+import { DiscordChannelKey, TEST_MESSAGES } from "./discord-channels";
 import { HostedTournamentRepository } from "./hosted-tournament.repository";
 
 export const SERVER_LINK_STATE_TTL_MS = 10 * 60_000;
@@ -143,10 +144,11 @@ export class TournamentDiscordService {
     return targets;
   }
 
-  async sendSignUpTestMessage(
+  async sendTestMessage(
     leagueSlug: string,
     tournamentSlug: string,
     sub: string,
+    channel: DiscordChannelKey = "signUpChannelId",
   ): Promise<{ delivered: boolean }> {
     const tournament = await this.tournamentRepo.findBySlug(
       leagueSlug,
@@ -154,14 +156,15 @@ export class TournamentDiscordService {
     );
     assertCan(tournament, sub, "manageSettings");
 
-    const channelId = tournament.discordSettings?.signUpChannelId;
+    const { what, posts } = TEST_MESSAGES[channel];
+    const channelId = tournament.discordSettings?.[channel];
     if (!channelId)
       throw new PDZError(ErrorCodes.VALIDATION.INVALID_PARAMS, {
-        reason: "No sign-up channel is set for this tournament.",
+        reason: `No ${what} channel is set for this tournament.`,
       });
 
     const delivered = await this.discord.sendMessage(channelId, {
-      content: `This is a test message for **${tournament.name}**. If you can see this, new sign-ups will post here.`,
+      content: `This is a test message for **${tournament.name}**. If you can see this, ${posts} will post here.`,
     });
     return { delivered };
   }

@@ -5,6 +5,7 @@ import {
 } from "@modules/draft/domain/pick-order";
 import { SYSTEM_ACTOR } from "@modules/tournament-log/tournament-log.schema";
 import { RoundStartService } from "@modules/stage/round-start.service";
+import { SeasonPostsService } from "@modules/stage/season-posts.service";
 import { PHASE_RULES, phaseAllows } from "@modules/tournament/tournament-phase";
 import { DraftEngineService } from "@modules/draft/draft-engine.service";
 import {
@@ -85,6 +86,7 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     private readonly discordTags: DiscordTagService,
     private readonly siteStatus: SiteStatusService,
     private readonly roundStart: RoundStartService,
+    private readonly seasonPosts: SeasonPostsService,
   ) {}
 
   async onModuleInit() {
@@ -389,6 +391,7 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     try {
       await this.startDueDrafts();
       await this.roundStart.startDue();
+      await this.seasonPosts.remindDue();
     } catch (error) {
       this.logger.error("Failed to check automatic starts", error);
     } finally {

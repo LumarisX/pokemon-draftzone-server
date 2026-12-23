@@ -2749,6 +2749,34 @@ describe("HostedTournamentService settings", () => {
       });
     });
 
+    it("changes only the season channels it was sent, and clears one with null", async () => {
+      await service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+        discordSettings: { roundsChannelId: "444444444444444444" },
+      });
+      const [, update] = tournamentRepo.updateSettings.mock.calls[0];
+      expect(update).toMatchObject({
+        "discordSettings.roundsChannelId": "444444444444444444",
+      });
+      expect(update).not.toHaveProperty(["discordSettings.resultsChannelId"]);
+      expect(discordService.findTargetProblems).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          channelIds: [undefined, "444444444444444444"],
+        }),
+      );
+
+      tournamentRepo.findBySlug.mockResolvedValue(
+        buildTournament({
+          discordSettings: { guildId: "guild-1", tradesChannelId: "channel-2" },
+        }),
+      );
+      await service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+        discordSettings: { tradesChannelId: null },
+      });
+      expect(tournamentRepo.updateSettings.mock.calls[1][1]).toMatchObject({
+        "discordSettings.tradesChannelId": null,
+      });
+    });
+
     it("rejects tierRequirements before a tier list is attached", async () => {
       tournamentRepo.findBySlug.mockResolvedValue(
         buildTournament({ tierListId: "", format: null, ruleset: null }),

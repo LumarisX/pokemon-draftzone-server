@@ -1,3 +1,4 @@
+import { EventEmitter2 } from "@nestjs/event-emitter";
 import { TransactionRunner } from "@core/database/transaction-runner";
 import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-matchup/league-matchup.repository";
 import { TeamRepository } from "@modules/team/team.repository";
@@ -93,6 +94,7 @@ const entrantTeams = (entrants: unknown) =>
 const seedSlot = (seed: number) => ({ type: "seed" as const, seed });
 
 describe("TournamentBracketService", () => {
+  const events = { emit: jest.fn() };
   const roundStart = { describe: jest.fn() };
   const logWriter = { record: jest.fn() };
   let stageRepo: jest.Mocked<StageRepository>;
@@ -103,6 +105,7 @@ describe("TournamentBracketService", () => {
   let service: TournamentBracketService;
 
   beforeEach(async () => {
+    events.emit.mockReset();
     roundStart.describe.mockReset().mockResolvedValue(null);
     logWriter.record.mockReset().mockResolvedValue(undefined);
     stageRepo = {
@@ -145,6 +148,7 @@ describe("TournamentBracketService", () => {
         { provide: RoundStartService, useValue: roundStart },
         { provide: TournamentLogWriter, useValue: logWriter },
         { provide: TransactionRunner, useValue: transactions },
+        { provide: EventEmitter2, useValue: events },
         { provide: StageRepository, useValue: stageRepo },
         { provide: TeamRepository, useValue: teamRepo },
         { provide: LeagueMatchupRepository, useValue: matchupRepo },
@@ -955,6 +959,7 @@ describe("TournamentBracketService", () => {
           summary: "Made Week 2 the live round",
         }),
       );
+      expect(events.emit).toHaveBeenCalledTimes(1);
     });
 
     it("marks a step back, so automatic starts leave it alone", async () => {
@@ -963,6 +968,7 @@ describe("TournamentBracketService", () => {
       expect(tournamentRepo.setLiveRound.mock.calls[0][2]).toMatchObject({
         back: true,
       });
+      expect(events.emit).not.toHaveBeenCalled();
     });
 
     it("changes nothing when the round is already live", async () => {

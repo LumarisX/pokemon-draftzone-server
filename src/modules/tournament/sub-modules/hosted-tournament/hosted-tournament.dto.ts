@@ -57,6 +57,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from "class-validator";
+import { DISCORD_CHANNEL_KEYS, DiscordChannelKey } from "./discord-channels";
 
 const trimString = ({ value }: { value: unknown }) =>
   typeof value === "string" ? value.trim() : value;
@@ -398,9 +399,33 @@ export class TournamentDiscordSettingsDto {
   @IsOptional()
   signUpChannelId?: string;
 
+  @Matches(DISCORD_SNOWFLAKE, {
+    message: "resultsChannelId must be a Discord ID",
+  })
+  @IsOptional()
+  resultsChannelId?: string | null;
+
+  @Matches(DISCORD_SNOWFLAKE, {
+    message: "tradesChannelId must be a Discord ID",
+  })
+  @IsOptional()
+  tradesChannelId?: string | null;
+
+  @Matches(DISCORD_SNOWFLAKE, {
+    message: "roundsChannelId must be a Discord ID",
+  })
+  @IsOptional()
+  roundsChannelId?: string | null;
+
   @IsBoolean()
   @IsOptional()
   autoGrantCoachRole?: boolean;
+}
+
+export class DiscordTestMessageDto {
+  @IsIn(DISCORD_CHANNEL_KEYS)
+  @IsOptional()
+  channel?: DiscordChannelKey;
 }
 
 export class AdSkillLevelRangeDto {

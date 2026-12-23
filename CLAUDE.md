@@ -93,6 +93,9 @@ Palafin-Hero (162 stored picks) and Aegislash-Blade are deliberately drafted: ne
   when their account has Discord connected (or signed in with it), else their display name.
   Never the copies on `Coach` (`name`, `discordId`). The bot pings users only, never
   @everyone or roles (`allowedMentions` on the client).
+- **Season posts** (results, trades, rounds, reminders) are `SeasonPostsService`, driven by
+  `SEASON_EVENTS`; any new path that approves a result or trade or starts a round must emit one.
+  Put user-written text through `plain()` so a team name can't ping or format.
 - Tier lists never match a tier by name; Banned and Untiered are built-in groups (see
   `src/modules/tier-list/CLAUDE.md`).
 - **Who can see a tournament is one rule:** `viewVerdict` in

@@ -12,6 +12,7 @@ import {
   Post,
   UseGuards,
 } from "@nestjs/common";
+import { DiscordTestMessageDto } from "./hosted-tournament.dto";
 import { TournamentDiscordService } from "./tournament-discord.service";
 
 @Controller("leagues/:leagueSlug/tournaments/:tournamentSlug/discord")
@@ -44,11 +45,13 @@ export class TournamentDiscordController {
     @Param("leagueSlug") leagueSlug: string,
     @Param("tournamentSlug") tournamentSlug: string,
     @User() sub: string,
+    @Body() body: DiscordTestMessageDto,
   ) {
-    return this.discordLink.sendSignUpTestMessage(
+    return this.discordLink.sendTestMessage(
       leagueSlug,
       tournamentSlug,
       sub,
+      body?.channel,
     );
   }
 
