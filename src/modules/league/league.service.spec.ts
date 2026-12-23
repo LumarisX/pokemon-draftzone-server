@@ -45,7 +45,7 @@ function buildService(deps: {
       deps.teamRepo ?? ({} as TeamRepository),
       draftRepo,
       matchupRepo,
-      new SeasonRanksService(matchupRepo),
+      new SeasonRanksService(matchupRepo, draftRepo),
     ),
     draftRepo,
     deps.coachRepo ??

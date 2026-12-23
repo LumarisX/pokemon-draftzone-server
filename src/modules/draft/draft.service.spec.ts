@@ -142,6 +142,7 @@ describe("DraftService", () => {
 
   beforeEach(() => {
     draftRepo = {
+      draftPositions: jest.fn().mockResolvedValue(new Map()),
       findTournament: jest.fn(),
       findDraft: jest.fn(),
       findTeamInDraftOrThrow: jest.fn(),

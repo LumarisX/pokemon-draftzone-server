@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { LeagueMatchupDocument } from "@modules/matchup/sub-modules/league-matchup/league-matchup.schema";
 
 export const TIEBREAKERS = [
@@ -5,6 +6,7 @@ export const TIEBREAKERS = [
   "gameDiff",
   "pokemonDiff",
   "strengthOfSchedule",
+  "laterDraftPosition",
 ] as const;
 
 export type Tiebreaker = (typeof TIEBREAKERS)[number];
@@ -115,10 +117,20 @@ export type PlayedGame = {
   points: number;
 };
 
+export type DraftPositions = ReadonlyMap<
+  string,
+  { pool: string; position: number }
+>;
+
+function coinToss(teamId: string): string {
+  return createHash("sha256").update(teamId).digest("hex");
+}
+
 export function rankStandings<T extends RankableRow>(
   rows: T[],
   games: PlayedGame[],
   tiebreakers: Tiebreaker[],
+  draftPositions: DraftPositions,
 ): T[] {
   const pointsByTeam = new Map(rows.map((row) => [row.teamId, row.points]));
 
@@ -126,6 +138,14 @@ export function rankStandings<T extends RankableRow>(
     if (tiebreaker === "points") return (row: T) => row.points;
     if (tiebreaker === "gameDiff") return (row: T) => row.gameDiff;
     if (tiebreaker === "pokemonDiff") return (row: T) => row.pokemonDiff;
+    if (tiebreaker === "laterDraftPosition") {
+      const pools = new Set(
+        group.map((row) => draftPositions.get(row.teamId)?.pool),
+      );
+      const comparable = pools.size === 1 && !pools.has(undefined);
+      return (row: T) =>
+        comparable ? draftPositions.get(row.teamId)!.position : 0;
+    }
 
     const tally = new Map<string, number>();
     if (tiebreaker === "headToHead") {
@@ -143,8 +163,16 @@ export function rankStandings<T extends RankableRow>(
     return (row: T) => tally.get(row.teamId) ?? 0;
   };
 
+  const tossCoin = (group: T[]): T[] =>
+    games.length === 0
+      ? group
+      : [...group].sort((a, b) =>
+          coinToss(a.teamId) < coinToss(b.teamId) ? -1 : 1,
+        );
+
   const order = (group: T[], keys: (Tiebreaker | "points")[]): T[] => {
-    if (group.length <= 1 || keys.length === 0) return group;
+    if (group.length <= 1) return group;
+    if (keys.length === 0) return tossCoin(group);
     const [key, ...rest] = keys;
     const value = valueOf(key, group);
     const sorted = [...group].sort((a, b) => value(b) - value(a));

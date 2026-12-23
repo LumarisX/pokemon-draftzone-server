@@ -144,6 +144,25 @@ const WITHDRAWABLE: readonly TournamentApplicationStatus[] = [
   "waitlisted",
 ];
 
+function applicantSeat(
+  application: TournamentApplicationDocument,
+  teamById: Map<string, PopulatedTeam>,
+) {
+  const team = application.resultingTeamId
+    ? teamById.get(application.resultingTeamId.toString())
+    : undefined;
+  const coach = application.resultingCoachId
+    ? team?.coaches?.find((member) =>
+        member._id.equals(application.resultingCoachId),
+      )
+    : undefined;
+  return {
+    team,
+    coach,
+    discordId: coach?.discordId ?? application.discordId,
+  };
+}
+
 @Injectable()
 export class HostedTournamentService {
   constructor(
@@ -390,6 +409,8 @@ export class HostedTournamentService {
         await calculatePokemonStandings(matchups, undefined, tournament.rounds)
       ).map((pokemon) => ({ ...pokemon, ...tierOf(pokemon.id) }));
 
+    const draftPositions = await this.draftRepo.draftPositions(tournament);
+
     for (const stage of composedStages) {
       const stageId = stage._id.toString();
       const matchups = allMatchups.filter(
@@ -400,9 +421,13 @@ export class HostedTournamentService {
       );
 
       const { teamStandings, diffMode, rules } =
-        await calculateTeamStandings(matchups, stage, tournament, {
-          movement: true,
-        });
+        await calculateTeamStandings(
+          matchups,
+          stage,
+          tournament,
+          draftPositions,
+          { movement: true },
+        );
       views[stage.slug] = {
         teamStandings: { diffMode, rules, teams: teamStandings },
         pokemonStandings: await pokemonStandings(matchups),
@@ -421,6 +446,7 @@ export class HostedTournamentService {
       allMatchups,
       combinedStage,
       tournament,
+      draftPositions,
     );
     views.all = {
       teamStandings: {
@@ -473,6 +499,7 @@ export class HostedTournamentService {
         stageRepo: this.stageRepo,
         teamRepo: this.teamRepo,
         matchupRepo: this.matchupRepo,
+        draftRepo: this.draftRepo,
       },
       tournament,
       { ...options, crowd: await this.preseason.crowd(tournament) },
@@ -1727,8 +1754,6 @@ export class HostedTournamentService {
       tierList,
     }) as PopulatedTournament;
 
-    const { guildId, coachRoleId } = tournament.discordSettings ?? {};
-
     const applications = await this.applicationRepo.findAllByTournament(
       tournament.id,
     );
@@ -1755,26 +1780,11 @@ export class HostedTournamentService {
 
     const signups = await Promise.all(
       applications.map(async (application) => {
-        const team = application.resultingTeamId
-          ? teamById.get(application.resultingTeamId.toString())
-          : undefined;
-        const coach = application.resultingCoachId
-          ? team?.coaches?.find((member) =>
-              member._id.equals(application.resultingCoachId),
-            )
-          : undefined;
+        const { team, coach, discordId } = applicantSeat(application, teamById);
         const discordName = coach?.discordName ?? application.discordName;
-        const discordId = coach?.discordId ?? application.discordId;
         const poolSlug = team?.draftId
           ? poolSlugsById.get(team.draftId.toString())
           : undefined;
-        const member = guildId
-          ? await this.discordService.findMember(guildId, discordId)
-          : null;
-        const inDiscordServer = Boolean(member);
-        const hasDiscordRole = Boolean(
-          coachRoleId && member?.roleIds.includes(coachRoleId),
-        );
         const hasValidTeam = team
           ? await isTeamRosterValid(populatedTournament, team)
           : false;
@@ -1815,8 +1825,6 @@ export class HostedTournamentService {
               ? this.s3Service.getPublicUrl(logoKey)
               : undefined,
           poolSlug,
-          inDiscordServer,
-          hasDiscordRole,
           hasValidTeam,
         };
       }),
@@ -1828,6 +1836,50 @@ export class HostedTournamentService {
         poolSlug: d.slug,
         name: d.name,
       })),
+    };
+  }
+
+  async getCoachesDiscord(
+    leagueSlug: string,
+    tournamentSlug: string,
+    sub: string,
+  ) {
+    const tournament = await this.tournamentRepo.findBySlug(
+      leagueSlug,
+      tournamentSlug,
+    );
+    assertCan(tournament, sub, "manageParticipants");
+
+    const { guildId, coachRoleId } = tournament.discordSettings ?? {};
+    if (!guildId) return { members: null };
+
+    const [teams, applications] = await Promise.all([
+      this.teamRepo.findAllByTournament(tournament.id),
+      this.applicationRepo.findAllByTournament(tournament.id),
+    ]);
+    const teamById = new Map(teams.map((team) => [team._id.toString(), team]));
+    const applicants = applications.map((application) => ({
+      applicationId: application._id.toString(),
+      discordId: applicantSeat(application, teamById).discordId,
+    }));
+    const found = await this.discordService.findMembers(
+      guildId,
+      applicants.map(({ discordId }) => discordId),
+    );
+    if (!found) return { members: null };
+
+    return {
+      members: applicants.flatMap(({ applicationId, discordId }) => {
+        const member = discordId ? found.get(discordId) : undefined;
+        return member
+          ? [
+              {
+                applicationId,
+                hasRole: !!coachRoleId && member.roleIds.includes(coachRoleId),
+              },
+            ]
+          : [];
+      }),
     };
   }
 

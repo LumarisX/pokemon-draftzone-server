@@ -1,3 +1,4 @@
+import { DraftRepository } from "@modules/draft/draft.repository";
 import { EventEmitter2 } from "@nestjs/event-emitter";
 import { TransactionRunner } from "@core/database/transaction-runner";
 import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-matchup/league-matchup.repository";
@@ -151,6 +152,10 @@ describe("TournamentBracketService", () => {
         { provide: EventEmitter2, useValue: events },
         { provide: StageRepository, useValue: stageRepo },
         { provide: TeamRepository, useValue: teamRepo },
+        {
+          provide: DraftRepository,
+          useValue: { draftPositions: jest.fn().mockResolvedValue(new Map()) },
+        },
         { provide: LeagueMatchupRepository, useValue: matchupRepo },
         { provide: HostedTournamentRepository, useValue: tournamentRepo },
         {

@@ -64,7 +64,15 @@ function buildGuild(
     members: {
       fetchMe: jest.fn().mockResolvedValue({ roles: { highest: { position: 10 } } }),
       cache,
-      fetch: jest.fn((arg?: { query: string; limit: number } | string) => {
+      fetch: jest.fn((arg?: { query: string; limit: number } | { user: string[] } | string) => {
+        if (arg && typeof arg !== "string" && "user" in arg)
+          return Promise.resolve(
+            new Map(
+              members
+                .filter((m) => arg.user.includes(m.id))
+                .map((m) => [m.id, m]),
+            ),
+          );
         if (typeof arg === "string") {
           const member = members.find((m) => m.id === arg);
           return member
@@ -224,6 +232,50 @@ describe("DiscordService", () => {
       await expect(service.findMember(GUILD_ID, "ashk")).resolves.toBeNull();
       await expect(service.findMember(GUILD_ID, undefined)).resolves.toBeNull();
       expect(guild.members.fetch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("findMembers", () => {
+    const id = (index: number) => `${123456789012345678n + BigInt(index)}`;
+
+    it("asks for everyone in one request and leaves out who is absent", async () => {
+      const { service, guild } = await buildEnabledService([
+        buildMember({ id: id(1), roleIds: ["role-1"] }),
+      ]);
+
+      const found = await service.findMembers(GUILD_ID, [
+        id(1),
+        id(1),
+        id(2),
+        "ashk",
+        undefined,
+      ]);
+
+      expect([...found!]).toEqual([[id(1), { id: id(1), roleIds: ["role-1"] }]]);
+      expect(guild.members.fetch).toHaveBeenCalledTimes(1);
+      expect(guild.members.fetch).toHaveBeenCalledWith(
+        expect.objectContaining({ user: [id(1), id(2)] }),
+      );
+    });
+
+    it("splits more than 100 people into batches", async () => {
+      const ids = Array.from({ length: 150 }, (_, index) => id(index));
+      const { service, guild } = await buildEnabledService(
+        ids.map((member) => buildMember({ id: member })),
+      );
+
+      expect((await service.findMembers(GUILD_ID, ids))?.size).toBe(150);
+      expect(guild.members.fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("asks nothing for nobody, and answers null when Discord fails", async () => {
+      const { service, guild } = await buildEnabledService([]);
+
+      expect((await service.findMembers(GUILD_ID, [undefined]))?.size).toBe(0);
+      expect(guild.members.fetch).not.toHaveBeenCalled();
+
+      guild.members.fetch.mockRejectedValueOnce(new Error("timeout"));
+      expect(await service.findMembers(GUILD_ID, [id(1)])).toBeNull();
     });
   });
 

@@ -281,6 +281,20 @@ export class HostedTournamentController {
     return this.tournamentService.getCoaches(leagueSlug, tournamentSlug, sub);
   }
 
+  @Get(":tournamentSlug/coaches/discord")
+  @UseGuards(JwtAuthGuard)
+  async getCoachesDiscord(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @User() sub: string,
+  ) {
+    return this.tournamentService.getCoachesDiscord(
+      leagueSlug,
+      tournamentSlug,
+      sub,
+    );
+  }
+
   @Get(":tournamentSlug/coaches/:coachId")
   async getTournamentCoach(
     @Param("leagueSlug") leagueSlug: string,

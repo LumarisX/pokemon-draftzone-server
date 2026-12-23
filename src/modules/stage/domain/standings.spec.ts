@@ -70,6 +70,7 @@ describe("calculateTeamStandings", () => {
       matchups as any,
       stage as any,
       tournament as any,
+      new Map(),
     );
 
     const teamOneStanding = teamStandings.find(
@@ -141,6 +142,7 @@ describe("calculateTeamStandings", () => {
       matchups as any,
       stage as any,
       tournament as any,
+      new Map(),
     );
 
     const teamOneStanding = teamStandings.find(
@@ -197,6 +199,7 @@ describe("calculateTeamStandings ranking", () => {
       [played(a, b, "draw", [1, 1]), played(c, b, "side2", [0, 2])] as any,
       { teams: [a, b, c] } as any,
       { diffMode: "pokemon", rounds: [{ _id: roundId }] } as any,
+      new Map(),
     );
 
     expect(rules.points).toEqual({ win: 3, draw: 1, loss: 0 });
@@ -231,6 +234,7 @@ describe("calculateTeamStandings ranking", () => {
       ] as any,
       { teams: [a, b] } as any,
       { diffMode: "pokemon", rounds: [{ _id: roundId }] } as any,
+      new Map(),
     );
 
     expect(teamStandings.find((row) => row.name === "B")?.results[0]).toEqual(
@@ -269,12 +273,14 @@ describe("calculateTeamStandings ranking", () => {
       matchups as any,
       { teams: [a, b, c, d] } as any,
       tournament,
+      new Map(),
       { movement: true },
     );
     const still = await calculateTeamStandings(
       matchups as any,
       { teams: [a, b, c, d] } as any,
       tournament,
+      new Map(),
     );
 
     expect(
@@ -306,11 +312,13 @@ describe("calculateTeamStandings ranking", () => {
       matchups as any,
       stage as any,
       { diffMode: "pokemon", rounds } as any,
+      new Map(),
     );
     const byGame = await calculateTeamStandings(
       matchups as any,
       stage as any,
       { diffMode: "game", rounds } as any,
+      new Map(),
     );
 
     expect(byPokemon.teamStandings[0].name).toBe("BigPokemon");
@@ -336,6 +344,7 @@ describe("calculateTeamStandings ranking", () => {
         rounds: [{ _id: roundId }],
         standingsRules: { tiebreakers: ["gameDiff"] },
       } as any,
+      new Map(),
     );
 
     expect(teamStandings[0].name).toBe("BigGames");

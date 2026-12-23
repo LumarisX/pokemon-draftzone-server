@@ -80,6 +80,7 @@ export class TournamentLifecycleService {
             stageRepo: this.stageRepo,
             teamRepo: this.teamRepo,
             matchupRepo: this.matchupRepo,
+            draftRepo: this.draftRepo,
           },
           tournament,
           { final: true, crowd: await this.preseason.crowd(tournament) },

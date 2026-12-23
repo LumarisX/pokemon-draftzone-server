@@ -198,6 +198,7 @@ describe("HostedTournamentService signup", () => {
       countByStatuses: jest.fn().mockResolvedValue(0),
     } as unknown as jest.Mocked<TournamentApplicationRepository>;
     draftRepo = {
+      draftPositions: jest.fn().mockResolvedValue(new Map()),
       findById: jest.fn(),
       findAllByTournament: jest.fn().mockResolvedValue([]),
       seatLateTeams: jest.fn().mockResolvedValue([]),
@@ -4041,6 +4042,7 @@ describe("HostedTournamentService teams", () => {
     } as unknown as jest.Mocked<TeamRepository>;
     const drafts = (overrides.drafts ?? []) as { _id: Types.ObjectId }[];
     const draftRepo = {
+      draftPositions: jest.fn().mockResolvedValue(new Map()),
       findAllByTournament: jest.fn().mockResolvedValue(drafts),
       seatLateTeams: jest.fn().mockResolvedValue([]),
       findById: jest.fn(async (id: Types.ObjectId) =>
@@ -4530,9 +4532,6 @@ describe("HostedTournamentService teams", () => {
       (service as any).applicationRepo = {
         findAllByTournament: jest.fn().mockResolvedValue(applications),
       };
-      (service as any).discordService = {
-        findMember: jest.fn().mockResolvedValue(null),
-      };
       (service as any).s3Service = { isEnabled: jest.fn().mockReturnValue(false) };
 
       const result = (await service.getCoaches(
@@ -4550,6 +4549,51 @@ describe("HostedTournamentService teams", () => {
         ["Ash", "p-one"],
         ["Misty", undefined],
       ]);
+    });
+
+    it("getCoachesDiscord checks every applicant in one lookup and lists who is in the server", async () => {
+      const applicant = (name: string, discordId?: string) => ({
+        _id: new Types.ObjectId(),
+        auth0Id: `auth0|${name}`,
+        name,
+        answers: [],
+        discordId,
+      });
+      const ash = applicant("Ash", "1");
+      const { service } = buildService({
+        tournament: Object.assign(buildTournament(), {
+          discordSettings: { guildId: "guild-1", coachRoleId: "role-1" },
+        }),
+        teams: [],
+        drafts: [],
+      });
+      (service as any).applicationRepo = {
+        findAllByTournament: jest
+          .fn()
+          .mockResolvedValue([
+            ash,
+            applicant("Misty", "2"),
+            applicant("Brock"),
+          ]),
+      };
+      const findMembers = jest
+        .fn()
+        .mockResolvedValue(new Map([["1", { id: "1", roleIds: ["role-1"] }]]));
+      (service as any).discordService = { findMembers };
+      (service as any).s3Service = { isEnabled: jest.fn().mockReturnValue(false) };
+
+      const read = () =>
+        service.getCoachesDiscord(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner");
+
+      expect(await read()).toEqual({
+        members: [{ applicationId: ash._id.toString(), hasRole: true }],
+      });
+
+      expect(findMembers).toHaveBeenCalledTimes(1);
+      expect(findMembers).toHaveBeenCalledWith("guild-1", ["1", "2", undefined]);
+
+      findMembers.mockResolvedValue(null);
+      expect(await read()).toEqual({ members: null });
     });
   });
 

@@ -1,3 +1,5 @@
+import { DraftRepository } from "@modules/draft/draft.repository";
+import { DraftPositions } from "@modules/stage/domain/scoring";
 import { TransactionRunner } from "@core/database/transaction-runner";
 import { PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
@@ -139,6 +141,7 @@ export class TournamentBracketService {
     private readonly roundStart: RoundStartService,
     private readonly logWriter: TournamentLogWriter,
     private readonly events: EventEmitter2,
+    private readonly draftRepo: DraftRepository,
   ) {}
 
   async getBracket(leagueSlug: string, tournamentSlug: string, sub?: string) {
@@ -180,6 +183,9 @@ export class TournamentBracketService {
           .map((entrant) => entrant.sourceStage!.toString()),
       ),
     );
+    const draftPositions = sourceIds.size
+      ? await this.draftRepo.draftPositions(tournament)
+      : new Map();
     const projections = await Promise.all(
       stages
         .filter((stage) => sourceIds.has(stage._id.toString()))
@@ -190,6 +196,7 @@ export class TournamentBracketService {
             matchups as unknown as PopulatedStageMatchup[],
             teamById,
             tournament,
+            draftPositions,
           ),
         ),
     );
@@ -279,6 +286,7 @@ export class TournamentBracketService {
     matchups: PopulatedStageMatchup[],
     teamById: Map<string, PopulatedTeam>,
     tournament: HostedTournament,
+    draftPositions: DraftPositions,
   ) {
     const stageId = stage._id.toString();
     const own = matchups.filter(
@@ -291,6 +299,7 @@ export class TournamentBracketService {
       own,
       { teams } as unknown as StageDocument & { teams: PopulatedTeam[] },
       tournament,
+      draftPositions,
     );
     return {
       stageId,

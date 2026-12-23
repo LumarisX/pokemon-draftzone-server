@@ -477,6 +477,7 @@ export class StandingsRulesDto {
   @IsArray()
   @IsIn(TIEBREAKERS, { each: true })
   @ArrayUnique()
+  @ArrayMinSize(1)
   @ArrayMaxSize(TIEBREAKERS.length)
   @IsOptional()
   tiebreakers?: Tiebreaker[];

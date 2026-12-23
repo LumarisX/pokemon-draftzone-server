@@ -10,6 +10,7 @@ import {
   SeasonMatchup,
   SeasonTrade,
 } from "@modules/achievement/domain/team-season";
+import { DraftRepository } from "@modules/draft/draft.repository";
 import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-matchup/league-matchup.repository";
 import { toAdvancementMatchup } from "@modules/stage/bracket-advancement.service";
 import { computeOutcomes, TeamOutcome } from "@modules/stage/domain/outcomes";
@@ -29,6 +30,7 @@ export type OutcomeRepositories = {
   stageRepo: StageRepository;
   teamRepo: TeamRepository;
   matchupRepo: LeagueMatchupRepository;
+  draftRepo: Pick<DraftRepository, "draftPositions">;
 };
 
 export type OutcomeOptions = {
@@ -160,7 +162,7 @@ export function finalResults(
 }
 
 export async function computeTournamentOutcomes(
-  { stageRepo, teamRepo, matchupRepo }: OutcomeRepositories,
+  { stageRepo, teamRepo, matchupRepo, draftRepo }: OutcomeRepositories,
   tournament: HostedTournament,
   options: OutcomeOptions = {},
 ): Promise<TournamentOutcomes> {
@@ -194,6 +196,7 @@ export async function computeTournamentOutcomes(
       teams: PopulatedTeam[];
     },
     tournament,
+    await draftRepo.draftPositions(tournament),
   );
 
   const eliminationStageIds = stages

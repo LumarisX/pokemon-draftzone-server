@@ -1,3 +1,4 @@
+import { DraftRepository } from "@modules/draft/draft.repository";
 import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-matchup/league-matchup.repository";
 import {
   calculateTeamStandings,
@@ -64,7 +65,10 @@ export class SeasonRanksService {
     { fingerprint: string; ranks: SeasonRanks }
   >();
 
-  constructor(private readonly matchupRepo: LeagueMatchupRepository) {}
+  constructor(
+    private readonly matchupRepo: LeagueMatchupRepository,
+    private readonly draftRepo: DraftRepository,
+  ) {}
 
   async ranks(
     tournaments: HostedTournament[],
@@ -163,6 +167,7 @@ export class SeasonRanksService {
         teams: PopulatedTeam[];
       },
       tournament,
+      await this.draftRepo.draftPositions(tournament),
     );
     return new Map(
       teamStandings.map((row, index) => [

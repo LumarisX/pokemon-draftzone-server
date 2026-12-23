@@ -1,9 +1,11 @@
 import {
   defaultTiebreakers,
+  DraftPositions,
   PlayedGame,
   rankStandings,
   resolveStandingsRules,
   sideResult,
+  Tiebreaker,
 } from "./scoring";
 
 function game(winner: "side1" | "side2" | "draw", side1: number, side2: number) {
@@ -144,22 +146,29 @@ describe("rankStandings", () => {
     return { teamId, points, gameDiff, pokemonDiff };
   }
 
+  const rank = (
+    rows: ReturnType<typeof row>[],
+    games: PlayedGame[],
+    tiebreakers: Tiebreaker[],
+    draftPositions: DraftPositions = new Map(),
+  ) => rankStandings(rows, games, tiebreakers, draftPositions);
+
   const ids = (rows: { teamId: string }[]) => rows.map((r) => r.teamId);
 
   it("ranks by points first", () => {
     expect(
-      ids(rankStandings([row("a", 3), row("b", 7), row("c", 4)], [], [])),
+      ids(rank([row("a", 3), row("b", 7), row("c", 4)], [], [])),
     ).toEqual(["b", "c", "a"]);
   });
 
   it("breaks a tie with the tiebreakers in the order given", () => {
     const rows = [row("a", 6, 4, 1), row("b", 6, 1, 9)];
 
-    expect(ids(rankStandings(rows, [], ["gameDiff", "pokemonDiff"]))).toEqual([
+    expect(ids(rank(rows, [], ["gameDiff", "pokemonDiff"]))).toEqual([
       "a",
       "b",
     ]);
-    expect(ids(rankStandings(rows, [], ["pokemonDiff", "gameDiff"]))).toEqual([
+    expect(ids(rank(rows, [], ["pokemonDiff", "gameDiff"]))).toEqual([
       "b",
       "a",
     ]);
@@ -168,7 +177,7 @@ describe("rankStandings", () => {
   it("falls through to the next tiebreaker only when the earlier ones tie", () => {
     const rows = [row("a", 6, 2, 1), row("b", 6, 2, 5), row("c", 6, 3, 0)];
 
-    expect(ids(rankStandings(rows, [], ["gameDiff", "pokemonDiff"]))).toEqual([
+    expect(ids(rank(rows, [], ["gameDiff", "pokemonDiff"]))).toEqual([
       "c",
       "b",
       "a",
@@ -189,7 +198,7 @@ describe("rankStandings", () => {
       { teamId: "c", opponentId: "d", points: 3 },
     ];
 
-    expect(ids(rankStandings(rows, games, ["headToHead"]))).toEqual([
+    expect(ids(rank(rows, games, ["headToHead"]))).toEqual([
       "b",
       "a",
       "c",
@@ -204,7 +213,7 @@ describe("rankStandings", () => {
       { teamId: "a", opponentId: "b", points: 0 },
     ];
 
-    expect(ids(rankStandings(rows, games, ["gameDiff", "headToHead"]))).toEqual(
+    expect(ids(rank(rows, games, ["gameDiff", "headToHead"]))).toEqual(
       ["b", "a", "c"],
     );
   });
@@ -217,14 +226,58 @@ describe("rankStandings", () => {
     ];
 
     expect(
-      ids(rankStandings(rows, games, ["strengthOfSchedule"])).slice(1, 3),
+      ids(rank(rows, games, ["strengthOfSchedule"])).slice(1, 3),
     ).toEqual(["b", "a"]);
   });
 
-  it("keeps the incoming order for teams still tied after every tiebreaker", () => {
+  it("ranks the team that drafted later first within a pool", () => {
+    const rows = [row("early", 3), row("late", 3)];
+    const positions: DraftPositions = new Map([
+      ["early", { pool: "one", position: 1 }],
+      ["late", { pool: "one", position: 8 }],
+    ]);
+
+    expect(ids(rank(rows, [], ["laterDraftPosition"], positions))).toEqual([
+      "late",
+      "early",
+    ]);
+  });
+
+  it.each([
+    ["the teams drafted in different pools", { pool: "two", position: 8 }],
+    ["a team has no draft position", undefined],
+  ])("skips draft position when %s", (_, other) => {
+    const rows = [row("a", 3), row("b", 3)];
+    const positions: DraftPositions = new Map([
+      ["a", { pool: "one", position: 1 }],
+      ...(other ? ([["b", other]] as const) : []),
+    ]);
+
+    expect(ids(rank(rows, [], ["laterDraftPosition"], positions))).toEqual([
+      "a",
+      "b",
+    ]);
+  });
+
+  it("settles a full tie with the same coin toss whatever order teams load in", () => {
+    const names = ["a", "b", "c", "d", "e", "f"];
+    const rows = names.map((name) => row(name, 3));
+    const games: PlayedGame[] = [
+      { teamId: "a", opponentId: "b", points: 1 },
+      { teamId: "b", opponentId: "a", points: 1 },
+    ];
+
+    const tossed = ids(rank(rows, games, ["gameDiff"]));
+
+    expect(tossed).not.toEqual(names);
+    expect([...tossed].sort()).toEqual(names);
+    expect(ids(rank([...rows].reverse(), games, ["gameDiff"]))).toEqual(tossed);
+  });
+
+  it("keeps the incoming order until a match has been played", () => {
     const rows = [row("first", 3), row("second", 3), row("third", 3)];
 
-    expect(ids(rankStandings(rows, [], ["gameDiff"]))).toEqual([
+    expect(ids(rank(rows, [], ["gameDiff"]))).toEqual([
       "first",
       "second",
       "third",

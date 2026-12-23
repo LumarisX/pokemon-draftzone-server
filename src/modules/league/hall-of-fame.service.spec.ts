@@ -56,6 +56,7 @@ describe("HallOfFameService", () => {
       { crowd: jest.fn().mockResolvedValue(null) } as never,
       { displayNamesFor: jest.fn().mockResolvedValue(new Map()) } as never,
       audience as never,
+      { draftPositions: jest.fn().mockResolvedValue(new Map()) } as never,
     );
     return { service, matchupRepo, fingerprint, tournament, audience };
   }

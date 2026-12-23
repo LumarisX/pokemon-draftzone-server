@@ -9,7 +9,15 @@ import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model, Types } from "mongoose";
 import { DraftDocument, DraftEntity } from "./draft.schema";
-import { seatLateTeams } from "./domain/pick-order";
+import {
+  DraftPositions,
+  resolveStandingsRules,
+} from "@modules/stage/domain/scoring";
+import {
+  getDraftOrder,
+  isPreDraftStatus,
+  seatLateTeams,
+} from "./domain/pick-order";
 import { PoolRules, storedRules } from "./domain/pool-rules";
 
 export type { PopulatedTeam } from "@modules/team/team.repository";
@@ -165,6 +173,30 @@ export class DraftRepository {
     tournamentId: Types.ObjectId | string,
   ): Promise<DraftDocument[]> {
     return this.draftModel.find({ tournamentId }).exec();
+  }
+
+  async draftPositions(tournament: HostedTournament): Promise<DraftPositions> {
+    const { tiebreakers } = resolveStandingsRules(tournament);
+    if (!tiebreakers.includes("laterDraftPosition")) return new Map();
+    const pools = (await this.findAllByTournament(tournament.id)).filter(
+      (pool) => pool.sequentialTurns && !isPreDraftStatus(pool.status),
+    );
+    const orders = await Promise.all(
+      pools.map(async (pool) => {
+        const teams = await this.teamRepo.findAllByDraft(pool._id);
+        const order = getDraftOrder(
+          Object.assign(pool, { teams }) as PopulatedDraft,
+        );
+        return order.map(
+          (team, index) =>
+            [
+              team._id.toString(),
+              { pool: pool._id.toString(), position: index + 1 },
+            ] as const,
+        );
+      }),
+    );
+    return new Map(orders.flat());
   }
 
   async findAllByTournaments(

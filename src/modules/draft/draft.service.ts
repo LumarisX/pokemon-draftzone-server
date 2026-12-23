@@ -1229,6 +1229,7 @@ export class DraftService {
       allMatchups,
       stage,
       tournament,
+      await this.draftRepo.draftPositions(tournament),
     );
 
     const teams = approvedTeams.map((team) => {

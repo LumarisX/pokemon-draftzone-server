@@ -85,6 +85,8 @@ const PRIVILEGED_PERMISSIONS = [
 ];
 
 const SNOWFLAKE_PATTERN = /^\d{17,20}$/;
+const MEMBERS_PER_REQUEST = 100;
+const MEMBER_LOOKUP_TIMEOUT_MS = 5_000;
 
 @Injectable()
 export class DiscordService implements OnModuleInit, OnModuleDestroy {
@@ -142,6 +144,48 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
       return member ? this.toSummary(member) : null;
     } catch (error) {
       this.logger.warn(`Failed to look up member in guild ${guildId}`, error);
+      return null;
+    }
+  }
+
+  async findMembers(
+    guildId: string,
+    discordIds: (string | undefined)[],
+  ): Promise<Map<string, DiscordMemberSummary> | null> {
+    const ids = [
+      ...new Set(
+        discordIds.filter(
+          (id): id is string => !!id && SNOWFLAKE_PATTERN.test(id),
+        ),
+      ),
+    ];
+    if (!this.isEnabled()) return null;
+    if (!ids.length) return new Map();
+
+    try {
+      const guild = await this.client.guilds.fetch(guildId);
+      const batches = Array.from(
+        { length: Math.ceil(ids.length / MEMBERS_PER_REQUEST) },
+        (_, index) =>
+          ids.slice(
+            index * MEMBERS_PER_REQUEST,
+            (index + 1) * MEMBERS_PER_REQUEST,
+          ),
+      );
+      const found = await Promise.all(
+        batches.map((user) =>
+          guild.members.fetch({ user, time: MEMBER_LOOKUP_TIMEOUT_MS }),
+        ),
+      );
+      return new Map(
+        found.flatMap((members) =>
+          [...members.values()].map(
+            (member) => [member.id, this.toSummary(member)] as const,
+          ),
+        ),
+      );
+    } catch (error) {
+      this.logger.warn(`Failed to look up members in guild ${guildId}`, error);
       return null;
     }
   }

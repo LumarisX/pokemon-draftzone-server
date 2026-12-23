@@ -1,4 +1,5 @@
 import { achievementCatalog } from "@modules/achievement/domain/catalog";
+import { DraftRepository } from "@modules/draft/draft.repository";
 import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-matchup/league-matchup.repository";
 import { PreseasonService } from "@modules/power-ranking/preseason.service";
 import { stageTeamIds } from "@modules/stage/domain/entrants";
@@ -93,6 +94,7 @@ export class HallOfFameService {
     private readonly preseason: PreseasonService,
     private readonly userService: UserService,
     private readonly audience: TournamentAudienceService,
+    private readonly draftRepo: DraftRepository,
   ) {}
 
   async getHallOfFame(leagueSlug: string, sub?: string) {
@@ -207,6 +209,7 @@ export class HallOfFameService {
         stageRepo: this.stageRepo,
         teamRepo: this.teamRepo,
         matchupRepo: this.matchupRepo,
+        draftRepo: this.draftRepo,
       },
       tournament,
       { publicOnly: true, crowd },

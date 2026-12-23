@@ -715,6 +715,7 @@ export async function finalOutcomes(docs: StageDocs): Promise<FinalResult[]> {
       findAdvancementFieldsByStages: async (ids: ObjectId[]) =>
         docs.matchups.filter(inStages(ids)),
     },
+    draftRepo: { draftPositions: async () => new Map() },
   } as unknown as OutcomeRepositories;
   const { results } = await computeTournamentOutcomes(
     repositories,

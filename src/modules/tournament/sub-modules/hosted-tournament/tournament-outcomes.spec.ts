@@ -16,6 +16,7 @@ describe("computeTournamentOutcomes", () => {
         teamIdsInSeedOrder: jest.fn().mockReturnValue([]),
       },
       teamRepo: { findManyByIds: jest.fn().mockResolvedValue([]) },
+      draftRepo: { draftPositions: jest.fn().mockResolvedValue(new Map()) },
       matchupRepo: {
         findByStages: jest.fn().mockResolvedValue([]),
         findAdvancementFieldsByStages: jest.fn().mockResolvedValue([]),

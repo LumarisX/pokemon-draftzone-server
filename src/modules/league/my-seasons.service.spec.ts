@@ -120,6 +120,7 @@ describe("MySeasonsService.hosted", () => {
       findManyByIds: jest.fn().mockResolvedValue([]),
     } as unknown as jest.Mocked<TeamRepository>;
     draftRepo = {
+      draftPositions: jest.fn().mockResolvedValue(new Map()),
       findManyByIds: jest.fn().mockResolvedValue([]),
       findAllByTournaments: jest.fn().mockResolvedValue([]),
     } as unknown as jest.Mocked<DraftRepository>;
@@ -137,7 +138,7 @@ describe("MySeasonsService.hosted", () => {
       teamRepo,
       draftRepo,
       matchupRepo,
-      new SeasonRanksService(matchupRepo),
+      new SeasonRanksService(matchupRepo, draftRepo),
     );
   });
 

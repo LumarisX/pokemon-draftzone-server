@@ -59,7 +59,9 @@ describe("SeasonRanksService", () => {
       fingerprintsByStages: jest.fn().mockResolvedValue([]),
       findSeasonByStages: jest.fn().mockResolvedValue([]),
     } as unknown as jest.Mocked<LeagueMatchupRepository>;
-    service = new SeasonRanksService(repo);
+    service = new SeasonRanksService(repo, {
+      draftPositions: jest.fn().mockResolvedValue(new Map()),
+    } as never);
   });
 
   it("asks for nothing when there are no tournaments", async () => {

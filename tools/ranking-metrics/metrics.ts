@@ -161,7 +161,12 @@ async function seasonResults(
   tournament: PopulatedTournament,
 ): Promise<Map<string, TeamResult>> {
   const { standings, outcomes } = await computeTournamentOutcomes(
-    { stageRepo: t.stageRepo, teamRepo: t.teamRepo, matchupRepo: t.matchupRepo },
+    {
+      stageRepo: t.stageRepo,
+      teamRepo: t.teamRepo,
+      matchupRepo: t.matchupRepo,
+      draftRepo: t.draftRepo,
+    },
     tournament,
   );
   const outcomeOf = new Map(outcomes);

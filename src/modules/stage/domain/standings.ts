@@ -5,6 +5,7 @@ import { PopulatedTeam } from "@modules/team/team.repository";
 import { getName } from "@modules/data/domain/pokedex";
 import {
   DiffMode,
+  DraftPositions,
   ForfeitConfig,
   MatchOutcome,
   PlayedGame,
@@ -364,6 +365,7 @@ export async function calculateTeamStandings(
   matchups: PopulatedStageMatchup[],
   stage: StageDocument & { teams: PopulatedTeam[] },
   tournament: AxisTournament & ScoringTournament,
+  draftPositions: DraftPositions,
   options: { movement?: boolean } = {},
 ): Promise<{
   teamStandings: StandingsRow[];
@@ -430,6 +432,7 @@ export async function calculateTeamStandings(
         Array.from(standings.values()),
         games,
         rules.tiebreakers,
+        draftPositions,
       ),
       playedRounds,
     };
