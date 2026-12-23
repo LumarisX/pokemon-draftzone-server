@@ -1,6 +1,7 @@
 import { DraftCoreModule } from "@modules/draft/draft-core.module";
 import { LeagueMatchupModule } from "@modules/matchup/sub-modules/league-matchup/league-matchup.module";
 import { TeamModule } from "@modules/team/team.module";
+import { TournamentLogCoreModule } from "@modules/tournament-log/tournament-log-core.module";
 import { TierListModule } from "@modules/tier-list/tier-list.module";
 import { HostedTournamentCoreModule } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament-core.module";
 import { UserModule } from "@modules/user/user.module";
@@ -26,6 +27,7 @@ import { TournamentTradeService } from "./tournament-trade.service";
     TierListModule,
     HostedTournamentCoreModule,
     UserModule,
+    TournamentLogCoreModule,
   ],
   controllers: [
     StageController,

@@ -622,6 +622,65 @@ describe("TournamentBracketService", () => {
       expect(diff.updates[0]._id.toString()).toBe(matchupId.toString());
     });
 
+    it("drops a match's own deadline only when it moves to another round", async () => {
+      const first = buildRound("Round 1");
+      const second = buildRound("Round 2");
+      tournamentRepo.findBySlug.mockResolvedValue(
+        buildTournament({ rounds: [first, second], currentRoundIndex: 0 }),
+      );
+      const stage = buildStage();
+      stageRepo.findAllByTournament.mockResolvedValue([stage]);
+      const saved = [0, 1].map(() => ({
+        _id: new Types.ObjectId(),
+        stage: stage._id,
+        round: first._id,
+        deadline: new Date("2026-12-30T00:00:00Z"),
+        side1: { slot: { type: "seed", seed: 1 } },
+        side2: { slot: { type: "seed", seed: 2 } },
+        results: [],
+      }));
+      matchupRepo.findStructureByStages.mockResolvedValue(saved as any);
+
+      await update(
+        buildDto({
+          rounds: [first, second].map((round) => ({
+            _id: round._id.toString(),
+            name: round.name,
+          })),
+          stages: [
+            {
+              _id: stage._id.toString(),
+              key: "groups",
+              name: "Group A",
+              type: "round-robin",
+              seedGroups: [
+                {
+                  teamIds: [
+                    new Types.ObjectId().toString(),
+                    new Types.ObjectId().toString(),
+                  ],
+                  method: "manual",
+                },
+              ],
+            },
+          ],
+          matches: saved.map((match, index) => ({
+            _id: match._id.toString(),
+            key: `m${index}`,
+            stageKey: "groups",
+            roundIndex: index,
+            position: 0,
+            a: seedSlot(1),
+            b: seedSlot(2),
+          })),
+        } as Partial<UpdateTournamentBracketDto>),
+      );
+
+      const { updates } = matchupRepo.applyStructureDiff.mock.calls[0][0];
+      expect(updates[0].set).not.toHaveProperty("deadline");
+      expect(updates[1].set.deadline).toBeNull();
+    });
+
     it("refuses to remove a stage the payload still assigns matches to", async () => {
       const stage = buildStage({ name: "Doomed" });
       stageRepo.findAllByTournament.mockResolvedValue([stage]);

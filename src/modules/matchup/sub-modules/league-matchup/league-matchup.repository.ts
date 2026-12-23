@@ -172,7 +172,7 @@ export class LeagueMatchupRepository {
     return this.matchupModel
       .find({ stage: { $in: stageIds } })
       .select(
-        "stage slug round position label side1 side2 results",
+        "stage slug round position label deadline side1 side2 results",
       )
       .sort({ _id: 1 })
       .lean();
@@ -280,7 +280,7 @@ export class LeagueMatchupRepository {
         ],
       })
       .select(
-        "slug stage round winner forfeit scheduledDate side1.team side1.score side2.team side2.score results report.submittedAt",
+        "slug stage round winner forfeit advances scheduledDate deadline side1.team side1.score side2.team side2.score results report.submittedAt",
       )
       .sort({ _id: 1 })
       .exec();
@@ -389,7 +389,7 @@ export class LeagueMatchupRepository {
     return this.matchupModel
       .find({ stage: { $in: stageIds } })
       .select(
-        "slug stage round winner forfeit scheduledDate side1.team side1.score side2.team side2.score results.winner results.side1.score results.side2.score",
+        "slug stage round winner forfeit advances scheduledDate deadline side1.team side1.score side2.team side2.score results.winner results.side1.score results.side2.score",
       )
       .sort({ _id: 1 })
       .exec();

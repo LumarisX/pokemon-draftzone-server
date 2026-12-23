@@ -183,6 +183,18 @@ export class SetMatchupScheduleDto {
   scheduledDate!: string | null;
 }
 
+export class SetMatchupDeadlineDto {
+  @Transform(({ value }) => (value === "" ? null : value))
+  @ValidateIf((_, value) => value !== null)
+  @IsDateString()
+  deadline!: string | null;
+
+  @IsString()
+  @MaxLength(500)
+  @IsOptional()
+  reason?: string;
+}
+
 export class SetMatchupNotesDto {
   @IsString()
   @MaxLength(20000)

@@ -20,6 +20,7 @@ import { PopulatedTeam, TeamRepository } from "@modules/team/team.repository";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { assertCan, can } from "@modules/tournament/tournament-policy";
 import { assertWhen } from "@modules/tournament/tournament-phase";
+import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
 import { UserService } from "@modules/user/user.service";
 import { Injectable } from "@nestjs/common";
@@ -33,6 +34,7 @@ import {
   koOutsideGame,
   withKoCounts,
 } from "./domain/match-results";
+import { matchDeadline } from "./domain/match-deadline";
 import { rosterVisibilityFor } from "./domain/roster-visibility";
 import { MatchupViewer, toMatchupDetail } from "./domain/matchup-view";
 import { getRosterByRound } from "./domain/roster";
@@ -48,6 +50,7 @@ import {
 import {
   MatchResultDto,
   PokemonResultDto,
+  SetMatchupDeadlineDto,
   SetMatchupNotesDto,
   SetMatchupScheduleDto,
   SubmitMatchupReportDto,
@@ -68,6 +71,7 @@ export class StageService {
     private readonly transactions: TransactionRunner,
     private readonly teamRepo: TeamRepository,
     private readonly userService: UserService,
+    private readonly logWriter: TournamentLogWriter,
   ) {}
 
   private async rosterVisibility(
@@ -304,6 +308,7 @@ export class StageService {
       roster: rosterContext(tournament),
       canSeeRoster: await this.rosterVisibility(tournament, sub),
       roundIndex,
+      roundDeadline: roundDoc?.matchDeadline,
       forfeitGameDiff: tournament.forfeit.gameDiff,
       stage: {
         id: stageDoc._id.toString(),
@@ -344,6 +349,62 @@ export class StageService {
     return {
       message: dto.scheduledDate ? "Match time set" : "Match time cleared",
       scheduledDate: matchupDoc.scheduledDate?.toISOString() ?? null,
+    };
+  }
+
+  async setMatchupDeadline(
+    leagueSlug: string,
+    tournamentSlug: string,
+    matchupSlug: string,
+    sub: string,
+    dto: SetMatchupDeadlineDto,
+  ) {
+    const { stageDoc, tournament, matchupDoc } = await this.resolveMatchup(
+      leagueSlug,
+      tournamentSlug,
+      matchupSlug,
+      sub,
+    );
+    assertCan(tournament, sub, "manageResults");
+    assertWhen(tournament, "manage-schedule");
+    if (matchupDoc.winner)
+      throw new PDZError(ErrorCodes.MATCHUP.ALREADY_APPROVED, { matchupSlug });
+
+    const { roundDoc } = this.matchupRound(tournament, matchupDoc);
+    const before = matchDeadline(matchupDoc, roundDoc);
+    matchupDoc.deadline = dto.deadline ? new Date(dto.deadline) : undefined;
+    const after = matchDeadline(matchupDoc, roundDoc);
+
+    await this.transactions.run(async () => {
+      await matchupDoc.save();
+      if (before?.getTime() === after?.getTime()) return;
+      const name =
+        stageDoc.public === false
+          ? "a match in a hidden stage"
+          : `${matchupDoc.side1.team.teamName} vs ${matchupDoc.side2.team.teamName}`;
+      await this.logWriter.record(tournament, sub, {
+        type: "match.deadline",
+        summary: dto.deadline
+          ? `Set a new deadline for ${name}`
+          : `Put ${name} back on its round's deadline`,
+        target: { kind: "matchup", id: matchupDoc.slug, name },
+        details: {
+          changes: [
+            {
+              field: "deadline",
+              label: "Match deadline",
+              before: before?.toISOString() ?? null,
+              after: after?.toISOString() ?? null,
+            },
+          ],
+        },
+        reason: dto.reason?.trim() || undefined,
+      });
+    });
+
+    return {
+      message: dto.deadline ? "Deadline changed" : "Deadline reset",
+      deadline: after?.toISOString() ?? null,
     };
   }
 

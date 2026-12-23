@@ -14,6 +14,7 @@ import {
 import { Throttle } from "@nestjs/throttler";
 import {
   SetMatchupAdvancementDto,
+  SetMatchupDeadlineDto,
   SetMatchupNotesDto,
   SetMatchupScheduleDto,
   ReviewMatchupReportDto,
@@ -69,6 +70,24 @@ export class TournamentMatchupController {
     @Body() body: SetMatchupScheduleDto,
   ) {
     return this.stageService.setMatchupSchedule(
+      leagueSlug,
+      tournamentSlug,
+      matchupSlug,
+      sub,
+      body,
+    );
+  }
+
+  @Post(":matchupSlug/deadline")
+  @UseGuards(JwtAuthGuard)
+  async setMatchupDeadline(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @Param("matchupSlug") matchupSlug: string,
+    @User() sub: string,
+    @Body() body: SetMatchupDeadlineDto,
+  ) {
+    return this.stageService.setMatchupDeadline(
       leagueSlug,
       tournamentSlug,
       matchupSlug,

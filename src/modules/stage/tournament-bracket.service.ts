@@ -10,6 +10,7 @@ import { assertCan, can } from "@modules/tournament/tournament-policy";
 import { Injectable } from "@nestjs/common";
 import { isValidObjectId, Types } from "mongoose";
 import { BracketAdvancementService } from "./bracket-advancement.service";
+import { deadlineView } from "./domain/match-deadline";
 import { BracketSlotInput } from "./domain/bracket";
 import { summarizeSeeding } from "./domain/bracket-view";
 import {
@@ -186,6 +187,10 @@ export class TournamentBracketService {
         ),
     );
 
+    const roundById = new Map(
+      tournament.rounds.map((round) => [round._id.toString(), round]),
+    );
+
     return {
       rounds: tournament.rounds.map((round) => ({
         _id: round._id.toString(),
@@ -246,6 +251,10 @@ export class TournamentBracketService {
         advances: matchup.advances ?? null,
         score: this.seriesScore(matchup, tournament.forfeit?.gameDiff ?? 0),
         scheduledDate: matchup.scheduledDate?.toISOString() ?? null,
+        ...deadlineView(
+          matchup,
+          roundById.get(matchup.round?.toString() ?? ""),
+        ),
         replay: matchup.results?.[0]?.replay,
         replays: (matchup.results ?? [])
           .map((result) => result.replay)
@@ -513,6 +522,9 @@ export class TournamentBracketService {
         _id,
         set: {
           ...placement,
+          ...(prior.deadline && !prior.round?.equals(placement.round)
+            ? { deadline: null }
+            : {}),
           "side1.slot": sides[0].slot,
           "side2.slot": sides[1].slot,
           ...(sides[0].fixed || sides[0].team

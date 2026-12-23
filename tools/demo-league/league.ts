@@ -168,15 +168,15 @@ export const DEMO_RULES = [
   },
   {
     title: "Matches",
-    body: "One best-of-one match a week on Pokémon Showdown. Bring 6 of your 8 Pokémon. Find a time with your opponent before the week ends.",
+    body: "One best-of-one match a round on Pokémon Showdown. Bring 6 of your 8 Pokémon. Find a time with your opponent before the round's deadline.",
   },
   {
     title: "Playoffs",
-    body: "The top 4 teams after week 7 make the playoffs. First plays fourth and second plays third.",
+    body: "The top 4 teams after round 7 make the playoffs. First plays fourth and second plays third.",
   },
   {
     title: "Trades",
-    body: "Teams can trade until week 7. An organizer approves every trade, and it takes effect the following week.",
+    body: "Teams can trade until round 7. An organizer approves every trade, and it takes effect the following round.",
   },
 ];
 

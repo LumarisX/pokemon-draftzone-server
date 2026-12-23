@@ -68,7 +68,11 @@ type ApplicationTally = ById<{
 }>;
 
 type RoundTally = {
-  _id: { stage: Types.ObjectId; round?: Types.ObjectId | null };
+  _id: {
+    stage: Types.ObjectId;
+    round?: Types.ObjectId | null;
+    deadline?: Date | null;
+  };
   total: number;
   played: number;
   open: number;
@@ -338,7 +342,7 @@ export class AdminLeagueRepository {
         .aggregate<RoundTally>([
           {
             $group: {
-              _id: { stage: "$stage", round: "$round" },
+              _id: { stage: "$stage", round: "$round", deadline: "$deadline" },
               total: { $sum: 1 },
               played: countWhen(played),
               open: countWhen({
@@ -366,9 +370,9 @@ export class AdminLeagueRepository {
         late: 0,
         lastPlayedAt: null,
       };
-      const deadline = row._id.round
-        ? deadlines.get(row._id.round.toString())
-        : null;
+      const deadline =
+        row._id.deadline ??
+        (row._id.round ? deadlines.get(row._id.round.toString()) : null);
       tally.total += row.total;
       tally.played += row.played;
       if (deadline && deadline < now) tally.late += row.open;

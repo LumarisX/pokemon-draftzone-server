@@ -14,6 +14,7 @@ export const TOURNAMENT_LOG_TAGS = {
   "sign-ups": { label: "Sign-Ups" },
   teams: { label: "Teams" },
   pools: { label: "Pools" },
+  matches: { label: "Matches" },
 } as const satisfies Record<string, { label: string; attention?: true }>;
 
 export type TournamentLogTag = keyof typeof TOURNAMENT_LOG_TAGS;
@@ -41,6 +42,7 @@ export const TYPE_TAGS: Record<TournamentLogType, readonly TournamentLogTag[]> =
   "pool.created": ["pools"],
   "pool.deleted": ["pools"],
   "pool.changed": ["pools"],
+  "match.deadline": ["matches"],
 };
 
 export const LOG_AUDIENCES = ["public", "coach", "organizer"] as const;
@@ -60,6 +62,7 @@ export const TYPE_AUDIENCE: Record<TournamentLogType, LogAudience> = {
   "pool.created": "public",
   "pool.deleted": "public",
   "pool.changed": "public",
+  "match.deadline": "coach",
   "signup.approved": "coach",
   "team.coach-replaced": "coach",
   "team.removed": "coach",

@@ -1,3 +1,4 @@
+import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
 import { TransactionRunner } from "@core/database/transaction-runner";
 import { ErrorCodes } from "@core/pdz-error-codes";
 import mongoose, { Types } from "mongoose";
@@ -71,8 +72,10 @@ describe("StageService", () => {
   let teamRepo: jest.Mocked<TeamRepository>;
   let service: StageService;
   let transactionLog: string[];
+  let logWriter: { record: jest.Mock };
 
   beforeEach(() => {
+    logWriter = { record: jest.fn().mockResolvedValue(undefined) };
     transactionLog = [];
     teamRepo = {
       isCoachSeatedInTournament: jest.fn().mockResolvedValue(false),
@@ -125,6 +128,7 @@ describe("StageService", () => {
             new Map(ids.map((id) => [id, `Name of ${id}`])),
         ),
       } as unknown as UserService,
+      logWriter as unknown as TournamentLogWriter,
     );
 
     mockedGetRosterByRound.mockReturnValue([]);
@@ -1049,6 +1053,96 @@ describe("StageService", () => {
           { scheduledDate: WHEN },
         ),
       ).rejects.toThrow();
+    });
+  });
+
+  describe("setMatchupDeadline", () => {
+    const TOURNAMENT_ID = new Types.ObjectId();
+    const ROUND_ID = new Types.ObjectId();
+    const ROUND_DEADLINE = new Date("2026-09-06T02:00:00.000Z");
+    const LATER = "2026-09-09T02:00:00.000Z";
+
+    function setup(extra: Record<string, unknown> = {}, publicStage = true) {
+      const tournament = buildTournament({
+        id: TOURNAMENT_ID.toString(),
+        owner: "auth0|owner",
+        phase: "matches",
+        rounds: [
+          { _id: ROUND_ID, name: "Round 1", matchDeadline: ROUND_DEADLINE },
+        ],
+      });
+      hostedTournamentRepo.findBySlug.mockResolvedValue(tournament);
+      hostedTournamentRepo.findById.mockResolvedValue(tournament);
+      const matchup = {
+        _id: new Types.ObjectId(),
+        slug: "match-1",
+        stage: new Types.ObjectId(),
+        round: ROUND_ID,
+        results: [],
+        side1: {
+          team: buildTeam({
+            teamName: "Rockets",
+            coach: { _id: new Types.ObjectId(), auth0Id: "auth0|coach-1" },
+          }),
+        },
+        side2: { team: buildTeam({ teamName: "Aqua" }) },
+        save: jest.fn().mockResolvedValue(undefined),
+        ...extra,
+      } as any;
+      matchupRepo.findBySlugPopulated.mockResolvedValue(matchup);
+      stageRepo.findByIdOrNull.mockResolvedValue({
+        ...buildStage({ tournamentId: TOURNAMENT_ID }),
+        public: publicStage,
+      } as any);
+      return matchup;
+    }
+
+    const set = (deadline: string | null, sub = "auth0|owner") =>
+      service.setMatchupDeadline("league-1", "tournament-1", "match-1", sub, {
+        deadline,
+        reason: " Hospital visit ",
+      });
+
+    it("gives one match its own deadline and logs it with the note", async () => {
+      const matchup = setup();
+      expect((await set(LATER)).deadline).toBe(LATER);
+      expect(matchup.deadline).toEqual(new Date(LATER));
+      expect(matchup.save).toHaveBeenCalled();
+      expect(logWriter.record).toHaveBeenCalledWith(
+        expect.anything(),
+        "auth0|owner",
+        expect.objectContaining({
+          type: "match.deadline",
+          summary: "Set a new deadline for Rockets vs Aqua",
+          reason: "Hospital visit",
+        }),
+      );
+    });
+
+    it("goes back to the round's deadline on null", async () => {
+      const matchup = setup({ deadline: new Date(LATER) });
+      expect((await set(null)).deadline).toBe(ROUND_DEADLINE.toISOString());
+      expect(matchup.deadline).toBeUndefined();
+    });
+
+    it("does not name the teams of a hidden stage in the log", async () => {
+      setup({}, false);
+      await set(LATER);
+      expect(JSON.stringify(logWriter.record.mock.calls[0][2])).not.toContain(
+        "Rockets",
+      );
+    });
+
+    it("refuses the match's own coach", async () => {
+      const matchup = setup();
+      await expect(set(LATER, "auth0|coach-1")).rejects.toThrow();
+      expect(matchup.save).not.toHaveBeenCalled();
+    });
+
+    it("refuses a match that already has a result", async () => {
+      const matchup = setup({ winner: "side1" });
+      await expect(set(LATER)).rejects.toThrow();
+      expect(matchup.save).not.toHaveBeenCalled();
     });
   });
 

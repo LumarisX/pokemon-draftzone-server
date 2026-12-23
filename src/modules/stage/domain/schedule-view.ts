@@ -1,6 +1,7 @@
 import { copyKos } from "@modules/matchup/domain/kos";
 import { MatchResultEntity } from "@modules/matchup/sub-modules/league-matchup/league-matchup.schema";
 import { MatchupAdvancement, Walkover } from "./advancement";
+import { deadlineView } from "./match-deadline";
 import { MatchLabel } from "./match-labels";
 import { getRosterByRound } from "./roster";
 import { RosterVisibility } from "./roster-visibility";
@@ -11,6 +12,7 @@ export interface ScheduleViewOptions {
   roster: RosterContext;
   canSeeRoster: RosterVisibility;
   roundIndex: number;
+  roundDeadline?: Date | null;
   forfeitGameDiff: number;
   keepUnresolvedOpponent?: boolean;
   matchLabels?: Map<string, MatchLabel>;
@@ -146,6 +148,7 @@ export function toScheduleMatchup(
     slug: matchup.slug,
     label: options.matchLabels?.get(matchup._id.toString())?.label,
     scheduledDate: matchup.scheduledDate ?? null,
+    ...deadlineView(matchup, { matchDeadline: options.roundDeadline }),
     team1: side("side1"),
     team2: side("side2"),
     matches: matchResultsView(matchup.results),

@@ -1,3 +1,4 @@
+import { matchDeadline } from "@modules/stage/domain/match-deadline";
 import { StandingResult } from "@modules/stage/domain/standings";
 import { TournamentPhase } from "@modules/tournament/tournament-phase";
 
@@ -31,6 +32,7 @@ export type EntryMatchup = {
   round?: { equals(other: unknown): boolean } | null;
   winner?: string | null;
   scheduledDate?: Date | null;
+  deadline?: Date | null;
   report?: { submittedAt?: Date | null } | null;
   side1: { team?: EntryTeam | null };
   side2: { team?: EntryTeam | null };
@@ -120,7 +122,7 @@ export function awaitingScoresFor(
   return openFor(matchups, teamId)
     .flatMap(({ matchup, opponent }) => {
       const round = roundOf(matchup, rounds);
-      const when = matchup.scheduledDate ?? round?.matchDeadline ?? null;
+      const when = matchup.scheduledDate ?? matchDeadline(matchup, round);
       if (!when || when.getTime() > now) return [];
       return [
         {
@@ -164,7 +166,7 @@ export function nextMatchFor(
   if (!pick) return null;
 
   const round = rounds[roundIndex(pick.matchup)];
-  const when = pick.matchup.scheduledDate ?? round?.matchDeadline ?? null;
+  const when = pick.matchup.scheduledDate ?? matchDeadline(pick.matchup, round);
   return {
     round: round?.name ?? "Next Match",
     matchupSlug: pick.matchup.slug,

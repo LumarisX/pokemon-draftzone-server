@@ -353,7 +353,7 @@ export function buildStage(
     _id: roundId(stage, index + 1),
     name:
       index < REGULAR_WEEKS
-        ? `Week ${index + 1}`
+        ? `Round ${index + 1}`
         : index === REGULAR_WEEKS
           ? "Semifinals"
           : "Final",

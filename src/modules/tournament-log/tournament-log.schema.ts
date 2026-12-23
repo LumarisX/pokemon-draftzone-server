@@ -24,6 +24,7 @@ export const TOURNAMENT_LOG_TYPES = [
   "pool.created",
   "pool.deleted",
   "pool.changed",
+  "match.deadline",
 ] as const;
 
 export type TournamentLogType = (typeof TOURNAMENT_LOG_TYPES)[number];

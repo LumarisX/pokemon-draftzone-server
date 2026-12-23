@@ -202,7 +202,7 @@ export class TournamentTradeService {
 
       if (tournament.rounds.length === 0)
         throw new PDZError(ErrorCodes.STAGE.INVALID_TRADE, {
-          reason: "Trades open once the schedule has weeks.",
+          reason: "Trades open once the schedule has rounds.",
         });
       if (dto.roundIndex < 0 || dto.roundIndex >= tournament.rounds.length)
         throw new PDZError(ErrorCodes.STAGE.INVALID_TRADE, {

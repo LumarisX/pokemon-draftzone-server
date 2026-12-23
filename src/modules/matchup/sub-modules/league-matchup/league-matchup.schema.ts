@@ -214,6 +214,9 @@ export class LeagueMatchupEntity {
   @Prop()
   scheduledDate?: Date;
 
+  @Prop({ type: Date })
+  deadline?: Date | null;
+
   @Prop()
   playedAt?: Date;
 

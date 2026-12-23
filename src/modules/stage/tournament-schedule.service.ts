@@ -149,6 +149,7 @@ export class TournamentScheduleService {
                 roster,
                 canSeeRoster,
                 roundIndex,
+                roundDeadline: round.matchDeadline,
                 forfeitGameDiff: tournament.forfeit.gameDiff,
                 keepUnresolvedOpponent: hasTeamFilter,
                 matchLabels,
