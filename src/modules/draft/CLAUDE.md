@@ -10,7 +10,9 @@ minimum but can't afford another pick is `done`, not stuck, and its turns pass. 
 pick itself into being stuck, so it only gets there when others take what it needed; the
 pick that does it posts a Discord heads-up (`flagNewlyStuck`) so organizers can fix it
 before the turn arrives (owner, 12-07). Play refuses when a new team couldn't afford a legal
-roster (`newTeamProblem`).
+roster (`newTeamProblem`). With the tournament's `enforceBudget` or `enforceTierLimits` off,
+`planRoster` ignores that rule everywhere, so it never blocks a pick, a start or a turn;
+totals and tier counts are still reported.
 
 **Make-up picks** (2026-12-07): the pool completes when its turn order runs out (or an
 organizer finishes it), even with picks owed. No pool is ever reopened. In a completed
@@ -42,5 +44,11 @@ queued auto-pick never do. With `draftClock.penaltyWearsOff`, a pick the team's 
 or queue makes on its turn takes one off; catch-up and organizer picks don't. Organizers set
 a team's count with `POST teams/:teamId/skips`, which restarts that team's clock if it is
 on it. Plan for pause hours and the time bank: client `docs/draft-timer-plan.md`.
+
+**No clock, or a clock that waits** (2026-12-23): `draftClock.mode: "none"` turns every pool's
+clock off; ask `clockIsOff(rules, draft)`, never `draft.noTimer` alone. With
+`draftClock.onTimeout: "wait"`, time running out adds no skip: `skipCurrentPick` marks the
+turn held (`draft.timeUpFor` equals `skipTime`, read through `isTurnHeld`), posts once and
+leaves the turn open for the coach's pick or an organizer's skip. A held turn has no jobs.
 
 `npm run sim:draft` exercises all of this end to end; see `tools/CLAUDE.md`.

@@ -37,6 +37,7 @@ function buildTournament(overrides: Record<string, unknown> = {}) {
     staff: [],
     tierList: buildTierList(),
     draftCount: new DraftCount({ min: 1, max: 2 }),
+    draftClock: { mode: "turn" },
     ...overrides,
   } as any;
 }

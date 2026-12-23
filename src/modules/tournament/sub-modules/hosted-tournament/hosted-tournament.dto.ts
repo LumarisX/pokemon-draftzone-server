@@ -17,6 +17,8 @@ import {
   PauseMode,
   SKIP_PENALTIES,
   SkipPenalty,
+  TIMEOUT_ACTIONS,
+  TimeoutAction,
 } from "@modules/draft/domain/draft-clock";
 import { TIME_OF_DAY } from "@modules/draft/domain/clock";
 import {
@@ -526,6 +528,10 @@ export class TournamentDraftClockDto {
   @IsOptional()
   mode?: ClockMode;
 
+  @IsIn(TIMEOUT_ACTIONS)
+  @IsOptional()
+  onTimeout?: TimeoutAction;
+
   @IsIn(SKIP_PENALTIES)
   @IsOptional()
   skipPenalty?: SkipPenalty;
@@ -627,6 +633,14 @@ export class UpdateHostedTournamentSettingsDto {
   @Max(100000)
   @IsOptional()
   pointTotal?: number | null;
+
+  @IsBoolean()
+  @IsOptional()
+  enforceBudget?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  enforceTierLimits?: boolean;
 
   @IsInt()
   @Min(1)

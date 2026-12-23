@@ -242,6 +242,62 @@ describe("planAfterPick", () => {
     });
   });
 
+  it("ignores the budget when it is not enforced", () => {
+    const tournament = buildTournament(tieredList([{ name: "S", cost: 5, count: 2 }]), {
+      pointTotal: 0,
+      enforceBudget: false,
+    });
+
+    expect(planAfterPick(tournament, buildDraft(), buildTeam(), { pokemonId: "s0" })).toEqual({
+      feasible: true,
+    });
+    expect(newTeamProblem(tournament)).toBeNull();
+  });
+
+  it("ignores tier limits when they are not enforced, but keeps the budget", () => {
+    const tournament = buildTournament(
+      tieredList([
+        { name: "S", cost: 5, count: 3 },
+        { name: "A", cost: 1, count: 1 },
+      ]),
+      {
+        draftCount: new DraftCount({ min: 1, max: 2 }),
+        pointTotal: 10,
+        enforceTierLimits: false,
+        tierRequirements: [
+          { tierId: tierId("S"), required: 0, max: 1 },
+          { tierId: tierId("A"), required: 1 },
+        ],
+      },
+    );
+    const team = buildTeam({ pickLog: picks("s0") });
+
+    expect(planAfterPick(tournament, buildDraft(), team, { pokemonId: "s1" })).toEqual({
+      feasible: true,
+    });
+    expect(
+      planAfterPick({ ...tournament, pointTotal: 9 }, buildDraft(), team, { pokemonId: "s1" })
+        .feasible,
+    ).toBe(false);
+  });
+
+  it("treats a tier with no cost as free, even with a budget", () => {
+    const tournament = buildTournament(
+      buildTierList({
+        tiers: [
+          new Tier({ id: tierId("S"), name: "S" }),
+          new Tier({ id: tierId("A"), name: "A", cost: 5 }),
+        ],
+      }),
+      { pointTotal: 0 },
+    );
+
+    expect(
+      planAfterPick(tournament, buildDraft(), buildTeam(), { pokemonId: "pikachu" }),
+    ).toEqual({ feasible: true });
+    expect(tournament.tierList.getPokemonCost("pikachu")).toBe(0);
+  });
+
   it("fills an all-free roster of exactly 11 with tier minimums", () => {
     const tournament = buildTournament(
       tieredList([

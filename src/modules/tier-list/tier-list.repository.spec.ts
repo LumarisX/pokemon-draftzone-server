@@ -276,7 +276,7 @@ describe("previewOf", () => {
     cost,
     pokemon: roster.slice(0, count),
   });
-  const costs = (tiers: { cost: number }[]) => tiers.map(({ cost }) => cost);
+  const costs = (tiers: { cost?: number }[]) => tiers.map(({ cost }) => cost);
 
   it("shows the five priciest tiers", () => {
     const tiers = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((cost) => tier(cost, 4));

@@ -1645,6 +1645,98 @@ describe("DraftEngineService", () => {
     });
   });
 
+  describe("a clock that waits", () => {
+    function waiting() {
+      const team = buildTeam({ skipCount: 0 });
+      teamRepo.findByIdOrNull.mockResolvedValue(team);
+      const tournament = buildTournament({
+        draftCount: new DraftCount({ min: 1, max: 2 }),
+        draftClock: draftClockRules({ onTimeout: "wait", penaltyWearsOff: true }),
+      });
+      const skipTime = new Date(Date.now() - 1000);
+      const draft = buildDraft({
+        teams: [team],
+        counter: 0,
+        skipTime,
+        channelId: "channel-1",
+      });
+      fakeDraftModel.findOneAndUpdate.mockImplementation(() => ({
+        lean: () => ({
+          exec: async () => ({
+            counter: draft.counter,
+            status: draft.status,
+            skipTime: draft.skipTime,
+            timeUpFor: draft.timeUpFor,
+          }),
+        }),
+      }));
+      return { team, tournament, draft, skipTime };
+    }
+
+    it("holds the turn and says so once when time runs out", async () => {
+      const { team, tournament, draft, skipTime } = waiting();
+
+      await expect(
+        engine.skipCurrentPick(tournament, draft, "clock", { counter: 0, skipTime }),
+      ).resolves.toBe("waiting");
+      await expect(
+        engine.skipCurrentPick(tournament, draft, "clock", { counter: 0, skipTime }),
+      ).resolves.toBe("stale");
+
+      expect(draft.counter).toBe(0);
+      expect(team.skipCount).toBe(0);
+      expect(draftEvents.emitDraftSkip).not.toHaveBeenCalled();
+      expect(discordService.sendMessage).toHaveBeenCalledTimes(1);
+      expect(discordService.sendMessage).toHaveBeenCalledWith("channel-1", {
+        content: "Team Rocket (Ash) is out of time. The draft is waiting for their pick.",
+      });
+    });
+
+    it("takes a late pick without wearing off a skip", async () => {
+      const { team, tournament, draft } = waiting();
+      team.skipCount = 1;
+      await engine.skipCurrentPick(tournament, draft, "clock");
+
+      await engine.draftPokemon(tournament, draft, team, { pokemonId: "pikachu" });
+
+      expect(team.pickLog).toHaveLength(1);
+      expect(team.skipCount).toBe(1);
+    });
+
+    it("still lets an organizer skip the held turn", async () => {
+      const { tournament, draft } = waiting();
+      await engine.skipCurrentPick(tournament, draft, "clock");
+
+      await expect(
+        engine.skipCurrentPick(tournament, draft, "organizer"),
+      ).resolves.toBe("skipped");
+      expect(draft.counter).toBe(1);
+    });
+
+    it("stays held through a pause and is not restarted with the server", async () => {
+      const { tournament, draft } = waiting();
+      await engine.skipCurrentPick(tournament, draft, "clock");
+
+      await engine.setDraftState(tournament, draft, "pause");
+      await engine.setDraftState(tournament, draft, "play");
+      const held = draft.skipTime;
+      expect(held.getTime()).toBe(draft.timeUpFor.getTime());
+
+      await engine.restartClock(tournament, draft);
+      expect(draft.skipTime).toBe(held);
+    });
+
+    it("gives a held turn time again when an organizer sets the clock", async () => {
+      const { tournament, draft } = waiting();
+      await engine.skipCurrentPick(tournament, draft, "clock");
+
+      await engine.setTimeLeft(tournament, draft, 600);
+
+      expect(draft.skipTime.getTime()).toBeGreaterThan(Date.now());
+      expect(draft.skipTime.getTime()).not.toBe(draft.timeUpFor.getTime());
+    });
+  });
+
   describe("penalty wear-off", () => {
     function setUp(options: {
       wearsOff: boolean;
@@ -2383,20 +2475,43 @@ describe("DraftEngineService", () => {
   });
 
   describe("setDraftState", () => {
-    it("play: refuses to start while a tier has no cost", async () => {
+    it("play: starts with a tier that has no cost, even with a budget", async () => {
       const tierList = buildTierList({
         tiers: [
           new Tier({ id: tierId("S"), name: "S", cost: 10 }),
-          new Tier({ id: tierId("X"), name: "Banned", cost: undefined as unknown as number }),
+          new Tier({ id: tierId("A"), name: "A" }),
         ],
       });
       const draft = buildDraft({ teams: [buildTeam()], status: "PAUSED", counter: 0 });
 
-      await expect(
-        engine.setDraftState(buildTournament({ tierList }), draft, "play"),
-      ).rejects.toThrow('No cost is set for "Banned". Set one on the tier list before starting.');
-      expect(draft.status).toBe("PAUSED");
-      expect(draft.save).not.toHaveBeenCalled();
+      await engine.setDraftState(
+        buildTournament({ tierList, pointTotal: 5 }),
+        draft,
+        "play",
+      );
+
+      expect(draft.status).toBe("IN_PROGRESS");
+    });
+
+    it("play: runs with no deadline when the tournament has no timer", async () => {
+      const draft = buildDraft({
+        teams: [buildTeam()],
+        status: "PAUSED",
+        counter: 0,
+        noTimer: false,
+      });
+
+      await engine.setDraftState(
+        buildTournament({ draftClock: draftClockRules({ mode: "none" }) }),
+        draft,
+        "play",
+      );
+
+      expect(draft.status).toBe("IN_PROGRESS");
+      expect(draft.skipTime).toBeUndefined();
+      expect(draftEvents.emitDraftStatus).toHaveBeenCalledWith(
+        expect.objectContaining({ noTimer: true }),
+      );
     });
 
     it("play: starts when tiers are free or give points back", async () => {

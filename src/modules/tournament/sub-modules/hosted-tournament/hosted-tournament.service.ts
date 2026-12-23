@@ -2442,6 +2442,10 @@ export class HostedTournamentService {
       update["standingsRules.tiebreakers"] = dto.standingsRules.tiebreakers;
     if (dto.draftCount !== undefined) update["draftCount"] = dto.draftCount;
     if (dto.pointTotal !== undefined) update["pointTotal"] = dto.pointTotal;
+    if (dto.enforceBudget !== undefined)
+      update["enforceBudget"] = dto.enforceBudget;
+    if (dto.enforceTierLimits !== undefined)
+      update["enforceTierLimits"] = dto.enforceTierLimits;
     if (dto.maxTeams !== undefined) update["maxTeams"] = dto.maxTeams;
     if (dto.signUpQuestions !== undefined)
       update["signUpQuestions"] = dto.signUpQuestions.map((question) => ({

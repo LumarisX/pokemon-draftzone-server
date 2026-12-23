@@ -7,6 +7,8 @@ import {
   PauseMode,
   SKIP_PENALTIES,
   SkipPenalty,
+  TIMEOUT_ACTIONS,
+  TimeoutAction,
 } from "@modules/draft/domain/draft-clock";
 import { LeagueEntity } from "@modules/league/league.schema";
 import { TIEBREAKERS, Tiebreaker } from "@modules/stage/domain/scoring";
@@ -382,6 +384,9 @@ export class TournamentDraftClockEntity {
   @Prop({ type: String, enum: CLOCK_MODES, default: "turn" })
   mode!: ClockMode;
 
+  @Prop({ type: String, enum: TIMEOUT_ACTIONS, default: "skip" })
+  onTimeout!: TimeoutAction;
+
   @Prop({ type: String, enum: SKIP_PENALTIES, default: DEFAULT_SKIP_PENALTY })
   skipPenalty!: SkipPenalty;
 
@@ -493,6 +498,12 @@ export class HostedTournamentEntity {
 
   @Prop()
   pointTotal?: number;
+
+  @Prop({ type: Boolean })
+  enforceBudget?: boolean;
+
+  @Prop({ type: Boolean })
+  enforceTierLimits?: boolean;
 
   @Prop()
   maxTeams?: number;

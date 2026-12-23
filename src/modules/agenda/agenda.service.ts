@@ -11,6 +11,7 @@ import {
 } from "@modules/draft/draft.repository";
 import { DraftDocument } from "@modules/draft/draft.schema";
 import { ClockInterval, wallTimeBefore } from "@modules/draft/domain/clock";
+import { isTurnHeld } from "@modules/draft/domain/draft-clock";
 import { DiscordService } from "@modules/discord/discord.service";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { TierListRepository } from "@modules/tier-list/tier-list.repository";
@@ -151,7 +152,7 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     this.sweeping = true;
     try {
       const running = (await this.draftRepo.findRunningTimed()).filter(
-        (draft) => !!draft.skipTime,
+        (draft) => !!draft.skipTime && !isTurnHeld(draft),
       );
       if (!running.length) return 0;
 
@@ -486,7 +487,10 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     const skipTime = draft.skipTime;
 
     const timerRunning =
-      draft.status === "IN_PROGRESS" && !draft.noTimer && !!skipTime;
+      draft.status === "IN_PROGRESS" &&
+      !draft.noTimer &&
+      !!skipTime &&
+      !isTurnHeld(draft);
     if (!timerRunning || !skipTime) {
       this.logger.log(
         `resumeSkipPick clearing jobs for draft ${draftId} (status=${draft.status}, noTimer=${draft.noTimer}, skipTime=${skipTime?.toISOString() ?? "none"})`,
@@ -536,7 +540,9 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
   private async reconcileDraftJobs() {
     try {
       const now = Date.now();
-      const running = await this.draftRepo.findRunningTimed();
+      const running = (await this.draftRepo.findRunningTimed()).filter(
+        (draft) => !isTurnHeld(draft),
+      );
       const onTime = running.filter(
         (draft) => !!draft.skipTime && draft.skipTime.getTime() > now,
       );

@@ -59,7 +59,7 @@ export type TierListSummary = {
 
 export type PreviewTier = {
   name: string;
-  cost: number;
+  cost?: number;
   pokemon: { id: string; name: string }[];
 };
 
@@ -143,7 +143,7 @@ type PokemonSummary = {
   pokemonCount: number;
 };
 
-type StoredTier = { name: string; cost: number; pokemon: string[] };
+type StoredTier = { name: string; cost?: number; pokemon: string[] };
 
 type BrowseRow = Record<string, unknown> & {
   _pokemonCount: number;
@@ -172,7 +172,9 @@ export function previewOf(tiers: StoredTier[], rulesetId: string): PreviewTier[]
 }
 
 export function summarizePokemon(tierList: TierList): PokemonSummary {
-  const topTier = [...tierList.tiers].sort((a, b) => b.cost - a.cost)[0];
+  const topTier = [...tierList.tiers].sort(
+    (a, b) => (b.cost ?? 0) - (a.cost ?? 0),
+  )[0];
   const listed = [...tierList.pokemon.entries()].filter(
     ([, entry]) => entry.tierId && !entry.banned,
   );
@@ -199,7 +201,12 @@ const BROWSE_SUMMARY_STAGES: PipelineStage[] = [
               {
                 $or: [
                   { $eq: ["$$value", null] },
-                  { $gt: ["$$this.cost", "$$value.cost"] },
+                  {
+                    $gt: [
+                      { $ifNull: ["$$this.cost", 0] },
+                      { $ifNull: ["$$value.cost", 0] },
+                    ],
+                  },
                 ],
               },
               "$$this",

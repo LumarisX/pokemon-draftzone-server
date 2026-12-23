@@ -65,18 +65,18 @@ export class TierListPokemon {
 export class Tier {
   id: string;
   name: string;
-  cost: number;
+  cost?: number;
   color?: string;
 
   constructor(props: {
     id: string;
     name: string;
-    cost: number;
+    cost?: number | null;
     color?: string;
   }) {
     this.id = props.id;
     this.name = props.name;
-    this.cost = props.cost;
+    this.cost = props.cost ?? undefined;
     this.color = props.color;
   }
 }
@@ -108,7 +108,7 @@ export type ClientTierPokemonInput = {
 export type ClientTierInput = {
   id?: string;
   name: string;
-  cost: number;
+  cost?: number | null;
   pokemon: ClientTierPokemonInput[];
 };
 
@@ -243,7 +243,8 @@ export class TierList {
       if (addon) return addon.cost;
     }
 
-    return this.getTierById(pokemon.tierId)?.cost;
+    const tier = this.getTierById(pokemon.tierId);
+    return tier && (tier.cost ?? 0);
   }
 
   getPokemonIds(): string[] {

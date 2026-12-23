@@ -31,8 +31,11 @@ export const DEFAULT_PAUSE_HOURS: PauseHours = {
   end: "08:00",
 };
 
-export const CLOCK_MODES = ["turn", "bank"] as const;
+export const CLOCK_MODES = ["turn", "bank", "none"] as const;
 export type ClockMode = (typeof CLOCK_MODES)[number];
+
+export const TIMEOUT_ACTIONS = ["skip", "wait"] as const;
+export type TimeoutAction = (typeof TIMEOUT_ACTIONS)[number];
 
 export const MAX_BANK_SECONDS = 30 * 24 * 60 * 60;
 
@@ -54,6 +57,7 @@ export const DEFAULT_BANK: BankRules = { start: 60 * 60, perPick: 0 };
 
 export type DraftClockRules = {
   mode: ClockMode;
+  onTimeout: TimeoutAction;
   skipPenalty: SkipPenalty;
   penaltyWearsOff: boolean;
   pauseHours: PauseHours;
@@ -74,11 +78,29 @@ export function draftClockRules(
     mode: CLOCK_MODES.includes(stored?.mode as ClockMode)
       ? (stored!.mode as ClockMode)
       : "turn",
+    onTimeout: stored?.onTimeout === "wait" ? "wait" : "skip",
     skipPenalty: stored?.skipPenalty ?? DEFAULT_SKIP_PENALTY,
     penaltyWearsOff: stored?.penaltyWearsOff === true,
     pauseHours: pauseHoursRule(stored?.pauseHours),
     bank: bankRule(stored?.bank),
   };
+}
+
+export function clockIsOff(
+  rules: Pick<DraftClockRules, "mode">,
+  pool: { noTimer?: boolean },
+): boolean {
+  return rules.mode === "none" || !!pool.noTimer;
+}
+
+export function isTurnHeld(draft: {
+  skipTime?: Date;
+  timeUpFor?: Date;
+}): boolean {
+  if (!draft.skipTime || !draft.timeUpFor) return false;
+  return (
+    new Date(draft.skipTime).getTime() === new Date(draft.timeUpFor).getTime()
+  );
 }
 
 function wholeSeconds(value: unknown, min: number): number | undefined {
@@ -144,6 +166,7 @@ export function mergeDraftClock(
     : current.pauseHours;
   return {
     mode: change?.mode ?? current.mode,
+    onTimeout: change?.onTimeout ?? current.onTimeout,
     skipPenalty: change?.skipPenalty ?? current.skipPenalty,
     penaltyWearsOff: change?.penaltyWearsOff ?? current.penaltyWearsOff,
     pauseHours,

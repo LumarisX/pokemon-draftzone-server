@@ -42,7 +42,9 @@ import {
 } from "./domain/clock";
 import {
   bankTurnSeconds,
+  clockIsOff,
   describeTurnLength,
+  isTurnHeld,
   settleBank,
   SkipCause,
   teamBankSeconds,
@@ -156,7 +158,7 @@ async function flushSideEffects(session: ClientSession) {
   }
 }
 
-export type SkipOutcome = "skipped" | "stale" | "busy";
+export type SkipOutcome = "skipped" | "waiting" | "stale" | "busy";
 
 export type ExpectedTurn = { counter: number; skipTime?: Date };
 
@@ -388,7 +390,7 @@ export class DraftEngineService {
     if (
       !team ||
       !draft.sequentialTurns ||
-      draft.noTimer ||
+      clockIsOff(tournament.draftClock, draft) ||
       teamDraftState(tournament, draft, team).state === "stuck"
     ) {
       draft.skipTime = undefined;
@@ -409,6 +411,8 @@ export class DraftEngineService {
         this.siteStatus.pauses(),
       );
       draft.skipTime = deadline;
+      if (seconds === 0 && tournament.draftClock.onTimeout === "wait")
+        draft.timeUpFor = deadline;
       draft.turnPauses = pauses;
       draft.remainingTime = undefined;
     } else {
@@ -782,7 +786,13 @@ export class DraftEngineService {
     if (tournament.draftClock.mode === "bank") return false;
     if (!tournament.draftClock.penaltyWearsOff || !(team.skipCount > 0))
       return false;
-    if (makeup || draft.status !== "IN_PROGRESS" || draft.noTimer) return false;
+    if (
+      makeup ||
+      draft.status !== "IN_PROGRESS" ||
+      clockIsOff(tournament.draftClock, draft) ||
+      isTurnHeld(draft)
+    )
+      return false;
     if (actor && !actingCoach(team, actor, "draft")) return false;
     const onClock = this.onClockTeam(tournament, draft);
     return !!onClock && onClock._id.equals(team._id);
@@ -796,7 +806,13 @@ export class DraftEngineService {
         { $inc: { pickVersion: 1 } },
         {
           session,
-          projection: { counter: 1, status: 1, skipTime: 1, orderDrawnAt: 1 },
+          projection: {
+            counter: 1,
+            status: 1,
+            skipTime: 1,
+            timeUpFor: 1,
+            orderDrawnAt: 1,
+          },
         },
       )
       .lean()
@@ -909,7 +925,7 @@ export class DraftEngineService {
     draft: PopulatedDraft,
     team: PopulatedTeam,
     pick: TeamPickEntity,
-    tier: { cost: number; name?: string } | undefined,
+    tier: { cost?: number; name?: string } | undefined,
     snipeCount: number,
     makeup: boolean,
     session: ClientSession | undefined,
@@ -1275,6 +1291,9 @@ export class DraftEngineService {
         return "stale";
       }
 
+      if (cause === "clock" && tournament.draftClock.onTimeout === "wait")
+        return await this.holdTurn(draft, team, fresh, session);
+
       const fullTeam = await this.teamRepo.findByIdOrNull(team._id);
       const teamName = fullTeam?.teamName || "Unknown Team";
       const skipsBefore = fullTeam?.skipCount || 0;
@@ -1345,6 +1364,31 @@ export class DraftEngineService {
     session.endSession();
     await flushSideEffects(session);
     return "skipped";
+  }
+
+  private async holdTurn(
+    draft: PopulatedDraft,
+    team: PopulatedTeam,
+    fresh: Pick<DraftEntity, "skipTime" | "timeUpFor">,
+    session: ClientSession,
+  ): Promise<SkipOutcome> {
+    if (!fresh.skipTime || isTurnHeld(fresh)) {
+      await session.abortTransaction();
+      session.endSession();
+      return "stale";
+    }
+    draft.timeUpFor = fresh.skipTime;
+    await draft.save({ session });
+    await session.commitTransaction();
+    session.endSession();
+
+    if (draft.channelId) {
+      const tag = await this.coachTag(team);
+      await this.discordService.sendMessage(draft.channelId, {
+        content: `${team.teamName} (${tag ?? "coach"}) is out of time. The draft is waiting for their pick.`,
+      });
+    }
+    return "waiting";
   }
 
   async undraftPokemon(
@@ -1489,7 +1533,12 @@ export class DraftEngineService {
   }
 
   async restartClock(tournament: PopulatedTournament, draft: PopulatedDraft) {
-    if (draft.status !== "IN_PROGRESS" || draft.noTimer) return;
+    if (
+      draft.status !== "IN_PROGRESS" ||
+      clockIsOff(tournament.draftClock, draft) ||
+      isTurnHeld(draft)
+    )
+      return;
     const currentTeam = this.onClockTeam(tournament, draft);
     if (!currentTeam) return;
 
@@ -1562,7 +1611,7 @@ export class DraftEngineService {
       throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
         reason: "Only a draft that is running or paused has a turn clock.",
       });
-    if (!draft.sequentialTurns || draft.noTimer)
+    if (!draft.sequentialTurns || clockIsOff(tournament.draftClock, draft))
       throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
         reason: "This pool has no pick timer.",
       });
@@ -1621,7 +1670,12 @@ export class DraftEngineService {
     tournament: PopulatedTournament,
     draft: PopulatedDraft,
   ): Promise<boolean> {
-    if (draft.status !== "IN_PROGRESS" || draft.noTimer || !draft.skipTime)
+    if (
+      draft.status !== "IN_PROGRESS" ||
+      clockIsOff(tournament.draftClock, draft) ||
+      !draft.skipTime ||
+      isTurnHeld(draft)
+    )
       return false;
     const team = this.onClockTeam(tournament, draft);
     if (!team) return false;
@@ -1851,7 +1905,11 @@ export class DraftEngineService {
       });
       return;
     }
-    if (status.state === "picking" && !clockRunning && !draft.noTimer) {
+    if (
+      status.state === "picking" &&
+      !clockRunning &&
+      !clockIsOff(tournament.draftClock, draft)
+    ) {
       await team.populate<{
         primaryCoach: CoachDocument;
         coaches: CoachDocument[];
@@ -1896,7 +1954,7 @@ export class DraftEngineService {
           poolSlug: draft.slug,
           audience: draftAudience(draft),
           status: draft.status,
-          noTimer: draft.noTimer,
+          noTimer: clockIsOff(tournament.draftClock, draft),
           currentPick: turnState(tournament, draft).currentPick,
         });
 
@@ -1953,13 +2011,6 @@ export class DraftEngineService {
   }
 
   private assertRostersPossible(tournament: PopulatedTournament) {
-    const unpriced = tournament.tierList.unpricedTiers();
-    if (unpriced.length) {
-      const names = unpriced.map((tier) => `"${tier.name}"`).join(", ");
-      throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
-        reason: `No cost is set for ${names}. Set one on the tier list before starting.`,
-      });
-    }
     if (!tournament.draftCount.max) return;
     const problem = newTeamProblem(tournament);
     if (problem)
@@ -2259,7 +2310,7 @@ export class DraftEngineService {
           poolSlug: draft.slug,
           audience: draftAudience(draft),
           status: draft.status,
-          noTimer: draft.noTimer,
+          noTimer: clockIsOff(tournament.draftClock, draft),
           currentPick: turnState(tournament, draft).currentPick,
         });
       });

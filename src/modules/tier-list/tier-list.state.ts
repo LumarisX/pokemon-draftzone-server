@@ -12,7 +12,7 @@ import {
 export type TierState = {
   id: string;
   name: string;
-  cost: number;
+  cost?: number;
   color?: string;
 };
 
@@ -37,15 +37,15 @@ export type TierListState = {
 };
 
 export type TierListChange =
-  | { kind: "tier-added"; tierId: string; name: string; cost: number }
-  | { kind: "tier-removed"; tierId: string; name: string; cost: number }
+  | { kind: "tier-added"; tierId: string; name: string; cost?: number }
+  | { kind: "tier-removed"; tierId: string; name: string; cost?: number }
   | { kind: "tier-renamed"; tierId: string; from: string; to: string }
   | {
       kind: "tier-repriced";
       tierId: string;
       name: string;
-      from: number;
-      to: number;
+      from?: number;
+      to?: number;
     }
   | {
       kind: "added";
@@ -345,7 +345,9 @@ export function summarizeChanges(changes: TierListChange[]): string {
 
   for (const change of changes) {
     if (change.kind === "tier-repriced")
-      parts.push(`repriced ${change.name} ${change.from} → ${change.to}`);
+      parts.push(
+        `repriced ${change.name} ${change.from ?? "no cost"} → ${change.to ?? "no cost"}`,
+      );
     if (change.kind === "tier-renamed")
       parts.push(`renamed ${change.from} to ${change.to}`);
     if (change.kind === "tier-added") parts.push(`added tier ${change.name}`);

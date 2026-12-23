@@ -8,7 +8,7 @@ import {
 } from "@modules/draft/draft.repository";
 import { TypeName } from "@pkmn/data";
 import { draftSeats } from "./progression";
-import { teamBankSeconds, teamTurnSeconds } from "./draft-clock";
+import { clockIsOff, teamBankSeconds, teamTurnSeconds } from "./draft-clock";
 import {
   getDocumentId,
   getDraftOrder,
@@ -238,7 +238,8 @@ export async function getDraftDetails(
     currentPick,
     skipTime: draft.skipTime,
     status: draft.status,
-    noTimer: draft.noTimer,
+    noTimer: clockIsOff(tournament.draftClock, draft),
+    poolNoTimer: draft.noTimer,
     timerLength: draft.timerLength,
     pauseMode: tournament.draftClock.pauseHours.mode,
     clockMode: tournament.draftClock.mode,
@@ -249,6 +250,8 @@ export async function getDraftDetails(
     canDraftCounts,
     stuckTeams,
     points: tournament.pointTotal,
+    enforceBudget: tournament.enforceBudget !== false,
+    enforceTierLimits: tournament.enforceTierLimits !== false,
     logo: tournament.logo,
   };
 }

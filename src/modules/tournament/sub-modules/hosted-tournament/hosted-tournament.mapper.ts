@@ -122,6 +122,8 @@ export class HostedTournamentMapper {
         max: doc.draftCount.max,
       }),
       pointTotal: doc.pointTotal,
+      enforceBudget: doc.enforceBudget,
+      enforceTierLimits: doc.enforceTierLimits,
       maxTeams: doc.maxTeams,
       signUpQuestions: doc.signUpQuestions ?? [],
       signUpAccess: doc.signUpAccess ?? "open",
@@ -161,6 +163,7 @@ export class HostedTournamentMapper {
       }),
       draftClock: {
         mode: doc.draftClock?.mode,
+        onTimeout: doc.draftClock?.onTimeout,
         bank: doc.draftClock?.bank
           ? {
               start: doc.draftClock.bank.start,
@@ -225,6 +228,8 @@ export class HostedTournamentMapper {
       ruleset: tournament.ruleset?.name ?? null,
       draftCount: tournament.draftCount,
       pointTotal: tournament.pointTotal,
+      enforceBudget: tournament.enforceBudget,
+      enforceTierLimits: tournament.enforceTierLimits,
       maxTeams: tournament.maxTeams,
       signUpQuestions: tournament.signUpQuestions,
       signUpAccess: tournament.signUpAccess,

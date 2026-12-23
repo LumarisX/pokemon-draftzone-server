@@ -5,6 +5,7 @@ import {
   PopulatedTournament,
 } from "@modules/draft/draft.repository";
 import { canOnTeam } from "@modules/tournament/membership";
+import { clockIsOff } from "./draft-clock";
 import {
   calculateCanDraftCounts,
   generatePickOrder,
@@ -206,7 +207,7 @@ export function summarizePool(
         }
       : {}),
     ...(live && draft.skipTime ? { skipTime: draft.skipTime } : {}),
-    noTimer: draft.noTimer,
+    noTimer: clockIsOff(tournament.draftClock, draft),
     draftStart: draft.draftStart,
     ...(status === "COMPLETED" && picks.length
       ? { completedAt: picks[picks.length - 1].timestamp }

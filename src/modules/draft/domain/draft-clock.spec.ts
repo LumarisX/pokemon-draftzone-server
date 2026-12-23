@@ -2,6 +2,8 @@ import {
   bankChangeProblem,
   bankRule,
   bankTurnSeconds,
+  clockIsOff,
+  isTurnHeld,
   DEFAULT_BANK,
   DEFAULT_PAUSE_HOURS,
   settleBank,
@@ -44,6 +46,7 @@ describe("draftClockRules", () => {
   it("defaults to halving with no wear-off", () => {
     expect(draftClockRules(undefined)).toEqual({
       mode: "turn",
+      onTimeout: "skip",
       skipPenalty: "half",
       penaltyWearsOff: false,
       pauseHours: DEFAULT_PAUSE_HOURS,
@@ -56,11 +59,34 @@ describe("draftClockRules", () => {
       draftClockRules({ skipPenalty: "none", penaltyWearsOff: true }),
     ).toEqual({
       mode: "turn",
+      onTimeout: "skip",
       skipPenalty: "none",
       penaltyWearsOff: true,
       pauseHours: DEFAULT_PAUSE_HOURS,
       bank: DEFAULT_BANK,
     });
+    expect(draftClockRules({ mode: "none", onTimeout: "wait" })).toMatchObject({
+      mode: "none",
+      onTimeout: "wait",
+    });
+  });
+});
+
+describe("clockIsOff", () => {
+  it("is off for the whole tournament or for one pool", () => {
+    expect(clockIsOff({ mode: "none" }, { noTimer: false })).toBe(true);
+    expect(clockIsOff({ mode: "turn" }, { noTimer: true })).toBe(true);
+    expect(clockIsOff({ mode: "bank" }, {})).toBe(false);
+  });
+});
+
+describe("isTurnHeld", () => {
+  it("holds only for the deadline that ran out", () => {
+    const skipTime = new Date(1000);
+    expect(isTurnHeld({ skipTime })).toBe(false);
+    expect(isTurnHeld({ skipTime, timeUpFor: new Date(1000) })).toBe(true);
+    expect(isTurnHeld({ skipTime: new Date(5000), timeUpFor: skipTime })).toBe(false);
+    expect(isTurnHeld({ timeUpFor: skipTime })).toBe(false);
   });
 });
 
@@ -144,6 +170,12 @@ describe("mergeDraftClock bank", () => {
   it("keeps the mode unless changed", () => {
     expect(mergeDraftClock(current, { skipPenalty: "none" }).mode).toBe("bank");
     expect(mergeDraftClock(current, { mode: "turn" }).mode).toBe("turn");
+  });
+
+  it("keeps what happens on a timeout unless changed", () => {
+    const waiting = mergeDraftClock(current, { onTimeout: "wait" });
+    expect(waiting.onTimeout).toBe("wait");
+    expect(mergeDraftClock(waiting, { mode: "turn" }).onTimeout).toBe("wait");
   });
 });
 

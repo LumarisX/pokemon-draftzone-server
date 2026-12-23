@@ -144,7 +144,8 @@ export class TierListTierInputDto {
   @IsInt()
   @Min(-999)
   @Max(9999)
-  cost!: number;
+  @IsOptional()
+  cost?: number | null;
 
   @IsArray()
   @ArrayMaxSize(2000)

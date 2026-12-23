@@ -330,7 +330,9 @@ export class TournamentTierListService {
   }> {
     const teams = await this.teamRepo.findAllByTournament(tournament.id);
     const pools = await this.poolsOf(tournament);
-    const tierCost = new Map(incoming.tiers.map((tier) => [tier.id, tier.cost]));
+    const tierCost = new Map(
+      incoming.tiers.map((tier) => [tier.id, tier.cost ?? 0]),
+    );
     const rosters = rosterContext(tournament);
     const preview: AffectedPick[] = [];
     const record: AffectedPick[] = [];

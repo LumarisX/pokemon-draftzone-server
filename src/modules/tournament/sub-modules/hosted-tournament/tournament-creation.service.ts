@@ -57,6 +57,8 @@ export function carriedSettings(
     standingsRules: source.standingsRules,
     draftCount: source.draftCount,
     pointTotal: source.pointTotal,
+    enforceBudget: source.enforceBudget,
+    enforceTierLimits: source.enforceTierLimits,
     tradePointLimit: source.tradePointLimit,
     prizeSplit: source.prizeSplit,
     matchSettings: source.matchSettings,

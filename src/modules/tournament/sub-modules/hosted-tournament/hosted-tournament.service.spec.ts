@@ -2336,6 +2336,23 @@ describe("HostedTournamentService settings", () => {
       );
     });
 
+    it("saves unenforced draft rules and a clock that waits", async () => {
+      await service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {
+        enforceBudget: false,
+        enforceTierLimits: false,
+        draftClock: { onTimeout: "wait" },
+      });
+
+      expect(tournamentRepo.updateSettings).toHaveBeenCalledWith(
+        tournament.id,
+        expect.objectContaining({
+          enforceBudget: false,
+          enforceTierLimits: false,
+          draftClock: expect.objectContaining({ onTimeout: "wait" }),
+        }),
+      );
+    });
+
     it("refuses a largest bank smaller than the starting bank", async () => {
       await expect(
         service.updateSettings(LEAGUE_KEY, TOURNAMENT_KEY, "auth0|owner", {

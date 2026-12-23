@@ -232,6 +232,8 @@ export class HostedTournament {
   ruleset: Ruleset | null;
   draftCount: DraftCount;
   pointTotal?: number;
+  enforceBudget: boolean;
+  enforceTierLimits: boolean;
   maxTeams?: number;
   signUpQuestions: SignUpQuestionEntity[];
   signUpAccess: SignUpAccessMode;
@@ -284,6 +286,8 @@ export class HostedTournament {
     ruleset?: string | null;
     draftCount: DraftCount;
     pointTotal?: number;
+    enforceBudget?: boolean;
+    enforceTierLimits?: boolean;
     maxTeams?: number;
     signUpQuestions?: SignUpQuestionEntity[];
     signUpAccess?: SignUpAccessMode;
@@ -335,6 +339,8 @@ export class HostedTournament {
     this.ruleset = props.ruleset ? getRuleset(props.ruleset) : null;
     this.draftCount = props.draftCount;
     this.pointTotal = props.pointTotal;
+    this.enforceBudget = props.enforceBudget !== false;
+    this.enforceTierLimits = props.enforceTierLimits !== false;
     this.maxTeams = props.maxTeams;
     this.signUpQuestions = props.signUpQuestions ?? [];
     this.signUpAccess = props.signUpAccess ?? "open";

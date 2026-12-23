@@ -83,6 +83,9 @@ export class DraftEntity {
   skipTime?: Date;
 
   @Prop()
+  timeUpFor?: Date;
+
+  @Prop()
   turnLength?: number;
 
   @Prop({ type: [TurnPauseSchema], default: [] })

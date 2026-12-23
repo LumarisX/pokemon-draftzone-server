@@ -16,7 +16,14 @@ export const SECTION_LOCKS: Record<
 > = {
   draft: {
     when: "draftStarted",
-    fields: ["draftCount", "pointTotal", "tierRequirements", "tradePointLimit"],
+    fields: [
+      "draftCount",
+      "pointTotal",
+      "enforceBudget",
+      "tierRequirements",
+      "enforceTierLimits",
+      "tradePointLimit",
+    ],
   },
   standings: {
     when: "resultsIn",

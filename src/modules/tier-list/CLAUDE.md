@@ -72,8 +72,8 @@ that saves content loads with `{ fresh: true }`; reads inside a transaction skip
 per-Pokémon `banned` flag, untiered is no `tierId`. Nothing reads a tier's name: `GET`
 returns `tierList` (custom tiers only), `banned` and, in edit mode, `untiered`; saves send
 `tiers` plus a separate `banned` list. Tier names Untiered, Banned and Ban are refused
-(`NotReservedTierName`). A Pokémon is draftable only through `TierList.isDraftable()`, and
-Play refuses while a tier has no cost. `scripts/migrate-banned-tiers.ts` turns old tiers named
+(`NotReservedTierName`). A Pokémon is draftable only through `TierList.isDraftable()`. A
+tier's cost is optional: no cost means free (0), never "not ready". `scripts/migrate-banned-tiers.ts` turns old tiers named
 Ban/Banned into the flag.
 
 **Move and ability bans** (2026-12-18): `banned.moves` and `banned.abilities` cover the whole

@@ -23,6 +23,20 @@ export function enforceableTierRequirements(
   );
 }
 
+function enforcedTierRequirements(
+  tournament: PopulatedTournament,
+): EnforceableTierRequirement[] {
+  return tournament.enforceTierLimits === false
+    ? []
+    : enforceableTierRequirements(tournament);
+}
+
+function enforcedBudget(tournament: PopulatedTournament): number | null {
+  return tournament.enforceBudget === false
+    ? null
+    : (tournament.pointTotal ?? null);
+}
+
 export function createPokemonTierMap(
   tournament: PopulatedTournament,
 ): Map<string, string> {
@@ -180,7 +194,7 @@ function planRoster(
     if (tierId) perTier.set(tierId, (perTier.get(tierId) ?? 0) + 1);
   }
 
-  const requirements = enforceableTierRequirements(tournament);
+  const requirements = enforcedTierRequirements(tournament);
   const caps = new Map<string, number>();
   for (const requirement of requirements) {
     if (requirement.max == null) continue;
@@ -240,8 +254,8 @@ function planRoster(
   if (stillNeeded > 0)
     return { feasible: false, reason: "Not enough Pokémon are left to fill the roster" };
 
-  const total = tournament.pointTotal;
-  if (total != null && points + addedCost > total) {
+  const total = enforcedBudget(tournament);
+  if (total !== null && points + addedCost > total) {
     if (!added)
       return {
         feasible: false,
@@ -472,12 +486,13 @@ export async function isTeamRosterValid(
   if (pickCount < tournament.draftCount.min) return false;
   if (pickCount > tournament.draftCount.max) return false;
 
-  if (tournament.pointTotal != null) {
+  const budget = enforcedBudget(tournament);
+  if (budget !== null) {
     const teamPoints = await getTeamPoints(tournament, team);
-    if (teamPoints > tournament.pointTotal) return false;
+    if (teamPoints > budget) return false;
   }
 
-  const requirements = enforceableTierRequirements(tournament);
+  const requirements = enforcedTierRequirements(tournament);
   if (requirements.length) {
     const picksByTier = countPicksByTier(tournament, team);
     const meetsAll = requirements.every(

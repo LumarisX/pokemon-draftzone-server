@@ -83,7 +83,7 @@ type TierPokemonView = {
 type TierView = {
   id: string;
   name: string;
-  cost: number;
+  cost?: number;
   pokemon: TierPokemonView[];
 };
 

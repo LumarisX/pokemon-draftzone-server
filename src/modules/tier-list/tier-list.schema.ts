@@ -51,8 +51,8 @@ export class TierEntity {
   @Prop({ required: true })
   name!: string;
 
-  @Prop({ required: true })
-  cost!: number;
+  @Prop()
+  cost?: number;
 
   @Prop()
   color?: string;

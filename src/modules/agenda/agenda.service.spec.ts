@@ -396,6 +396,17 @@ describe("AgendaService skip-job scheduling", () => {
     expect(stored.some((job) => job.name === "skip-draft-reminder")).toBe(false);
   });
 
+  it("leaves no jobs for a turn that is waiting past its deadline", async () => {
+    const { service, stored } = buildService("production");
+    const draft = buildDraft();
+
+    await service.resumeSkipPick(tournament, draft);
+    draft.timeUpFor = draft.skipTime;
+    await service.resumeSkipPick(tournament, draft);
+
+    expect(stored).toHaveLength(0);
+  });
+
   it("cancels instead of scheduling when the draft runs without a timer", async () => {
     const { service, stored } = buildService("production");
     const draft = buildDraft();

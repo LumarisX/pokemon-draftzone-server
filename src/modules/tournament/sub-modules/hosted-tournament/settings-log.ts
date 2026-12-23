@@ -137,6 +137,16 @@ const WATCHED: Watched[] = [
   },
   { field: "pointTotal", label: "Point total", before: (t) => t.pointTotal ?? null },
   {
+    field: "enforceBudget",
+    label: "Budget enforcement",
+    before: (t) => t.enforceBudget,
+  },
+  {
+    field: "enforceTierLimits",
+    label: "Tier requirement enforcement",
+    before: (t) => t.enforceTierLimits,
+  },
+  {
     field: "tierRequirements",
     label: "Tier requirements",
     before: (t, tierName) => requirements(t.tierRequirements, tierName),
