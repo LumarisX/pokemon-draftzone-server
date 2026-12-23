@@ -28,6 +28,7 @@ import {
   UpdateDraftSettingsDto,
 } from "./draft.dto";
 import { DraftDocument, DraftEntity, OrderDrawTrigger } from "./draft.schema";
+import { SYSTEM_ACTOR } from "@modules/tournament-log/tournament-log.schema";
 import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
 import { DiscordTagService } from "@modules/user/discord-tag.service";
 import { SiteStatusService } from "@modules/site-status/site-status.service";
@@ -64,6 +65,7 @@ import {
   isPreDraftStatus,
   orderHidden,
 } from "./domain/pick-order";
+import { autoStartWait, rosterProblem } from "./domain/auto-start";
 import {
   canBeDrafted,
   canBeDraftedWithReason,
@@ -72,7 +74,6 @@ import {
   isDraftComplete,
   isTeamDoneDrafting,
   makeupPicksOwed,
-  newTeamProblem,
   owedPicks,
   stuckTeams,
   teamDraftState,
@@ -1930,7 +1931,7 @@ export class DraftEngineService {
     tournament: PopulatedTournament,
     draft: PopulatedDraft,
     state: string,
-    actor = "system",
+    actor = SYSTEM_ACTOR,
   ) {
     if (!isDraftStateAction(state)) return;
     if (!this.assertTransition(draft, state)) return;
@@ -1978,6 +1979,31 @@ export class DraftEngineService {
     });
   }
 
+  async startScheduled(
+    tournament: PopulatedTournament,
+    draft: PopulatedDraft,
+  ): Promise<boolean> {
+    if (!isPreDraftStatus(draft.status) || autoStartWait(tournament, draft))
+      return false;
+    await this.setDraftState(tournament, draft, "play");
+    await this.logWriter.record(tournament, SYSTEM_ACTOR, {
+      type: "pool.changed",
+      summary: `Started the draft in ${draft.name} at its opening time`,
+      target: { kind: "pool", id: draft.slug, name: draft.name },
+      details: {
+        changes: [
+          {
+            field: "status",
+            label: "Draft",
+            before: "PRE_DRAFT",
+            after: draft.status,
+          },
+        ],
+      },
+    });
+    return true;
+  }
+
   private async play(
     tournament: PopulatedTournament,
     draft: PopulatedDraft,
@@ -2011,8 +2037,7 @@ export class DraftEngineService {
   }
 
   private assertRostersPossible(tournament: PopulatedTournament) {
-    if (!tournament.draftCount.max) return;
-    const problem = newTeamProblem(tournament);
+    const problem = rosterProblem(tournament);
     if (problem)
       throw new PDZError(ErrorCodes.DRAFT.INVALID_STATE, {
         reason: `${problem}. Change the budget or the tier list before starting.`,

@@ -7,6 +7,7 @@ import { HostedTournamentCoreModule } from "@modules/tournament/sub-modules/host
 import { UserModule } from "@modules/user/user.module";
 import { Module } from "@nestjs/common";
 import { BracketAdvancementService } from "./bracket-advancement.service";
+import { RoundStartService } from "./round-start.service";
 import { StageCoreModule } from "./stage-core.module";
 import { StageController } from "./stage.controller";
 import { StageService } from "./stage.service";
@@ -42,6 +43,8 @@ import { TournamentTradeService } from "./tournament-trade.service";
     TournamentBracketService,
     TournamentTradeService,
     TournamentScheduleService,
+    RoundStartService,
   ],
+  exports: [RoundStartService],
 })
 export class StageModule {}

@@ -472,6 +472,18 @@ export class LeagueMatchupRepository {
       .lean();
   }
 
+  async findRoundFieldsByStages(stageIds: (Types.ObjectId | string)[]) {
+    if (stageIds.length === 0) return [];
+    return this.matchupModel
+      .find({ stage: { $in: stageIds } })
+      .select(
+        "stage round status winner advances side1.slot side1.team side2.slot side2.team",
+      )
+      .sort({ _id: 1 })
+      .batchSize(ONE_BATCH)
+      .lean();
+  }
+
   async applyAdvancementDiff(
     changes: {
       _id: Types.ObjectId | string;

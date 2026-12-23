@@ -3,6 +3,7 @@ import { ErrorCodes } from "@core/pdz-error-codes";
 import { shareInRequest, takeFromRequest } from "@core/request/request-handoff";
 import { CoachRepository } from "@modules/coach/coach.repository";
 import { StoredPoolRules } from "@modules/draft/domain/pool-rules";
+import { LiveRoundSet } from "@modules/stage/domain/round-start";
 import { LeagueMembers } from "@modules/league/league-access";
 import { LeagueRepository } from "@modules/league/league.repository";
 import { LeagueDocument } from "@modules/league/league.schema";
@@ -614,6 +615,59 @@ export class HostedTournamentRepository {
         : new PDZError(ErrorCodes.TOURNAMENT.NOT_FOUND, {
             tournamentId: tournamentId.toString(),
           });
+  }
+
+  async setLiveRound(
+    tournamentId: Types.ObjectId | string,
+    currentRoundIndex: number,
+    liveRoundSet: LiveRoundSet,
+  ): Promise<void> {
+    await this.hostedTournamentModel
+      .updateOne(
+        { _id: tournamentId },
+        { $set: { currentRoundIndex, liveRoundSet } },
+      )
+      .exec();
+  }
+
+  async findAutoRoundIds(): Promise<string[]> {
+    const docs = await this.hostedTournamentModel
+      .find({ "autoStart.rounds": true, phase: "matches" }, { _id: 1 })
+      .lean()
+      .exec();
+    return docs.map((doc) => doc._id.toString());
+  }
+
+  async findAutoDraftIds(
+    phases: readonly TournamentPhase[],
+  ): Promise<Types.ObjectId[]> {
+    const docs = await this.hostedTournamentModel
+      .find({ "autoStart.drafts": true, phase: { $in: phases } }, { _id: 1 })
+      .lean()
+      .exec();
+    return docs.map((doc) => doc._id);
+  }
+
+  async startRound(
+    tournamentId: Types.ObjectId | string,
+    { from, roundId }: { from: number; roundId: Types.ObjectId },
+  ): Promise<boolean> {
+    const result = await this.hostedTournamentModel
+      .updateOne(
+        {
+          _id: tournamentId,
+          "autoStart.rounds": true,
+          phase: "matches",
+          currentRoundIndex: from < 0 ? { $in: [-1, null] } : from,
+          [`rounds.${from + 1}._id`]: roundId,
+        },
+        {
+          $set: { currentRoundIndex: from + 1 },
+          $unset: { liveRoundSet: "" },
+        },
+      )
+      .exec();
+    return result.modifiedCount > 0;
   }
 
   async linkDiscordServer(

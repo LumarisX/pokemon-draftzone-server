@@ -80,19 +80,26 @@ function buildService(
     findById: jest.fn().mockResolvedValue(null),
     findRunningTimed: jest.fn().mockResolvedValue(runningDrafts),
     findDueReveals: jest.fn().mockResolvedValue([]),
+    findDueStarts: jest.fn().mockResolvedValue([]),
     findPopulatedById: jest.fn(async (id: string) =>
       runningDrafts.find((draft) => String(draft._id) === id),
     ),
   } as any;
   const hostedTournamentRepo = {
     findById: jest.fn(async (id: string) => ({ id, tierListId: "tier-list" })),
+    findAutoDraftIds: jest.fn().mockResolvedValue([]),
   } as any;
   const tierListRepo = { findForTournament: jest.fn().mockResolvedValue({}) } as any;
   const draftEngine = {
     restartClock: jest.fn().mockResolvedValue(undefined),
     retimeTurn: jest.fn().mockResolvedValue(true),
+    startScheduled: jest.fn().mockResolvedValue(true),
   };
-  const siteStatus = { changes: new Subject<unknown>() };
+  const siteStatus = {
+    changes: new Subject<unknown>(),
+    pauses: jest.fn((): { start: Date; end: Date }[] => []),
+  };
+  const roundStart = { startDue: jest.fn(async () => 0) };
 
   const service = new AgendaService(
     agenda,
@@ -106,10 +113,61 @@ function buildService(
     {} as any,
     { tagOf: jest.fn(async () => null) } as any,
     siteStatus as any,
+    roundStart as any,
   );
 
-  return { service, agenda, draftRepo, draftEngine, stored, siteStatus };
+  return {
+    service,
+    agenda,
+    draftRepo,
+    hostedTournamentRepo,
+    draftEngine,
+    stored,
+    siteStatus,
+    roundStart,
+  };
 }
+
+describe("AgendaService automatic starts", () => {
+  const pools = () =>
+    ["507f1f77bcf86cd799439011", "507f1f77bcf86cd799439012"].map((_id) => ({
+      _id,
+      tournamentId: "t1",
+    }));
+
+  it("starts each due draft, and one failure doesn't stop the rest", async () => {
+    const { service, draftRepo, hostedTournamentRepo, draftEngine, roundStart } =
+      buildService("production", [], pools());
+    draftRepo.findDueStarts.mockResolvedValue(pools());
+    draftEngine.startScheduled.mockRejectedValueOnce(new Error("busy"));
+
+    await service.startWhatIsDue();
+
+    expect(hostedTournamentRepo.findAutoDraftIds).toHaveBeenCalledWith([
+      "roster-locked",
+      "drafting",
+    ]);
+    expect(draftEngine.startScheduled).toHaveBeenCalledTimes(2);
+    expect(roundStart.startDue).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits out maintenance", async () => {
+    const { service, siteStatus, roundStart } = buildService("production");
+    siteStatus.pauses.mockReturnValue([
+      { start: new Date(Date.now() - 1000), end: new Date(Date.now() + 60_000) },
+    ]);
+
+    await service.startWhatIsDue();
+    expect(roundStart.startDue).not.toHaveBeenCalled();
+  });
+
+  it("does nothing in development without draft jobs", async () => {
+    const { service, roundStart } = buildService("development");
+
+    await service.startWhatIsDue();
+    expect(roundStart.startDue).not.toHaveBeenCalled();
+  });
+});
 
 describe("AgendaService maintenance retiming", () => {
   const running = () => [

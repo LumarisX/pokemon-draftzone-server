@@ -7,6 +7,7 @@ import { UserService } from "@modules/user/user.service";
 import { Injectable } from "@nestjs/common";
 import { TournamentLogRepository } from "./tournament-log.repository";
 import {
+  SYSTEM_ACTOR,
   TOURNAMENT_LOG_TYPES,
   TournamentLogDocument,
   TournamentLogType,
@@ -79,9 +80,7 @@ export class TournamentLogService {
       this.logRepo.typesIn(tournament.id),
     ]);
     const page = docs.slice(0, limit);
-    const names = await this.userService.displayNamesFor(
-      page.map((doc) => doc.actor),
-    );
+    const names = await this.actorNames(page.map((doc) => doc.actor));
 
     return {
       entries: page.map((doc) => toView(doc, names)),
@@ -97,13 +96,20 @@ export class TournamentLogService {
     };
   }
 
+  private async actorNames(actors: string[]): Promise<Map<string, string>> {
+    const names = await this.userService.displayNamesFor(
+      actors.filter((actor) => actor !== SYSTEM_ACTOR),
+    );
+    return names.set(SYSTEM_ACTOR, "DraftZone");
+  }
+
   private async actorsNamed(
     tournamentId: string,
     search: string | undefined,
   ): Promise<string[]> {
     const needle = search?.trim().toLowerCase();
     if (!needle) return [];
-    const names = await this.userService.displayNamesFor(
+    const names = await this.actorNames(
       await this.logRepo.actorsIn(tournamentId),
     );
     return [...names]

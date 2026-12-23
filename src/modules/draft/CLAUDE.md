@@ -38,6 +38,11 @@ order, organizers included. A drawn order is never redrawn: an organizer can han
 (the badge reads Edited by Organizer) but not switch back to random. A team that joins a
 drawn pool later gets a random slot (`seatLateTeams`), logged.
 
+**Automatic start** (2026-12-23): with the tournament's `autoStart.drafts` on, the agenda's minute
+sweep starts every `PRE_DRAFT` pool whose `draftStart` has passed (`startScheduled`), through
+the same path as the Start button. `autoStartWait` (`domain/auto-start.ts`) is the one list of
+what holds it back; a held pool starts on the first sweep after that clears.
+
 **Snipes** (2026-12-04): a drafted Pokémon stays in other teams' queues (the client marks
 it taken; auto-pick skips it). The pick stores how many queues held it (`pickLog.snipes`),
 and the draft keeps the running `snipeCount`.

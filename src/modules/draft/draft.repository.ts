@@ -111,6 +111,21 @@ export class DraftRepository {
       .exec();
   }
 
+  async findDueStarts(
+    tournamentIds: Types.ObjectId[],
+    now: Date,
+  ): Promise<DraftDocument[]> {
+    if (!tournamentIds.length) return [];
+    return this.draftModel
+      .find({
+        tournamentId: { $in: tournamentIds },
+        status: "PRE_DRAFT",
+        draftStart: { $ne: null, $lte: now },
+      })
+      .select("_id tournamentId")
+      .exec();
+  }
+
   async seatLateTeams(
     draftIds: (Types.ObjectId | string)[],
   ): Promise<{ pool: DraftDocument; team: PopulatedTeam; position: number }[]> {

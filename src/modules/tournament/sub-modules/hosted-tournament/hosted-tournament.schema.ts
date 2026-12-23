@@ -351,6 +351,33 @@ export const TournamentMatchSettingsSchema = SchemaFactory.createForClass(
 );
 
 @Schema({ _id: false })
+export class TournamentAutoStartEntity {
+  @Prop({ default: false })
+  drafts!: boolean;
+
+  @Prop({ default: false })
+  rounds!: boolean;
+
+  @Prop({ default: false })
+  roundsEarly!: boolean;
+}
+export const TournamentAutoStartSchema = SchemaFactory.createForClass(
+  TournamentAutoStartEntity,
+);
+
+@Schema({ _id: false })
+export class TournamentLiveRoundSetEntity {
+  @Prop({ type: Date, required: true })
+  at!: Date;
+
+  @Prop({ default: false })
+  back!: boolean;
+}
+export const TournamentLiveRoundSetSchema = SchemaFactory.createForClass(
+  TournamentLiveRoundSetEntity,
+);
+
+@Schema({ _id: false })
 export class TournamentPauseHoursEntity {
   @Prop({ type: String, enum: PAUSE_MODES, default: "off" })
   mode!: PauseMode;
@@ -520,6 +547,9 @@ export class HostedTournamentEntity {
   @Prop({ default: -1 })
   currentRoundIndex!: number;
 
+  @Prop({ type: TournamentLiveRoundSetSchema })
+  liveRoundSet?: TournamentLiveRoundSetEntity;
+
   @Prop({ type: [TournamentTradeSchema], default: [] })
   trades!: TournamentTradeEntity[];
 
@@ -618,6 +648,9 @@ export class HostedTournamentEntity {
 
   @Prop({ type: TournamentMatchSettingsSchema })
   matchSettings?: TournamentMatchSettingsEntity;
+
+  @Prop({ type: TournamentAutoStartSchema })
+  autoStart?: TournamentAutoStartEntity;
 
   @Prop({ type: TournamentDraftClockSchema })
   draftClock?: TournamentDraftClockEntity;

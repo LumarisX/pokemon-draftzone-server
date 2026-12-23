@@ -3,6 +3,7 @@ import { buildMongoUri } from "@core/database/mongo-uri";
 import { DiscordModule } from "@modules/discord/discord.module";
 import { DraftModule } from "@modules/draft/draft.module";
 import { HostedTournamentCoreModule } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament-core.module";
+import { StageModule } from "@modules/stage/stage.module";
 import { TierListModule } from "@modules/tier-list/tier-list.module";
 import { UploadsModule } from "@modules/upload/upload.module";
 import { UserModule } from "@modules/user/user.module";
@@ -22,6 +23,7 @@ import { AgendaService } from "./agenda.service";
     UploadsModule,
     UserModule,
     SiteStatusModule,
+    StageModule,
   ],
   providers: [
     {

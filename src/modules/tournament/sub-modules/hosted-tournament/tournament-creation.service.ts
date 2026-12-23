@@ -74,6 +74,7 @@ export function carriedSettings(
     tradePointLimit: source.tradePointLimit,
     prizeSplit: source.prizeSplit,
     matchSettings: source.matchSettings,
+    autoStart: source.autoStart,
     draftClock: source.draftClock,
     poolRules: carriedPoolRules(source.poolRules),
     adSettings: source.adSettings,

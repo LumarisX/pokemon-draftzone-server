@@ -19,6 +19,7 @@ import {
   draftClockRules,
 } from "@modules/draft/domain/draft-clock";
 import { PoolRules } from "@modules/draft/domain/pool-rules";
+import { LiveRoundSet } from "@modules/stage/domain/round-start";
 import {
   rolesOf,
   StaffMember,
@@ -185,6 +186,12 @@ export class TournamentAdSettings {
   }
 }
 
+export type AutoStart = {
+  drafts: boolean;
+  rounds: boolean;
+  roundsEarly: boolean;
+};
+
 export class TournamentMatchSettings {
   chat: boolean;
   coachReporting: boolean;
@@ -224,6 +231,7 @@ export class HostedTournament {
   stages: StageDocument[];
   rounds: TournamentRoundEntity[];
   currentRoundIndex: number;
+  liveRoundSet?: LiveRoundSet;
   trades: TournamentTradeEntity[];
   tradesVersion: number;
   forfeit: TournamentForfeit;
@@ -248,6 +256,7 @@ export class HostedTournament {
   prizeSplit: PrizeShare[];
   adSettings?: TournamentAdSettings;
   matchSettings?: TournamentMatchSettings;
+  autoStart: AutoStart;
   draftClock: DraftClockRules;
   poolRules?: PoolRules;
 
@@ -280,6 +289,7 @@ export class HostedTournament {
     stages: StageDocument[];
     rounds?: TournamentRoundEntity[];
     currentRoundIndex?: number;
+    liveRoundSet?: LiveRoundSet;
     trades?: TournamentTradeEntity[];
     tradesVersion?: number;
     forfeit: TournamentForfeit;
@@ -304,6 +314,7 @@ export class HostedTournament {
     prizeSplit?: PrizeShare[];
     adSettings?: TournamentAdSettings;
     matchSettings?: TournamentMatchSettings;
+    autoStart?: Partial<AutoStart>;
     draftClock?: Partial<DraftClockRules>;
     poolRules?: PoolRules;
   }) {
@@ -335,6 +346,7 @@ export class HostedTournament {
     this.stages = props.stages;
     this.rounds = props.rounds ?? [];
     this.currentRoundIndex = props.currentRoundIndex ?? -1;
+    this.liveRoundSet = props.liveRoundSet;
     this.trades = props.trades ?? [];
     this.tradesVersion = props.tradesVersion ?? 0;
     this.forfeit = props.forfeit;
@@ -359,6 +371,11 @@ export class HostedTournament {
     this.prizeSplit = props.prizeSplit ?? [];
     this.adSettings = props.adSettings;
     this.matchSettings = props.matchSettings;
+    this.autoStart = {
+      drafts: props.autoStart?.drafts === true,
+      rounds: props.autoStart?.rounds === true,
+      roundsEarly: props.autoStart?.roundsEarly === true,
+    };
     this.draftClock = draftClockRules(props.draftClock);
     this.poolRules = props.poolRules;
   }

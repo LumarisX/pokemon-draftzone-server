@@ -95,6 +95,9 @@ export class HostedTournamentMapper {
       stages,
       rounds: doc.rounds,
       currentRoundIndex: doc.currentRoundIndex,
+      liveRoundSet: doc.liveRoundSet
+        ? { at: doc.liveRoundSet.at, back: doc.liveRoundSet.back }
+        : undefined,
       trades: doc.trades,
       tradesVersion: doc.tradesVersion ?? 0,
       forfeit: new TournamentForfeit({
@@ -162,6 +165,11 @@ export class HostedTournamentMapper {
         chat: doc.matchSettings?.chat,
         coachReporting: doc.matchSettings?.coachReporting,
       }),
+      autoStart: {
+        drafts: doc.autoStart?.drafts,
+        rounds: doc.autoStart?.rounds,
+        roundsEarly: doc.autoStart?.roundsEarly,
+      },
       poolRules: doc.poolRules ? rulesOf(doc.poolRules) : undefined,
       draftClock: {
         mode: doc.draftClock?.mode,
@@ -245,6 +253,7 @@ export class HostedTournamentMapper {
       prizeSplit: tournament.prizeSplit,
       adSettings: tournament.adSettings,
       matchSettings: tournament.matchSettings,
+      autoStart: tournament.autoStart,
       draftClock: tournament.draftClock,
       phase: tournament.phase,
       completed: tournament.completed,

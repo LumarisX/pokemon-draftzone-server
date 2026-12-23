@@ -284,6 +284,7 @@ function setup() {
     ),
     findById: jest.fn(async () => draft),
     findDueReveals: jest.fn(async () => []),
+    findDueStarts: jest.fn(async () => []),
     findPopulatedById: jest.fn(async () => draft),
   };
   const hostedTournamentRepo = {
@@ -291,6 +292,7 @@ function setup() {
       id: String(draft.tournamentId),
       tierListId: "tier-list",
     })),
+    findAutoDraftIds: jest.fn(async () => []),
   };
   const tierListRepo = { findForTournament: jest.fn(async () => ({})) };
   const config = {
@@ -321,7 +323,8 @@ function setup() {
     draftEngine as never,
     {} as never,
     { tagOf: jest.fn(async () => null) } as never,
-    { changes: new Subject<unknown>() } as never,
+    { changes: new Subject<unknown>(), pauses: () => [] } as never,
+    { startDue: jest.fn(async () => 0) } as never,
   );
 
   return { agenda, repository, service, draft, skips, draftEngine };

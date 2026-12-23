@@ -476,6 +476,20 @@ export class TournamentMatchSettingsDto {
   coachReporting?: boolean;
 }
 
+export class TournamentAutoStartDto {
+  @IsBoolean()
+  @IsOptional()
+  drafts?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  rounds?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  roundsEarly?: boolean;
+}
+
 export class TournamentPauseHoursDto {
   @IsIn(PAUSE_MODES)
   mode!: PauseMode;
@@ -701,6 +715,11 @@ export class UpdateHostedTournamentSettingsDto {
   @Type(() => TournamentMatchSettingsDto)
   @IsOptional()
   matchSettings?: TournamentMatchSettingsDto;
+
+  @ValidateNested()
+  @Type(() => TournamentAutoStartDto)
+  @IsOptional()
+  autoStart?: TournamentAutoStartDto;
 
   @ValidateNested()
   @Type(() => TournamentDraftClockDto)

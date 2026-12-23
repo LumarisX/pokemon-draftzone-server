@@ -2492,6 +2492,8 @@ export class HostedTournamentService {
           dto.matchSettings.coachReporting ??
           tournament.matchSettings?.coachReporting !== false,
       };
+    if (dto.autoStart !== undefined)
+      update["autoStart"] = { ...tournament.autoStart, ...dto.autoStart };
     if (dto.draftClock !== undefined)
       update["draftClock"] = mergeDraftClock(
         tournament.draftClock,

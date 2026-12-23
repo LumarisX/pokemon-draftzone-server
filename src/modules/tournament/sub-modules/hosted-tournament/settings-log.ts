@@ -226,6 +226,12 @@ const WATCHED: Watched[] = [
     }),
   },
   {
+    field: "autoStart",
+    label: "Automatic starts",
+    before: (t) => t.autoStart,
+    after: (dto, _tierName, t) => ({ ...t.autoStart, ...dto.autoStart }),
+  },
+  {
     field: "draftClock",
     label: "Draft clock",
     before: (t) => ({ ...t.draftClock }),

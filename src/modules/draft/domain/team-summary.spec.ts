@@ -275,7 +275,7 @@ describe("getDraftDetails", () => {
       useRandomSeeding: false,
       _id: new Types.ObjectId(),
     } as any;
-    const tournament = buildTournament();
+    const tournament = Object.assign(buildTournament(), { staff: [] });
 
     const result = await getDraftDetails(tournament, draft, "auth0|me");
 

@@ -7,6 +7,8 @@ import {
   PopulatedTournament,
 } from "@modules/draft/draft.repository";
 import { TypeName } from "@pkmn/data";
+import { can } from "@modules/tournament/tournament-policy";
+import { autoStartView } from "./auto-start";
 import { draftSeats } from "./progression";
 import { clockIsOff, teamBankSeconds, teamTurnSeconds } from "./draft-clock";
 import {
@@ -246,6 +248,9 @@ export async function getDraftDetails(
     turnLimit: tournament.draftClock.bank.turnLimit ?? null,
     draftStart: draft.draftStart,
     draftEnd: draft.draftEnd,
+    autoStart: can(tournament, userId, "manageDrafts")
+      ? autoStartView(tournament, draft)
+      : null,
     canDraft,
     canDraftCounts,
     stuckTeams,

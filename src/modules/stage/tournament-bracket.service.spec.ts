@@ -7,6 +7,8 @@ import { Types } from "mongoose";
 import { BracketAdvancementService } from "./bracket-advancement.service";
 import { StageRepository } from "./stage.repository";
 import { UpdateTournamentBracketDto } from "./tournament-bracket.dto";
+import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
+import { RoundStartService } from "./round-start.service";
 import { TournamentBracketService } from "./tournament-bracket.service";
 
 const TOURNAMENT_ID = new Types.ObjectId();
@@ -91,6 +93,8 @@ const entrantTeams = (entrants: unknown) =>
 const seedSlot = (seed: number) => ({ type: "seed" as const, seed });
 
 describe("TournamentBracketService", () => {
+  const roundStart = { describe: jest.fn() };
+  const logWriter = { record: jest.fn() };
   let stageRepo: jest.Mocked<StageRepository>;
   let teamRepo: jest.Mocked<TeamRepository>;
   let matchupRepo: jest.Mocked<LeagueMatchupRepository>;
@@ -99,6 +103,8 @@ describe("TournamentBracketService", () => {
   let service: TournamentBracketService;
 
   beforeEach(async () => {
+    roundStart.describe.mockReset().mockResolvedValue(null);
+    logWriter.record.mockReset().mockResolvedValue(undefined);
     stageRepo = {
       findAllByTournament: jest.fn().mockResolvedValue([]),
       applyStageDiff: jest.fn().mockResolvedValue(undefined),
@@ -126,6 +132,7 @@ describe("TournamentBracketService", () => {
     tournamentRepo = {
       findBySlug: jest.fn().mockResolvedValue(buildTournament()),
       setSchedule: jest.fn().mockResolvedValue(undefined),
+      setLiveRound: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<HostedTournamentRepository>;
 
     transactions = {
@@ -135,6 +142,8 @@ describe("TournamentBracketService", () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         TournamentBracketService,
+        { provide: RoundStartService, useValue: roundStart },
+        { provide: TournamentLogWriter, useValue: logWriter },
         { provide: TransactionRunner, useValue: transactions },
         { provide: StageRepository, useValue: stageRepo },
         { provide: TeamRepository, useValue: teamRepo },
@@ -933,9 +942,34 @@ describe("TournamentBracketService", () => {
       const result = await advance(1);
 
       expect(result).toMatchObject({ currentRoundIndex: 1 });
-      expect(tournamentRepo.setSchedule.mock.calls[0][1]).toMatchObject({
-        currentRoundIndex: 1,
+      expect(tournamentRepo.setLiveRound).toHaveBeenCalledWith(
+        expect.anything(),
+        1,
+        { at: expect.any(Date), back: false },
+      );
+      expect(logWriter.record).toHaveBeenCalledWith(
+        expect.anything(),
+        "auth0|owner",
+        expect.objectContaining({
+          type: "round.live",
+          summary: "Made Week 2 the live round",
+        }),
+      );
+    });
+
+    it("marks a step back, so automatic starts leave it alone", async () => {
+      await advance(-1);
+
+      expect(tournamentRepo.setLiveRound.mock.calls[0][2]).toMatchObject({
+        back: true,
       });
+    });
+
+    it("changes nothing when the round is already live", async () => {
+      await advance(0);
+
+      expect(tournamentRepo.setLiveRound).not.toHaveBeenCalled();
+      expect(logWriter.record).not.toHaveBeenCalled();
     });
 
     it("rejects a round past the end of the axis", async () => {
@@ -964,6 +998,16 @@ describe("TournamentBracketService", () => {
   });
 
   describe("getBracket", () => {
+    it("tells only organizers when the next round starts", async () => {
+      const next = { index: 0, name: "Week 1", at: null, wait: null, due: false };
+      roundStart.describe.mockResolvedValue(next);
+      const read = (sub?: string) =>
+        service.getBracket("league-1", "tournament-1", sub);
+
+      expect((await read("auth0|owner")).roundStart).toEqual(next);
+      expect((await read("auth0|stranger")).roundStart).toBeNull();
+    });
+
     it("returns rounds, stages with seeded teams, and matches", async () => {
       const round = buildRound("Week 1");
       const team = buildTeam({ teamName: "Rockets" });

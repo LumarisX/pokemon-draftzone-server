@@ -25,9 +25,12 @@ export const TOURNAMENT_LOG_TYPES = [
   "pool.deleted",
   "pool.changed",
   "match.deadline",
+  "round.live",
 ] as const;
 
 export type TournamentLogType = (typeof TOURNAMENT_LOG_TYPES)[number];
+
+export const SYSTEM_ACTOR = "system";
 
 @Schema({ _id: false })
 export class TournamentLogTargetEntity {

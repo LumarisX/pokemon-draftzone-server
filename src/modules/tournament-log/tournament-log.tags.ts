@@ -43,6 +43,7 @@ export const TYPE_TAGS: Record<TournamentLogType, readonly TournamentLogTag[]> =
   "pool.deleted": ["pools"],
   "pool.changed": ["pools"],
   "match.deadline": ["matches"],
+  "round.live": ["matches"],
 };
 
 export const LOG_AUDIENCES = ["public", "coach", "organizer"] as const;
@@ -63,6 +64,7 @@ export const TYPE_AUDIENCE: Record<TournamentLogType, LogAudience> = {
   "pool.deleted": "public",
   "pool.changed": "public",
   "match.deadline": "coach",
+  "round.live": "public",
   "signup.approved": "coach",
   "team.coach-replaced": "coach",
   "team.removed": "coach",

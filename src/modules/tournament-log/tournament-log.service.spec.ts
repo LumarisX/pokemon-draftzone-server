@@ -88,6 +88,13 @@ describe("TournamentLogService", () => {
     });
   });
 
+  it("credits what the site did by itself to DraftZone", async () => {
+    logRepo.list.mockResolvedValue([{ ...entry(1), actor: "system" }] as never);
+
+    const { entries } = await service.list("l", "t", undefined, {});
+    expect(entries[0].actorName).toBe("DraftZone");
+  });
+
   it("pages newest first and never exposes who acted by account", async () => {
     const result = await service.list("l", "t", "auth0|coach", { limit: 2 });
 

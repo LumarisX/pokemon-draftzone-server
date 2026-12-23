@@ -4,6 +4,7 @@ import { ErrorCodes } from "@core/pdz-error-codes";
 import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-matchup/league-matchup.repository";
 import { LeagueMatchupEntity } from "@modules/matchup/sub-modules/league-matchup/league-matchup.schema";
 import { PopulatedTeam, TeamRepository } from "@modules/team/team.repository";
+import { TournamentLogWriter } from "@modules/tournament-log/tournament-log.writer";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
 import { assertCan, can } from "@modules/tournament/tournament-policy";
@@ -29,6 +30,7 @@ import {
   PopulatedStageMatchup,
 } from "./domain/standings";
 import { validateTournamentBracket } from "./domain/tournament-bracket";
+import { RoundStartService } from "./round-start.service";
 import { StageRepository } from "./stage.repository";
 import { StageDocument, StageSeedingEntity, StageType } from "./stage.schema";
 import { SeedGroupDto } from "./stage.dto";
@@ -132,6 +134,8 @@ export class TournamentBracketService {
     private readonly tournamentRepo: HostedTournamentRepository,
     private readonly advancement: BracketAdvancementService,
     private readonly transactions: TransactionRunner,
+    private readonly roundStart: RoundStartService,
+    private readonly logWriter: TournamentLogWriter,
   ) {}
 
   async getBracket(leagueSlug: string, tournamentSlug: string, sub?: string) {
@@ -199,6 +203,9 @@ export class TournamentBracketService {
         tradeDeadline: round.tradeDeadline ?? null,
       })),
       currentRoundIndex: tournament.currentRoundIndex,
+      roundStart: can(tournament, sub, "manageSchedule")
+        ? await this.roundStart.describe(tournament)
+        : null,
       stages: stages.map((stage) => ({
         _id: stage._id.toString(),
         slug: stage.slug,
@@ -1095,11 +1102,38 @@ export class TournamentBracketService {
         reason: `Round ${currentRoundIndex} is outside this tournament's ${tournament.rounds.length} round(s)`,
       });
 
-    await this.tournamentRepo.setSchedule(tournament.id, {
-      rounds: tournament.rounds,
-      stages: tournament.stages.map((stage) => stage._id),
-      currentRoundIndex,
-    });
+    const from = tournament.currentRoundIndex;
+    if (from !== currentRoundIndex) {
+      const nameOf = (index: number) => tournament.rounds[index]?.name;
+      const target = nameOf(currentRoundIndex);
+      await this.transactions.run(async () => {
+        await this.tournamentRepo.setLiveRound(tournament.id, currentRoundIndex, {
+          at: new Date(),
+          back: currentRoundIndex < from,
+        });
+        await this.logWriter.record(tournament, sub, {
+          type: "round.live",
+          summary: target
+            ? `Made ${target} the live round`
+            : "Moved the season back to before the first round",
+          target: {
+            kind: "round",
+            id: tournament.rounds[currentRoundIndex]?._id.toString(),
+            name: target,
+          },
+          details: {
+            changes: [
+              {
+                field: "liveRound",
+                label: "Live round",
+                before: nameOf(from),
+                after: target,
+              },
+            ],
+          },
+        });
+      });
+    }
 
     return {
       message:

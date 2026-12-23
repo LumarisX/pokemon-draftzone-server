@@ -3,7 +3,9 @@ import {
   getCurrentPickingTeam,
   orderHidden,
 } from "@modules/draft/domain/pick-order";
-import { phaseAllows } from "@modules/tournament/tournament-phase";
+import { SYSTEM_ACTOR } from "@modules/tournament-log/tournament-log.schema";
+import { RoundStartService } from "@modules/stage/round-start.service";
+import { PHASE_RULES, phaseAllows } from "@modules/tournament/tournament-phase";
 import { DraftEngineService } from "@modules/draft/draft-engine.service";
 import {
   DraftRepository,
@@ -65,6 +67,7 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AgendaService.name);
   private sweepTimer?: ReturnType<typeof setInterval>;
   private sweeping = false;
+  private starting = false;
   private retiming = Promise.resolve();
   private maintenanceSubscription?: Subscription;
 
@@ -81,6 +84,7 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     private readonly accountDeletion: AccountDeletionService,
     private readonly discordTags: DiscordTagService,
     private readonly siteStatus: SiteStatusService,
+    private readonly roundStart: RoundStartService,
   ) {}
 
   async onModuleInit() {
@@ -118,10 +122,11 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
 
     await this.agenda.start();
     await this.revealDueOrders();
+    await this.startWhatIsDue();
 
     this.sweepTimer = setInterval(() => {
       void this.ensureDraftJobs();
-      void this.revealDueOrders();
+      void this.revealDueOrders().then(() => this.startWhatIsDue());
     }, SWEEP_INTERVAL_MS);
     this.sweepTimer.unref?.();
 
@@ -378,6 +383,46 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async startWhatIsDue(): Promise<void> {
+    if (this.starting || !this.draftJobsEnabled() || this.inMaintenance()) return;
+    this.starting = true;
+    try {
+      await this.startDueDrafts();
+      await this.roundStart.startDue();
+    } catch (error) {
+      this.logger.error("Failed to check automatic starts", error);
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  private inMaintenance(now = Date.now()): boolean {
+    return this.siteStatus
+      .pauses()
+      .some(({ start, end }) => start.getTime() <= now && now < end.getTime());
+  }
+
+  private async startDueDrafts(): Promise<void> {
+    const tournaments = await this.hostedTournamentRepo.findAutoDraftIds(
+      PHASE_RULES["start-pool"].phases,
+    );
+    const due = await this.draftRepo.findDueStarts(tournaments, new Date());
+    for (const { _id, tournamentId } of due) {
+      try {
+        const tournament = await this.findPopulatedTournament(String(tournamentId));
+        const draft = await nullIfNotFound(
+          this.draftRepo.findPopulatedById(String(_id)),
+        );
+        if (tournament && draft)
+          await this.draftEngine.startScheduled(tournament, draft);
+      } catch (error) {
+        this.logger.warn(
+          `Could not start draft ${String(_id)} at its opening time: ${error instanceof Error ? error.message : error}`,
+        );
+      }
+    }
+  }
+
   private async revealIfDue(draftId: string): Promise<boolean> {
     const draft = await nullIfNotFound(this.draftRepo.findPopulatedById(draftId));
     if (!draft?.orderRevealAt || !orderHidden(draft)) return false;
@@ -388,7 +433,7 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     );
     if (!tournament || !phaseAllows(tournament, "draw-order")) return false;
     try {
-      await this.draftEngine.drawOrder(tournament, draft, "scheduled", "system");
+      await this.draftEngine.drawOrder(tournament, draft, "scheduled", SYSTEM_ACTOR);
       return true;
     } catch (error) {
       this.logger.warn(
