@@ -104,7 +104,7 @@ describe("TournamentMatchupController", () => {
       "matchup-1",
       "auth0|owner",
       approve,
-      submittedAt,
+      { submittedAt },
     );
     expect(result).toBe(response);
   });

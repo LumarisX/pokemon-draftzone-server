@@ -1,6 +1,9 @@
 import { TournamentLogType } from "@modules/tournament-log/tournament-log.schema";
 import { mergeDraftClock } from "@modules/draft/domain/draft-clock";
-import { HostedTournament } from "./hosted-tournament.domain";
+import {
+  HostedTournament,
+  TournamentMatchSettings,
+} from "./hosted-tournament.domain";
 import {
   LockableSection,
   UpdateHostedTournamentSettingsDto,
@@ -32,6 +35,21 @@ type Watched = {
 };
 
 type TierName = (tierId: string) => string;
+
+export function provided<T extends object>(patch: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(patch).filter(([, value]) => value != null),
+  ) as Partial<T>;
+}
+
+export function mergeMatchSettings(
+  current: TournamentMatchSettings | undefined,
+  patch: Partial<TournamentMatchSettings>,
+): TournamentMatchSettings {
+  return {
+    ...new TournamentMatchSettings({ ...current, ...provided(patch) }),
+  };
+}
 
 const day = (value: Date | undefined | null) =>
   value ? new Date(value).toISOString() : null;
@@ -216,13 +234,17 @@ const WATCHED: Watched[] = [
   {
     field: "matchSettings",
     label: "Match settings",
-    before: (t) => ({
-      chat: t.matchSettings?.chat !== false,
-      coachReporting: t.matchSettings?.coachReporting !== false,
-    }),
-    after: (dto) => ({
-      chat: dto.matchSettings?.chat !== false,
-      coachReporting: dto.matchSettings?.coachReporting !== false,
+    before: (t) => mergeMatchSettings(t.matchSettings, {}),
+    after: (dto, _tierName, t) =>
+      mergeMatchSettings(t.matchSettings, dto.matchSettings ?? {}),
+  },
+  {
+    field: "tradeSettings",
+    label: "Trade settings",
+    before: (t) => ({ ...t.tradeSettings }),
+    after: (dto, _tierName, t) => ({
+      ...t.tradeSettings,
+      ...provided(dto.tradeSettings ?? {}),
     }),
   },
   {

@@ -27,6 +27,8 @@ import { Injectable } from "@nestjs/common";
 import {
   AwaitingScore,
   awaitingScoresFor,
+  ScoreToApprove,
+  scoresToApproveFor,
   EntryMatchup,
   formFrom,
   NextMatch,
@@ -180,6 +182,7 @@ export class MySeasonsService {
           form: formFrom(record?.results ?? []),
           next: openByTeam.get(teamId)?.next ?? null,
           awaiting: openByTeam.get(teamId)?.awaiting ?? [],
+          toApprove: openByTeam.get(teamId)?.toApprove ?? [],
           standing: completedAt
             ? null
             : (ranksByTournament.get(tournament.id)?.get(teamId) ?? null),
@@ -267,7 +270,14 @@ export class MySeasonsService {
     seats: Seat[],
     scoringByTeam: Map<string, ScoringMatchupDocument[]>,
   ): Promise<
-    Map<string, { next: NextMatch | null; awaiting: AwaitingScore[] }>
+    Map<
+      string,
+      {
+        next: NextMatch | null;
+        awaiting: AwaitingScore[];
+        toApprove: ScoreToApprove[];
+      }
+    >
   > {
     const ownTeams = new Map(
       seats.map((seat) => [seat.team._id.toString(), seat.team]),
@@ -316,6 +326,7 @@ export class MySeasonsService {
               round: matchup.round,
               winner: matchup.winner,
               scheduledDate: matchup.scheduledDate,
+              deadline: matchup.deadline,
               report: matchup.report,
               side1: { team: teamFor(sideTeamId(matchup, "side1")) },
               side2: { team: teamFor(sideTeamId(matchup, "side2")) },
@@ -326,6 +337,12 @@ export class MySeasonsService {
           {
             next: nextMatchFor(entries, teamId, seat.tournament.rounds),
             awaiting: awaitingScoresFor(entries, teamId, seat.tournament.rounds),
+            toApprove: scoresToApproveFor(
+              entries,
+              teamId,
+              seat.tournament.rounds,
+              seat.tournament.matchSettings?.opponentApproval === true,
+            ),
           },
         ];
       }),

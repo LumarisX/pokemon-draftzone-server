@@ -1,5 +1,6 @@
 import { FormResult, SeasonPhase } from "@modules/league/my-league-entry";
 import { MySeasonsService } from "@modules/league/my-seasons.service";
+import { awaitingTeamId } from "@modules/stage/domain/trades";
 import { PokemonMapper } from "@modules/pokemon/pokemon.mapper";
 import { ExternalTournament } from "@modules/tournament/sub-modules/external-tournament/external-tournament.domain";
 import { HostedTournament } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.domain";
@@ -58,6 +59,7 @@ export type HomeRow = {
 export type TournamentFacts = {
   tournamentPhase: TournamentPhase;
   coachReporting: boolean;
+  offersByTeam: ReadonlyMap<string, number>;
   signUpDeadline: string | null;
   signUpsOpen: boolean;
   draftStart: string | null;
@@ -72,6 +74,18 @@ function iso(value: Date | null | undefined): string | null {
   return value ? value.toISOString() : null;
 }
 
+function tradeOffersByTeam(
+  tournament: Pick<HostedTournament, "trades" | "tradeSettings">,
+): ReadonlyMap<string, number> {
+  const offers = new Map<string, number>();
+  if (!tournament.tradeSettings.teams) return offers;
+  for (const trade of tournament.trades) {
+    const teamId = awaitingTeamId(trade);
+    if (teamId) offers.set(teamId, (offers.get(teamId) ?? 0) + 1);
+  }
+  return offers;
+}
+
 export function tournamentFacts(
   tournament: HostedTournament,
   now = Date.now(),
@@ -82,6 +96,7 @@ export function tournamentFacts(
   return {
     tournamentPhase: tournament.phase,
     coachReporting: tournament.matchSettings?.coachReporting !== false,
+    offersByTeam: tradeOffersByTeam(tournament),
     signUpDeadline: iso(tournament.signUpDeadline),
     signUpsOpen: tournament.publicSignUpsOpen(now),
     draftStart: iso(tournament.draftStart),
@@ -144,6 +159,15 @@ function seasonItems(
         when: entry.when,
         reported: entry.reported,
       })),
+      toApprove: season.toApprove.map((entry) => ({
+        slug: entry.matchupSlug,
+        id: null,
+        round: entry.round,
+        opponent: entry.opponent,
+        when: entry.until,
+        exactTime: true,
+      })),
+      tradeOffers: facts.offersByTeam.get(season.teamId) ?? 0,
       coachReporting: facts.coachReporting,
       grading,
     },
@@ -280,6 +304,8 @@ export function externalRow(
           }
         : null,
       awaiting: [],
+      toApprove: [],
+      tradeOffers: 0,
       coachReporting: true,
       grading: null,
     },

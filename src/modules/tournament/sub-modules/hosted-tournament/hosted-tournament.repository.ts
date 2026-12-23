@@ -750,16 +750,20 @@ export class HostedTournamentRepository {
     tradeId: Types.ObjectId,
     patch: {
       status: "PENDING" | "APPROVED" | "REJECTED";
-      activeRoundId: Types.ObjectId;
+      activeRoundId?: Types.ObjectId;
       resolvedBy?: string;
+      agreedAt?: Date;
     },
   ): Promise<boolean> {
     const set: Record<string, unknown> = {
       "trades.$.status": patch.status,
-      "trades.$.activeRoundId": patch.activeRoundId,
     };
+    if (patch.activeRoundId !== undefined)
+      set["trades.$.activeRoundId"] = patch.activeRoundId;
     if (patch.resolvedBy !== undefined)
       set["trades.$.resolvedBy"] = patch.resolvedBy;
+    if (patch.agreedAt !== undefined)
+      set["trades.$.agreedAt"] = patch.agreedAt;
 
     const result = await this.hostedTournamentModel
       .updateOne(
@@ -769,7 +773,9 @@ export class HostedTournamentRepository {
         },
         {
           $set: set,
-          $unset: { "trades.$.activeRound": "" },
+          ...(patch.activeRoundId
+            ? { $unset: { "trades.$.activeRound": "" } }
+            : {}),
           $inc: { tradesVersion: 1 },
         },
       )

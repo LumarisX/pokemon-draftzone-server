@@ -11,6 +11,7 @@ import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-mat
 import {
   LeagueMatchupDocument,
   MatchResultEntity,
+  MatchupReportEntity,
   playedAtAfter,
   PokemonResultStatsEntity,
 } from "@modules/matchup/sub-modules/league-matchup/league-matchup.schema";
@@ -37,6 +38,12 @@ import {
 import { matchDeadline } from "./domain/match-deadline";
 import { rosterVisibilityFor } from "./domain/roster-visibility";
 import { MatchupViewer, toMatchupDetail } from "./domain/matchup-view";
+import {
+  canDisputeReport,
+  isReportOpponent,
+  missingReplays,
+  reportReviewer,
+} from "./domain/report-review";
 import { getRosterByRound } from "./domain/roster";
 import {
   AxisTournament,
@@ -48,8 +55,10 @@ import {
   PopulatedStageMatchup,
 } from "./domain/standings";
 import {
+  DisputeMatchupReportDto,
   MatchResultDto,
   PokemonResultDto,
+  ReviewMatchupReportDto,
   SetMatchupDeadlineDto,
   SetMatchupNotesDto,
   SetMatchupScheduleDto,
@@ -261,6 +270,10 @@ export class StageService {
     const chatEnabled = tournament.matchSettings?.chat !== false;
     const coachReportingEnabled =
       tournament.matchSettings?.coachReporting !== false;
+    const opponentApproval =
+      tournament.matchSettings?.opponentApproval === true;
+    const report = matchupDoc.report;
+    const isOpponent = isReportOpponent(matchupDoc, side);
 
     const viewer: MatchupViewer = {
       side,
@@ -268,9 +281,14 @@ export class StageService {
       chatEnabled,
       coachReportingEnabled,
       canChat: chatEnabled && (isOrganizer || side !== null),
-      canReport: isOrganizer || (coachReportingEnabled && side !== null),
+      canReport:
+        isOrganizer || (coachReportingEnabled && side !== null && !isOpponent),
       canReview: isOrganizer,
+      canApprove: !!report && (isOrganizer || (opponentApproval && isOpponent)),
+      canDispute: !!report && isOpponent && canDisputeReport(report),
       canSchedule: isOrganizer || side !== null,
+      opponentApproval,
+      requireReplays: tournament.matchSettings?.requireReplays === true,
     };
 
     const seated =
@@ -305,6 +323,7 @@ export class StageService {
     return toMatchupDetail(matchupDoc, {
       viewerSeated: seated,
       reporterName,
+      reviewer: reportReviewer(matchupDoc, roundDoc, viewer.opponentApproval),
       roster: rosterContext(tournament),
       canSeeRoster: await this.rosterVisibility(tournament, sub),
       roundIndex,
@@ -461,6 +480,13 @@ export class StageService {
         ? matchupDoc.results
         : (matchupDoc.report?.results ?? matchupDoc.results),
     );
+    if (
+      !viewer.isOrganizer &&
+      viewer.requireReplays &&
+      !dto.forfeit &&
+      missingReplays(results)
+    )
+      throw new PDZError(ErrorCodes.MATCHUP.REPLAYS_REQUIRED);
     this.assertKosInGame(results);
     this.assertResultsOnRoster(
       results,
@@ -495,10 +521,11 @@ export class StageService {
 
     if (matchupDoc.status === "approved")
       throw new PDZError(ErrorCodes.MATCHUP.ALREADY_APPROVED, { matchupSlug });
+    const previous = matchupDoc.report;
+    if (isReportOpponent(matchupDoc, viewer.side))
+      throw new PDZError(ErrorCodes.MATCHUP.OPPONENT_REPORTED, { matchupSlug });
 
-    const reportingSide =
-      viewer.side === "side1" ? matchupDoc.side1 : matchupDoc.side2;
-    const reportingTeam = reportingSide.team!;
+    const reportingTeam = matchupDoc[viewer.side!].team;
 
     matchupDoc.report = {
       team: reportingTeam._id,
@@ -512,13 +539,22 @@ export class StageService {
       notes,
       side1Paste,
       side2Paste,
+      dispute: previous?.dispute
+        ? { at: previous.dispute.at, reason: previous.dispute.reason }
+        : undefined,
     };
     matchupDoc.status = "pending";
     await this.transactions.run(async () => {
       await this.saveIfStill(
         matchupDoc,
-        { status: { $ne: "approved" } },
-        ErrorCodes.MATCHUP.ALREADY_APPROVED,
+        {
+          status: { $ne: "approved" },
+          "report.submittedAt": previous?.submittedAt ?? null,
+          "report.dispute.at": previous?.dispute?.at ?? null,
+        },
+        previous
+          ? ErrorCodes.MATCHUP.REPORT_CHANGED
+          : ErrorCodes.MATCHUP.ALREADY_APPROVED,
       );
       await this.draftRepo.markPlaying(pools, submittedAt);
     });
@@ -530,21 +566,14 @@ export class StageService {
     };
   }
 
-  async reviewMatchupReport(
+  async disputeMatchupReport(
     leagueSlug: string,
     tournamentSlug: string,
     matchupSlug: string,
     sub: string,
-    approve: boolean,
-    expectedSubmittedAt?: string,
+    dto: DisputeMatchupReportDto,
   ) {
-    const tournament = await this.hostedTournamentRepo.findBySlug(
-      leagueSlug,
-      tournamentSlug,
-    );
-    assertCan(tournament, sub, "manageResults");
-
-    const { matchupDoc } = await this.loadMatchupContext(
+    const { tournament, matchupDoc, viewer } = await this.loadMatchupContext(
       leagueSlug,
       tournamentSlug,
       matchupSlug,
@@ -553,16 +582,65 @@ export class StageService {
     const report = matchupDoc.report;
     if (!report)
       throw new PDZError(ErrorCodes.MATCHUP.NO_REPORT, { matchupSlug });
+    if (!isReportOpponent(matchupDoc, viewer.side))
+      throw new PDZError(ErrorCodes.MATCHUP.NOT_PARTICIPANT);
+    if (!viewer.canDispute)
+      throw new PDZError(ErrorCodes.MATCHUP.ALREADY_DISPUTED);
+    await this.assertMatchPlayable(tournament, matchupDoc);
+    this.assertSameReport(matchupSlug, report, dto);
+
+    report.dispute = { at: new Date(), reason: dto.reason };
+    await this.saveIfStill(
+      matchupDoc,
+      { "report.submittedAt": report.submittedAt },
+      ErrorCodes.MATCHUP.REPORT_CHANGED,
+    );
+    return { message: "Result disputed.", status: "disputed" as const };
+  }
+
+  private assertSameReport(
+    matchupSlug: string,
+    report: MatchupReportEntity,
+    seen: ReviewMatchupReportDto,
+  ) {
+    const resubmitted =
+      seen.submittedAt !== undefined &&
+      new Date(seen.submittedAt).getTime() !==
+        new Date(report.submittedAt).getTime();
+    const disputedSince = seen.disputed === false && !!report.dispute;
+    if (resubmitted || disputedSince)
+      throw new PDZError(ErrorCodes.MATCHUP.REPORT_CHANGED, { matchupSlug });
+  }
+
+  async reviewMatchupReport(
+    leagueSlug: string,
+    tournamentSlug: string,
+    matchupSlug: string,
+    sub: string,
+    approve: boolean,
+    seen: ReviewMatchupReportDto = {},
+  ) {
+    const { tournament, matchupDoc, viewer } = await this.loadMatchupContext(
+      leagueSlug,
+      tournamentSlug,
+      matchupSlug,
+      sub,
+    );
+    if (!approve || viewer.side === null)
+      assertCan(tournament, sub, "manageResults");
+    const report = matchupDoc.report;
+    if (!report)
+      throw new PDZError(ErrorCodes.MATCHUP.NO_REPORT, { matchupSlug });
+    if (approve && !viewer.canApprove)
+      throw new PDZError(ErrorCodes.MATCHUP.CANNOT_APPROVE);
     const pools = approve
       ? await this.assertMatchPlayable(tournament, matchupDoc)
       : [];
-    if (
-      expectedSubmittedAt !== undefined &&
-      new Date(expectedSubmittedAt).getTime() !==
-        new Date(report.submittedAt).getTime()
-    )
-      throw new PDZError(ErrorCodes.MATCHUP.REPORT_CHANGED, { matchupSlug });
-    const sameReport = { "report.submittedAt": report.submittedAt };
+    this.assertSameReport(matchupSlug, report, seen);
+    const sameReport = {
+      "report.submittedAt": report.submittedAt,
+      "report.dispute.at": report.dispute?.at ?? null,
+    };
 
     if (!approve) {
       matchupDoc.report = undefined;

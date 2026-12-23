@@ -530,7 +530,12 @@ export function buildStage(
       pending,
       stage.day - 0.3,
     );
-    trades.push({ ...open, status: "PENDING" } as (typeof trades)[number]);
+    trades.push({
+      ...open,
+      status: "PENDING",
+      proposedBy: open.side1.team,
+      agreedAt: at(stage.day - 0.2),
+    } as unknown as (typeof trades)[number]);
   }
 
   const logs = logEntries();

@@ -31,6 +31,7 @@ import {
 } from "./hosted-tournament.schema";
 
 import { Platform } from "./platforms";
+import { TradeSettings, tradeSettingsOf } from "./trade-settings";
 
 export type SignUpMode = "team" | "sub" | "closed";
 
@@ -195,10 +196,19 @@ export type AutoStart = {
 export class TournamentMatchSettings {
   chat: boolean;
   coachReporting: boolean;
+  opponentApproval: boolean;
+  requireReplays: boolean;
 
-  constructor(props: { chat?: boolean; coachReporting?: boolean }) {
+  constructor(props: {
+    chat?: boolean;
+    coachReporting?: boolean;
+    opponentApproval?: boolean;
+    requireReplays?: boolean;
+  }) {
     this.chat = props.chat !== false;
     this.coachReporting = props.coachReporting !== false;
+    this.opponentApproval = props.opponentApproval === true;
+    this.requireReplays = props.requireReplays === true;
   }
 }
 
@@ -256,6 +266,7 @@ export class HostedTournament {
   prizeSplit: PrizeShare[];
   adSettings?: TournamentAdSettings;
   matchSettings?: TournamentMatchSettings;
+  tradeSettings: TradeSettings;
   autoStart: AutoStart;
   draftClock: DraftClockRules;
   poolRules?: PoolRules;
@@ -314,6 +325,7 @@ export class HostedTournament {
     prizeSplit?: PrizeShare[];
     adSettings?: TournamentAdSettings;
     matchSettings?: TournamentMatchSettings;
+    tradeSettings?: Partial<TradeSettings>;
     autoStart?: Partial<AutoStart>;
     draftClock?: Partial<DraftClockRules>;
     poolRules?: PoolRules;
@@ -371,6 +383,7 @@ export class HostedTournament {
     this.prizeSplit = props.prizeSplit ?? [];
     this.adSettings = props.adSettings;
     this.matchSettings = props.matchSettings;
+    this.tradeSettings = tradeSettingsOf(props.tradeSettings);
     this.autoStart = {
       drafts: props.autoStart?.drafts === true,
       rounds: props.autoStart?.rounds === true,

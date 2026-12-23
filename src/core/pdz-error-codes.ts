@@ -173,6 +173,21 @@ export const ErrorCodes = {
       status: 409,
       message: "This trade is already waiting for approval.",
     },
+    TRADE_NOT_AGREED: {
+      code: "STG-011",
+      status: 409,
+      message: "The other coach has to agree to this trade first.",
+    },
+    TRADES_OFF: {
+      code: "STG-012",
+      status: 403,
+      message: "This tournament doesn't allow that kind of trade.",
+    },
+    TRADE_BREAKS_RULES: {
+      code: "STG-013",
+      status: 409,
+      message: "This trade breaks the tournament's roster rules.",
+    },
   },
   PLANNER: {
     STALE: {
@@ -526,6 +541,27 @@ export const ErrorCodes = {
       code: "MU-010",
       status: 400,
       message: "A forfeit needs a reason.",
+    },
+    REPLAYS_REQUIRED: {
+      code: "MU-011",
+      status: 400,
+      message: "Every game needs a replay link in this tournament.",
+    },
+    CANNOT_APPROVE: {
+      code: "MU-012",
+      status: 403,
+      message: "Only an organizer can approve this result.",
+    },
+    OPPONENT_REPORTED: {
+      code: "MU-013",
+      status: 409,
+      message:
+        "Your opponent already reported this match. Dispute it if it's wrong.",
+    },
+    ALREADY_DISPUTED: {
+      code: "MU-014",
+      status: 409,
+      message: "This result is already disputed. An organizer will decide.",
     },
   },
   CHAT: {

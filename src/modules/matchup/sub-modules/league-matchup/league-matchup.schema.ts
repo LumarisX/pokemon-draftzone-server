@@ -102,6 +102,18 @@ export const MatchResultSchema = SchemaFactory.createForClass(
 );
 
 @Schema({ _id: false })
+export class ReportDisputeEntity {
+  @Prop({ required: true })
+  at!: Date;
+
+  @Prop({ required: true, trim: true })
+  reason!: string;
+}
+export const ReportDisputeSchema = SchemaFactory.createForClass(
+  ReportDisputeEntity,
+);
+
+@Schema({ _id: false })
 export class MatchupReportEntity {
   @Prop({ type: SchemaTypes.ObjectId, ref: "TeamEntity" })
   team?: Types.ObjectId;
@@ -135,6 +147,9 @@ export class MatchupReportEntity {
 
   @Prop({ trim: true })
   side2Paste?: string;
+
+  @Prop({ type: ReportDisputeSchema })
+  dispute?: ReportDisputeEntity;
 }
 export const MatchupReportSchema = SchemaFactory.createForClass(
   MatchupReportEntity,
@@ -249,7 +264,7 @@ export function playedAtAfter(
   return (matchup.winner && matchup.updatedAt) || submittedAt;
 }
 
-export const LeagueMatchupSchema =SchemaFactory.createForClass(
+export const LeagueMatchupSchema = SchemaFactory.createForClass(
   LeagueMatchupEntity,
 );
 

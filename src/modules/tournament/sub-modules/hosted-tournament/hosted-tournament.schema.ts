@@ -31,6 +31,7 @@ import {
 import { Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
 import { HydratedDocument, SchemaTypes, Types } from "mongoose";
 import { Platform, PLATFORMS } from "./platforms";
+import { TRADE_APPROVERS, TradeApprover } from "./trade-settings";
 import { tournamentReadCache } from "./tournament-read-cache";
 
 @Schema({ _id: false })
@@ -158,6 +159,12 @@ export class TournamentTradeEntity {
 
   @Prop()
   resolvedBy?: string;
+
+  @Prop({ type: SchemaTypes.ObjectId })
+  proposedBy?: Types.ObjectId;
+
+  @Prop()
+  agreedAt?: Date;
 }
 export const TournamentTradeSchema = SchemaFactory.createForClass(
   TournamentTradeEntity,
@@ -345,9 +352,30 @@ export class TournamentMatchSettingsEntity {
 
   @Prop({ default: true })
   coachReporting!: boolean;
+
+  @Prop({ default: false })
+  opponentApproval!: boolean;
+
+  @Prop({ default: false })
+  requireReplays!: boolean;
 }
 export const TournamentMatchSettingsSchema = SchemaFactory.createForClass(
   TournamentMatchSettingsEntity,
+);
+
+@Schema({ _id: false })
+export class TournamentTradeSettingsEntity {
+  @Prop({ default: true })
+  teams!: boolean;
+
+  @Prop({ default: true })
+  freeAgents!: boolean;
+
+  @Prop({ type: String, enum: TRADE_APPROVERS, default: "organizers" })
+  approvedBy!: TradeApprover;
+}
+export const TournamentTradeSettingsSchema = SchemaFactory.createForClass(
+  TournamentTradeSettingsEntity,
 );
 
 @Schema({ _id: false })
@@ -648,6 +676,9 @@ export class HostedTournamentEntity {
 
   @Prop({ type: TournamentMatchSettingsSchema })
   matchSettings?: TournamentMatchSettingsEntity;
+
+  @Prop({ type: TournamentTradeSettingsSchema })
+  tradeSettings?: TournamentTradeSettingsEntity;
 
   @Prop({ type: TournamentAutoStartSchema })
   autoStart?: TournamentAutoStartEntity;

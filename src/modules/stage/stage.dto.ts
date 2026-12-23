@@ -206,6 +206,21 @@ export class ReviewMatchupReportDto {
   @IsDateString()
   @IsOptional()
   submittedAt?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  disputed?: boolean;
+}
+
+export class DisputeMatchupReportDto {
+  @IsDateString()
+  submittedAt!: string;
+
+  @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
+  @IsString()
+  @MinLength(1)
+  @MaxLength(300)
+  reason!: string;
 }
 
 export class SubmitMatchupReportDto {
@@ -283,6 +298,10 @@ export class MakeTradeDto {
 
   @IsNumber()
   roundIndex!: number;
+
+  @IsBoolean()
+  @IsOptional()
+  asCoach?: boolean;
 }
 
 export class UpdateTradeDto {

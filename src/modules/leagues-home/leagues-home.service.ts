@@ -6,6 +6,8 @@ import { MySeasonsService } from "@modules/league/my-seasons.service";
 import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-matchup/league-matchup.repository";
 import { PowerRankingRepository } from "@modules/power-ranking/power-ranking.repository";
 import { PreseasonService } from "@modules/power-ranking/preseason.service";
+import { reportReviewer } from "@modules/stage/domain/report-review";
+import { awaitingTeamId } from "@modules/stage/domain/trades";
 import { TeamRepository } from "@modules/team/team.repository";
 import { TournamentApplicationRepository } from "@modules/tournament-application/tournament-application.repository";
 import { ExternalTournamentRepository } from "@modules/tournament/sub-modules/external-tournament/external-tournament.repository";
@@ -149,6 +151,11 @@ export class LeaguesHomeService {
       ),
     ]);
     const progressByStage = new Map(progress.map((row) => [row.stageId, row]));
+    const heldReports = await this.matchupRepo.findHeldReportsByStages(
+      tournaments
+        .filter((tournament) => tournament.matchSettings?.opponentApproval)
+        .flatMap((tournament) => tournament.stages.map((stage) => stage._id)),
+    );
 
     return new Map(
       tournaments.map((tournament) => {
@@ -175,9 +182,24 @@ export class LeaguesHomeService {
             phase: seasonPhase(tournament.phase),
             organizer: {
               pendingSignUps: signUps.pending,
-              heldReports: matchups.held,
+              heldReports: tournament.matchSettings?.opponentApproval
+                ? heldReports.filter(
+                    (matchup) =>
+                      tournament.stages.some((stage) =>
+                        stage._id.equals(matchup.stage),
+                      ) &&
+                      reportReviewer(
+                        matchup,
+                        tournament.rounds.find((round) =>
+                          round._id.equals(matchup.round),
+                        ),
+                        true,
+                      ) === "organizers",
+                  ).length
+                : matchups.held,
               pendingTrades: tournament.trades.filter(
-                (trade) => trade.status === "PENDING",
+                (trade) =>
+                  trade.status === "PENDING" && !awaitingTeamId(trade),
               ).length,
               steps: setupSteps({
                 phase: tournament.phase,

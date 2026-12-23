@@ -17,6 +17,8 @@ export interface TradeLike {
   status: "PENDING" | "APPROVED" | "REJECTED";
   submittedBy?: string;
   resolvedBy?: string;
+  proposedBy?: Types.ObjectId;
+  agreedAt?: Date;
 }
 
 interface TradeSideLike {

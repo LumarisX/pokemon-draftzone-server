@@ -1,5 +1,6 @@
 import { MatchupReportEntity } from "@modules/matchup/sub-modules/league-matchup/league-matchup.schema";
 import { PopulatedTeam } from "@modules/team/team.repository";
+import { ReportReviewer } from "./report-review";
 import {
   matchResultsView,
   ScheduleViewOptions,
@@ -17,7 +18,11 @@ export interface MatchupViewer {
   canChat: boolean;
   canReport: boolean;
   canReview: boolean;
+  canApprove: boolean;
+  canDispute: boolean;
   canSchedule: boolean;
+  opponentApproval: boolean;
+  requireReplays: boolean;
 }
 
 export interface MatchupDetailOptions extends ScheduleViewOptions {
@@ -26,6 +31,7 @@ export interface MatchupDetailOptions extends ScheduleViewOptions {
   viewer: MatchupViewer;
   viewerSeated?: boolean;
   reporterName?: string;
+  reviewer: ReportReviewer | null;
 }
 
 function contactFor(
@@ -41,7 +47,17 @@ function contactFor(
   };
 }
 
-function reportView(report: MatchupReportEntity, reporterName?: string) {
+export function disputeView(report: MatchupReportEntity) {
+  return report.dispute
+    ? { at: report.dispute.at, reason: report.dispute.reason }
+    : null;
+}
+
+function reportView(
+  report: MatchupReportEntity,
+  reviewer: ReportReviewer | null,
+  reporterName?: string,
+) {
   return {
     submittedByName: reporterName ?? "A coach",
     submittedAt: report.submittedAt,
@@ -55,6 +71,8 @@ function reportView(report: MatchupReportEntity, reporterName?: string) {
     notes: report.notes,
     side1Paste: report.side1Paste,
     side2Paste: report.side2Paste,
+    reviewer,
+    dispute: disputeView(report),
     matches: matchResultsView(report.results ?? []),
   };
 }
@@ -96,7 +114,7 @@ export function toMatchupDetail(
     viewer,
     report:
       matchup.report && (viewer.isOrganizer || viewer.side !== null)
-        ? reportView(matchup.report, options.reporterName)
+        ? reportView(matchup.report, options.reviewer, options.reporterName)
         : undefined,
   };
 }

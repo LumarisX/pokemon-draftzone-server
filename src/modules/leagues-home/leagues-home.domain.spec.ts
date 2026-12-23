@@ -10,6 +10,7 @@ function hosted(overrides: Record<string, unknown> = {}): HostedTournament {
     rounds: [],
     trades: [],
     matchSettings: undefined,
+    tradeSettings: { teams: true, freeAgents: true, approvedBy: "organizers" },
     signUpDeadline: at(24),
     draftStart: undefined,
     publicSignUpsOpen: () => true,

@@ -1,4 +1,5 @@
 import { matchDeadline } from "@modules/stage/domain/match-deadline";
+import { reportReviewer } from "@modules/stage/domain/report-review";
 import { StandingResult } from "@modules/stage/domain/standings";
 import { TournamentPhase } from "@modules/tournament/tournament-phase";
 
@@ -27,13 +28,24 @@ export type AwaitingScore = {
   opponent: EntryOpponent | null;
 };
 
+export type ScoreToApprove = {
+  round: string;
+  matchupSlug: string;
+  until: string | null;
+  opponent: EntryOpponent | null;
+};
+
 export type EntryMatchup = {
   slug: string;
   round?: { equals(other: unknown): boolean } | null;
   winner?: string | null;
   scheduledDate?: Date | null;
   deadline?: Date | null;
-  report?: { submittedAt?: Date | null } | null;
+  report?: {
+    submittedAt?: Date | null;
+    team?: { toString(): string } | null;
+    dispute?: { at?: Date | null } | null;
+  } | null;
   side1: { team?: EntryTeam | null };
   side2: { team?: EntryTeam | null };
 };
@@ -135,6 +147,33 @@ export function awaitingScoresFor(
       ];
     })
     .sort((a, b) => a.when.localeCompare(b.when));
+}
+
+export function scoresToApproveFor(
+  matchups: EntryMatchup[],
+  teamId: string,
+  rounds: EntryRound[],
+  opponentApproval: boolean,
+  now = Date.now(),
+): ScoreToApprove[] {
+  return openFor(matchups, teamId).flatMap(({ matchup, opponent }) => {
+    const round = roundOf(matchup, rounds);
+    const reporter = matchup.report?.team?.toString();
+    if (
+      !reporter ||
+      reporter === teamId ||
+      reportReviewer(matchup, round, opponentApproval, now) !== "opponent"
+    )
+      return [];
+    return [
+      {
+        round: round?.name ?? "Match",
+        matchupSlug: matchup.slug,
+        until: matchDeadline(matchup, round)?.toISOString() ?? null,
+        opponent: opponentOf(opponent),
+      },
+    ];
+  });
 }
 
 export function nextMatchFor(

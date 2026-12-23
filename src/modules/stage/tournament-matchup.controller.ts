@@ -17,6 +17,7 @@ import {
   SetMatchupDeadlineDto,
   SetMatchupNotesDto,
   SetMatchupScheduleDto,
+  DisputeMatchupReportDto,
   ReviewMatchupReportDto,
   SubmitMatchupReportDto,
 } from "./stage.dto";
@@ -149,7 +150,7 @@ export class TournamentMatchupController {
       matchupSlug,
       sub,
       true,
-      body?.submittedAt,
+      body ?? {},
     );
   }
 
@@ -168,7 +169,25 @@ export class TournamentMatchupController {
       matchupSlug,
       sub,
       false,
-      body?.submittedAt,
+      body ?? {},
+    );
+  }
+
+  @Post(":matchupSlug/report/dispute")
+  @UseGuards(JwtAuthGuard)
+  async disputeMatchupReport(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @Param("matchupSlug") matchupSlug: string,
+    @User() sub: string,
+    @Body() body: DisputeMatchupReportDto,
+  ) {
+    return this.stageService.disputeMatchupReport(
+      leagueSlug,
+      tournamentSlug,
+      matchupSlug,
+      sub,
+      body,
     );
   }
 

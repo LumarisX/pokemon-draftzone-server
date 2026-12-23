@@ -90,6 +90,8 @@ import { draftRulesLocked } from "./draft-rules-lock";
 import {
   describeAssignment,
   describeChanges,
+  mergeMatchSettings,
+  provided,
   SECTION_LABELS,
   settingsChanges,
   SIGN_UP_DECISIONS,
@@ -2485,12 +2487,14 @@ export class HostedTournamentService {
     if (dto.prizeSplit !== undefined) update["prizeSplit"] = dto.prizeSplit;
     if (dto.adSettings !== undefined) update["adSettings"] = dto.adSettings;
     if (dto.matchSettings !== undefined)
-      update["matchSettings"] = {
-        chat:
-          dto.matchSettings.chat ?? tournament.matchSettings?.chat !== false,
-        coachReporting:
-          dto.matchSettings.coachReporting ??
-          tournament.matchSettings?.coachReporting !== false,
+      update["matchSettings"] = mergeMatchSettings(
+        tournament.matchSettings,
+        dto.matchSettings,
+      );
+    if (dto.tradeSettings !== undefined)
+      update["tradeSettings"] = {
+        ...tournament.tradeSettings,
+        ...provided(dto.tradeSettings),
       };
     if (dto.autoStart !== undefined)
       update["autoStart"] = { ...tournament.autoStart, ...dto.autoStart };

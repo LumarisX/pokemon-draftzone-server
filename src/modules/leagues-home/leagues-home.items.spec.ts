@@ -20,6 +20,8 @@ function coach(overrides: Partial<CoachInput> = {}): CoachInput {
     picksUntil: null,
     next: null,
     awaiting: [],
+    toApprove: [],
+    tradeOffers: 0,
     coachReporting: true,
     grading: null,
     ...overrides,
@@ -110,6 +112,28 @@ describe("coachItems", () => {
     expect(coachItems(coach({ grading: { graded: 16, total: 16 } }), NOW)).toEqual(
       [],
     );
+  });
+});
+
+describe("coach answers", () => {
+  const entry = {
+    slug: "m1",
+    id: null,
+    round: "Round 1",
+    opponent: null,
+    when: "2026-12-12T00:00:00Z",
+    exactTime: true,
+  };
+
+  it("asks for a score's approval instead of announcing that match", () => {
+    expect(
+      coachItems(coach({ next: entry, toApprove: [entry], tradeOffers: 2 })).map(
+        ({ kind, tier, count }) => ({ kind, tier, count }),
+      ),
+    ).toEqual([
+      { kind: "approveScore", tier: "now", count: undefined },
+      { kind: "answerTrade", tier: "now", count: 2 },
+    ]);
   });
 });
 

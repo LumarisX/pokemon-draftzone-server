@@ -70,6 +70,40 @@ export class TournamentTradeController {
     );
   }
 
+  @Post(":tradeId/accept")
+  @UseGuards(JwtAuthGuard)
+  async acceptTrade(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @Param("tradeId") tradeId: string,
+    @User() sub: string,
+  ) {
+    return this.tradeService.answerTrade(
+      leagueSlug,
+      tournamentSlug,
+      tradeId,
+      sub,
+      true,
+    );
+  }
+
+  @Post(":tradeId/decline")
+  @UseGuards(JwtAuthGuard)
+  async declineTrade(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+    @Param("tradeId") tradeId: string,
+    @User() sub: string,
+  ) {
+    return this.tradeService.answerTrade(
+      leagueSlug,
+      tournamentSlug,
+      tradeId,
+      sub,
+      false,
+    );
+  }
+
   @Delete(":tradeId")
   @UseGuards(JwtAuthGuard)
   async withdrawTrade(

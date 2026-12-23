@@ -1,6 +1,7 @@
 import { PDZError } from "@core/pdz-error";
 import { ErrorCodes } from "@core/pdz-error-codes";
 import { DraftRepository } from "@modules/draft/draft.repository";
+import { LeagueMatchupRepository } from "@modules/matchup/sub-modules/league-matchup/league-matchup.repository";
 import { TeamRepository } from "@modules/team/team.repository";
 import { tierId } from "../tier-list/tier-list.test-ids";
 import { HostedTournamentRepository } from "@modules/tournament/sub-modules/hosted-tournament/hosted-tournament.repository";
@@ -40,6 +41,7 @@ function buildTrade(overrides: Record<string, unknown> = {}) {
     timestamp: new Date(),
     activeRound: 0,
     status: "APPROVED",
+    agreedAt: new Date(),
     ...overrides,
   } as any;
 }
@@ -55,6 +57,9 @@ function buildTournament(overrides: Record<string, unknown> = {}) {
     trades: [],
     tradesVersion: 0,
     tradePointLimit: undefined,
+    stages: [],
+    draftCount: { min: 1, max: 3 },
+    tradeSettings: { teams: true, freeAgents: true, approvedBy: "organizers" },
     ...overrides,
   } as any;
 }
@@ -64,6 +69,7 @@ describe("TournamentTradeService", () => {
   let tournamentRepo: jest.Mocked<HostedTournamentRepository>;
   let tierListRepo: jest.Mocked<TierListRepository>;
   let draftRepo: jest.Mocked<DraftRepository>;
+  let matchupRepo: { hasPlayedInRounds: jest.Mock };
   let service: TournamentTradeService;
 
   beforeEach(async () => {
@@ -94,6 +100,8 @@ describe("TournamentTradeService", () => {
       findPoolsOfTeams: jest.fn().mockResolvedValue([]),
     } as unknown as jest.Mocked<DraftRepository>;
 
+    matchupRepo = { hasPlayedInRounds: jest.fn().mockResolvedValue(false) };
+
     const moduleRef = await Test.createTestingModule({
       providers: [
         TournamentTradeService,
@@ -101,6 +109,7 @@ describe("TournamentTradeService", () => {
         { provide: HostedTournamentRepository, useValue: tournamentRepo },
         { provide: TierListRepository, useValue: tierListRepo },
         { provide: DraftRepository, useValue: draftRepo },
+        { provide: LeagueMatchupRepository, useValue: matchupRepo },
       ],
     }).compile();
 
@@ -475,6 +484,211 @@ describe("TournamentTradeService", () => {
 
       const written = tournamentRepo.pushTrade.mock.calls[0][2] as any;
       expect(written.side1.pokemon[0].addons).toEqual(["Tera Captain"]);
+    });
+  });
+
+  describe("trades between two coaches", () => {
+    const poolId = new Types.ObjectId();
+    const entry = (id: string) => ({ pokemon: { id }, addons: undefined });
+    const coachOf = (name: string) => ({
+      _id: new Types.ObjectId(),
+      name,
+      auth0Id: `auth0|${name}`,
+    });
+    const costs: Record<string, number> = { pikachu: 4, gengar: 10, mew: 6 };
+
+    function field(
+      tradeSettings: Record<string, unknown> = {},
+      overrides: Record<string, unknown> = {},
+    ) {
+      const ash = buildTeam({
+        teamName: "Ash",
+        coach: coachOf("ash"),
+        draftId: poolId,
+        pickLog: [entry("pikachu")],
+      });
+      const misty = buildTeam({
+        teamName: "Misty",
+        coach: coachOf("misty"),
+        draftId: poolId,
+        pickLog: [entry("gengar")],
+      });
+      const teams = [ash, misty];
+      teamRepo.findManyByIds.mockImplementation(async (ids: any[]) =>
+        teams.filter((team) => ids.map(String).includes(team._id.toString())),
+      );
+      teamRepo.findByIdOrNull.mockImplementation(
+        async (id: any) =>
+          teams.find((team) => team._id.toString() === id.toString()) ?? null,
+      );
+      (teamRepo as any).findAllByTournament = jest.fn().mockResolvedValue(teams);
+      tierListRepo.findForTournament.mockResolvedValue({
+        pokemon: new Map(Object.keys(costs).map((id) => [id, { tierId: "t" }])),
+        getPokemonCost: (id: string) => costs[id],
+        getPokemonTier: () => undefined,
+        hasPokemon: (id: string) => id in costs,
+        getTierById: () => ({ name: "Tier" }),
+        isDraftable: (id: string) => id in costs,
+      } as any);
+      const tournament = buildTournament({
+        tradeSettings: {
+          teams: true,
+          freeAgents: true,
+          approvedBy: "organizers",
+          ...tradeSettings,
+        },
+        ...overrides,
+      });
+      tournamentRepo.findBySlug.mockResolvedValue(tournament);
+      return { ash, misty, tournament };
+    }
+
+    const propose = (
+      sub: string,
+      from: any,
+      to: any,
+      give: string,
+      take: string,
+      extra: Record<string, unknown> = {},
+    ) =>
+      service.createTrade(
+        "league-1",
+        "tournament-1",
+        sub,
+        tradeDto({
+          side1: { team: from._id.toString(), pokemon: [{ id: give }] },
+          side2: { team: to?._id.toString(), pokemon: [{ id: take }] },
+          ...extra,
+        }),
+      );
+
+    const pending = (ash: any, misty: any, overrides = {}) =>
+      buildTrade({
+        side1: { team: ash._id, pokemon: [{ id: "pikachu" }] },
+        side2: { team: misty._id, pokemon: [{ id: "gengar" }] },
+        status: "PENDING",
+        proposedBy: ash._id,
+        agreedAt: undefined,
+        ...overrides,
+      });
+
+    const answer = (trade: any, sub: string, accept: boolean) =>
+      service.answerTrade(
+        "league-1",
+        "tournament-1",
+        trade._id.toString(),
+        sub,
+        accept,
+      );
+
+    it("waits for the other coach, even when an organizer proposes it as a coach", async () => {
+      const { ash, misty } = field({}, { owner: "auth0|ash" });
+      const result = await propose(
+        "auth0|ash",
+        ash,
+        misty,
+        "pikachu",
+        "gengar",
+        { asCoach: true },
+      );
+      expect(result).toMatchObject({
+        status: "PENDING",
+        awaitingTeamId: misty._id.toString(),
+      });
+      expect(tournamentRepo.pushTrade.mock.calls[0][2]).toMatchObject({
+        proposedBy: ash._id,
+      });
+    });
+
+    it("won't let organizers approve before the other coach agrees", async () => {
+      const { ash, misty } = field();
+      const trade = pending(ash, misty);
+      field({}, { trades: [trade] });
+      await expect(
+        service.updateTrade(
+          "league-1",
+          "tournament-1",
+          trade._id.toString(),
+          "auth0|owner",
+          { status: "APPROVED" },
+        ),
+      ).rejects.toMatchObject({ code: "STG-011" });
+    });
+
+    it("sends an agreed trade on to the organizers", async () => {
+      const { ash, misty, tournament } = field();
+      const trade = pending(ash, misty);
+      tournament.trades = [trade];
+      await expect(answer(trade, "auth0|ash", true)).rejects.toMatchObject({
+        code: "AUTH-002",
+      });
+      await expect(answer(trade, "auth0|misty", true)).resolves.toMatchObject({
+        status: "PENDING",
+      });
+      expect(tournamentRepo.resolvePendingTrade.mock.calls[0][3]).toMatchObject({
+        status: "PENDING",
+        agreedAt: expect.any(Date),
+      });
+    });
+
+    it("finishes an agreed trade when only coaches decide", async () => {
+      const { ash, misty, tournament } = field({ approvedBy: "coaches" });
+      const trade = pending(ash, misty);
+      tournament.trades = [trade];
+      await expect(answer(trade, "auth0|misty", true)).resolves.toMatchObject({
+        status: "APPROVED",
+      });
+      await expect(answer(trade, "auth0|misty", false)).resolves.toMatchObject({
+        status: "REJECTED",
+      });
+    });
+
+    it("holds coaches to the roster rules when nobody else checks", async () => {
+      const refused = (code = "STG-013") => ({ code });
+      const over = field({ approvedBy: "coaches" }, { pointTotal: 8 });
+      await expect(
+        propose("auth0|ash", over.ash, over.misty, "pikachu", "gengar"),
+      ).rejects.toMatchObject(refused());
+
+      const { ash } = field({ approvedBy: "coaches" });
+      await expect(
+        propose("auth0|ash", ash, null, "pikachu", "mew"),
+      ).resolves.toMatchObject({ status: "APPROVED" });
+      await expect(
+        propose("auth0|ash", ash, null, "pikachu", "gengar"),
+      ).rejects.toMatchObject(refused());
+      await expect(
+        propose("auth0|ash", ash, null, "pikachu", "missingno"),
+      ).rejects.toMatchObject(refused());
+
+      matchupRepo.hasPlayedInRounds.mockResolvedValue(true);
+      await expect(
+        propose("auth0|ash", ash, null, "pikachu", "mew"),
+      ).rejects.toMatchObject(refused());
+    });
+
+    it("refuses coaches a kind that is off, but not organizers", async () => {
+      const { ash, misty } = field({ teams: false, freeAgents: false });
+      await expect(
+        propose("auth0|ash", ash, misty, "pikachu", "gengar"),
+      ).rejects.toMatchObject({ code: "STG-012" });
+      await expect(
+        propose("auth0|ash", ash, null, "pikachu", "mew"),
+      ).rejects.toMatchObject({ code: "STG-012" });
+      await expect(
+        propose("auth0|owner", ash, misty, "pikachu", "gengar"),
+      ).resolves.toMatchObject({ status: "APPROVED" });
+    });
+
+    it("shows an unanswered offer only to its coaches and the organizers", async () => {
+      const { ash, misty, tournament } = field();
+      tournament.trades = [pending(ash, misty)];
+      const seenBy = async (sub?: string) =>
+        (await service.getTrades("league-1", "tournament-1", undefined, sub))
+          .rounds[0].trades.length;
+      expect(await seenBy()).toBe(0);
+      expect(await seenBy("auth0|misty")).toBe(1);
+      expect(await seenBy("auth0|owner")).toBe(1);
     });
   });
 

@@ -1,5 +1,6 @@
 import {
   awaitingScoresFor,
+  scoresToApproveFor,
   EntryMatchup,
   EntryRound,
   formFrom,
@@ -103,6 +104,28 @@ describe("nextMatchFor", () => {
     expect(
       nextMatchFor([matchup("m1", "r1", "a", { winner: "side2" })], "me", rounds, now),
     ).toBeNull();
+  });
+});
+
+describe("scoresToApproveFor", () => {
+  const reported = (team: string) =>
+    matchup("m1", "r1", "a", {
+      report: { submittedAt: hours(-1), team },
+      deadline: hours(24),
+    });
+
+  it("lists the opponent's report until the deadline", () => {
+    const list = (team: string, allowed = true, when = now) =>
+      scoresToApproveFor([reported(team)], "me", rounds, allowed, when);
+    expect(list("a")).toEqual([
+      expect.objectContaining({
+        matchupSlug: "m1",
+        until: hours(24).toISOString(),
+      }),
+    ]);
+    expect(list("me")).toEqual([]);
+    expect(list("a", false)).toEqual([]);
+    expect(list("a", true, hours(25).getTime())).toEqual([]);
   });
 });
 

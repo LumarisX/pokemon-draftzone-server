@@ -261,6 +261,154 @@ describe("StageService", () => {
       };
     }
 
+    function reportedByOpponent(
+      matchSettings: Record<string, unknown> = {},
+      reportOverrides: Record<string, unknown> = {},
+    ) {
+      const matchup = setup({ status: "pending" });
+      matchup.report = storedReport({
+        team: matchup.side2.team._id,
+        ...reportOverrides,
+      });
+      hostedTournamentRepo.findBySlug.mockResolvedValue(
+        buildTournament({ id: TOURNAMENT_ID.toString(), matchSettings }),
+      );
+      return matchup;
+    }
+
+    const review = (sub: string, approve: boolean, seen = {}) =>
+      service.reviewMatchupReport(
+        "league-1",
+        "tournament-1",
+        "match-1",
+        sub,
+        approve,
+        seen,
+      );
+
+    const dispute = (sub: string, submittedAt: Date) =>
+      service.disputeMatchupReport("league-1", "tournament-1", "match-1", sub, {
+        submittedAt: submittedAt.toISOString(),
+        reason: "Wrong score",
+      });
+
+    it("lets the opponent approve only when the tournament allows it", async () => {
+      const refused = reportedByOpponent();
+      await expect(review("auth0|coach-1", true)).rejects.toMatchObject({
+        code: ErrorCodes.MATCHUP.CANNOT_APPROVE.code,
+      });
+      expect(refused.save).not.toHaveBeenCalled();
+
+      const matchup = reportedByOpponent({ opponentApproval: true });
+      await expect(review("auth0|coach-1", true)).resolves.toMatchObject({
+        status: "approved",
+      });
+      expect(matchup).toMatchObject({ winner: "side2", status: "approved" });
+      expect(advancement.applyToTournament).toHaveBeenCalled();
+    });
+
+    it("never lets a coach approve their own report, or reject any", async () => {
+      reportedByOpponent({ opponentApproval: true });
+      await expect(review("auth0|coach-2", true)).rejects.toMatchObject({
+        code: ErrorCodes.MATCHUP.CANNOT_APPROVE.code,
+      });
+      await expect(review("auth0|coach-1", false)).rejects.toMatchObject({
+        code: ErrorCodes.AUTH.FORBIDDEN.code,
+      });
+      await expect(review("auth0|stranger", true)).rejects.toMatchObject({
+        code: ErrorCodes.AUTH.FORBIDDEN.code,
+      });
+    });
+
+    it("lets only the opponent dispute, whatever the setting", async () => {
+      const matchup = reportedByOpponent();
+      const { submittedAt } = matchup.report;
+      await expect(dispute("auth0|coach-2", submittedAt)).rejects.toMatchObject({
+        code: ErrorCodes.MATCHUP.NOT_PARTICIPANT.code,
+      });
+      await dispute("auth0|coach-1", submittedAt);
+      expect(matchup.report.dispute).toMatchObject({ reason: "Wrong score" });
+      expect(matchup.status).toBe("pending");
+      await expect(dispute("auth0|coach-1", submittedAt)).rejects.toMatchObject({
+        code: ErrorCodes.MATCHUP.ALREADY_DISPUTED.code,
+      });
+    });
+
+    it("stops an organizer approving a report disputed since they opened it", async () => {
+      const matchup = reportedByOpponent(
+        {},
+        { dispute: { at: new Date(), reason: "No" } },
+      );
+      await expect(
+        review("auth0|owner", true, { disputed: false }),
+      ).rejects.toMatchObject({ code: ErrorCodes.MATCHUP.REPORT_CHANGED.code });
+      expect(matchup.save).not.toHaveBeenCalled();
+    });
+
+    it("keeps a dispute when the reporter resubmits, and stops the opponent overwriting", async () => {
+      const matchup = reportedByOpponent(
+        {},
+        { dispute: { at: new Date(), reason: "No" } },
+      );
+      const submit = (sub: string) =>
+        service.submitMatchupReport(
+          "league-1",
+          "tournament-1",
+          "match-1",
+          sub,
+          twoNil,
+        );
+      await expect(submit("auth0|coach-1")).rejects.toMatchObject({
+        code: ErrorCodes.MATCHUP.OPPONENT_REPORTED.code,
+      });
+      await submit("auth0|coach-2");
+      expect(matchup.report).toMatchObject({
+        winner: "side1",
+        dispute: { reason: "No" },
+      });
+    });
+
+    it("requires replays of coaches but not of organizers or forfeits", async () => {
+      const settings = { requireReplays: true };
+      const submit = (sub: string, dto: object) =>
+        service.submitMatchupReport("league-1", "tournament-1", "match-1", sub, {
+          ...twoNil,
+          ...dto,
+        } as any);
+      const fresh = () => {
+        setup();
+        hostedTournamentRepo.findBySlug.mockResolvedValue(
+          buildTournament({
+            id: TOURNAMENT_ID.toString(),
+            matchSettings: settings,
+          }),
+        );
+      };
+
+      fresh();
+      await expect(submit("auth0|coach-1", {})).rejects.toMatchObject({
+        code: ErrorCodes.MATCHUP.REPLAYS_REQUIRED.code,
+      });
+      await expect(
+        submit("auth0|coach-1", {
+          matches: twoNil.matches.map((match: object) => ({
+            ...match,
+            link: "https://replay.pokemonshowdown.com/a",
+          })),
+        }),
+      ).resolves.toMatchObject({ status: "pending" });
+
+      fresh();
+      await expect(
+        submit("auth0|coach-1", { matches: [], forfeit: true, notes: "Ill" }),
+      ).resolves.toMatchObject({ status: "pending" });
+
+      fresh();
+      await expect(submit("auth0|owner", {})).resolves.toMatchObject({
+        status: "approved",
+      });
+    });
+
     const lostRace = () =>
       jest
         .fn()
@@ -322,7 +470,7 @@ describe("StageService", () => {
           matchup.slug,
           "auth0|owner",
           true,
-          new Date(Date.now() - 60_000).toISOString(),
+          { submittedAt: new Date(Date.now() - 60_000).toISOString() },
         ),
       ).rejects.toMatchObject({ code: ErrorCodes.MATCHUP.REPORT_CHANGED.code });
       expect(matchup.save).not.toHaveBeenCalled();

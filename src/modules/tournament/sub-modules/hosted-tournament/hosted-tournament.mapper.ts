@@ -164,7 +164,10 @@ export class HostedTournamentMapper {
       matchSettings: new TournamentMatchSettings({
         chat: doc.matchSettings?.chat,
         coachReporting: doc.matchSettings?.coachReporting,
+        opponentApproval: doc.matchSettings?.opponentApproval,
+        requireReplays: doc.matchSettings?.requireReplays,
       }),
+      tradeSettings: doc.tradeSettings,
       autoStart: {
         drafts: doc.autoStart?.drafts,
         rounds: doc.autoStart?.rounds,
@@ -253,6 +256,7 @@ export class HostedTournamentMapper {
       prizeSplit: tournament.prizeSplit,
       adSettings: tournament.adSettings,
       matchSettings: tournament.matchSettings,
+      tradeSettings: tournament.tradeSettings,
       autoStart: tournament.autoStart,
       draftClock: tournament.draftClock,
       phase: tournament.phase,

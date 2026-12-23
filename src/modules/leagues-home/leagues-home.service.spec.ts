@@ -34,6 +34,7 @@ function tournament(overrides: Record<string, unknown> = {}) {
     signUpDeadline: null,
     signUpAccess: "closed",
     matchSettings: { coachReporting: true },
+    tradeSettings: { teams: true, freeAgents: true, approvedBy: "organizers" },
     stages: [{ _id: STAGE }],
     rounds: [],
     trades: [],
@@ -63,6 +64,7 @@ function season(overrides: Record<string, unknown> = {}) {
     standing: { rank: 2, of: 12 },
     next: null,
     awaiting: [],
+    toApprove: [],
     draftState: null,
     ...overrides,
   };
@@ -92,7 +94,10 @@ describe("LeaguesHomeService.getLeaguesHome", () => {
   let archiveRepo: { countByOwner: jest.Mock };
   let draftRepo: { findAllByTournaments: jest.Mock };
   let teamRepo: { countUnassignedByTournaments: jest.Mock; findManyByIds: jest.Mock };
-  let matchupRepo: { progressByStages: jest.Mock };
+  let matchupRepo: {
+    progressByStages: jest.Mock;
+    findHeldReportsByStages: jest.Mock;
+  };
   let applicationRepo: { countByTournaments: jest.Mock };
   let preseason: { cutoff: jest.Mock; field: jest.Mock };
   let rankingRepo: { findBallot: jest.Mock };
@@ -128,6 +133,7 @@ describe("LeaguesHomeService.getLeaguesHome", () => {
         .mockResolvedValue([{ _id: RIVAL, teamName: "Rivals" }]),
     };
     matchupRepo = {
+      findHeldReportsByStages: jest.fn().mockResolvedValue([]),
       progressByStages: jest.fn().mockResolvedValue([
         { stageId: STAGE.toString(), total: 4, played: 1, held: 0 },
       ]),
@@ -309,6 +315,7 @@ describe("LeaguesHomeService.getLeaguesHome", () => {
           {
             status: "PENDING",
             submittedBy: "auth0|coach",
+            agreedAt: new Date(),
             side1: { team: TEAM },
             side2: { team: RIVAL },
           },

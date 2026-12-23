@@ -7,6 +7,8 @@ export type ItemTier = "now" | "soon" | "waiting";
 export type HomeItemKind =
   | "pick"
   | "reportScore"
+  | "approveScore"
+  | "answerTrade"
   | "approveSignUps"
   | "reviewScores"
   | "approveTrades"
@@ -64,6 +66,8 @@ export type CoachInput = {
   picksUntil: number | null;
   next: CoachMatch | null;
   awaiting: AwaitingScore[];
+  toApprove: CoachMatch[];
+  tradeOffers: number;
   coachReporting: boolean;
   grading: { graded: number; total: number } | null;
 };
@@ -119,7 +123,9 @@ export function coachItems(input: CoachInput, now = Date.now()): HomeItem[] {
       count: input.picksUntil,
     });
 
-  const awaitingSlugs = new Set(input.awaiting.map((entry) => entry.slug));
+  const awaitingSlugs = new Set(
+    [...input.awaiting, ...input.toApprove].map((entry) => entry.slug),
+  );
   for (const entry of input.awaiting) {
     if (!entry.reported && input.coachReporting)
       items.push({
@@ -129,6 +135,23 @@ export function coachItems(input: CoachInput, now = Date.now()): HomeItem[] {
         matchup: matchupOf(entry),
       });
   }
+
+  for (const entry of input.toApprove)
+    items.push({
+      kind: "approveScore",
+      tier: "now",
+      when: entry.when,
+      exactTime: true,
+      matchup: matchupOf(entry),
+    });
+
+  if (input.tradeOffers)
+    items.push({
+      kind: "answerTrade",
+      tier: "now",
+      when: null,
+      count: input.tradeOffers,
+    });
 
   if (input.next && !awaitingSlugs.has(input.next.slug))
     items.push({

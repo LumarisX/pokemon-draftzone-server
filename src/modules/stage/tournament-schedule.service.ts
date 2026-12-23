@@ -8,6 +8,8 @@ import { UserService } from "@modules/user/user.service";
 import { Injectable } from "@nestjs/common";
 import { BracketAdvancementService } from "./bracket-advancement.service";
 import { buildMatchLabels } from "./domain/match-labels";
+import { disputeView } from "./domain/matchup-view";
+import { reportReviewer, ReportReviewer } from "./domain/report-review";
 import { scheduleMatchups } from "./domain/schedule-view";
 import { rosterVisibilityFor } from "./domain/roster-visibility";
 import { rosterContext } from "./domain/stage-axis";
@@ -16,7 +18,8 @@ import { StageRepository } from "./stage.repository";
 
 function reportSummary(
   reporterNames: ReadonlyMap<string, string>,
-  report?: MatchupReportEntity,
+  report: MatchupReportEntity | undefined,
+  reviewer: ReportReviewer | null,
 ) {
   if (!report) return undefined;
   return {
@@ -28,6 +31,8 @@ function reportSummary(
     winner: report.winner,
     forfeit: report.forfeit ?? false,
     notes: report.notes,
+    reviewer,
+    dispute: disputeView(report),
   };
 }
 
@@ -181,7 +186,17 @@ export class TournamentScheduleService {
                   return {
                     ...matchup,
                     status: doc?.status,
-                    report: reportSummary(reporterNames, doc?.report),
+                    report: reportSummary(
+                      reporterNames,
+                      doc?.report,
+                      doc
+                        ? reportReviewer(
+                            doc,
+                            round,
+                            tournament.matchSettings?.opponentApproval === true,
+                          )
+                        : null,
+                    ),
                   };
                 }),
               };

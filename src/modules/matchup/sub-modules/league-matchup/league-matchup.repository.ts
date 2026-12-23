@@ -280,10 +280,51 @@ export class LeagueMatchupRepository {
         ],
       })
       .select(
-        "slug stage round winner forfeit advances scheduledDate deadline side1.team side1.score side2.team side2.score results report.submittedAt",
+        "slug stage round winner forfeit advances scheduledDate deadline side1.team side1.score side2.team side2.score results report.submittedAt report.team report.dispute",
       )
       .sort({ _id: 1 })
       .exec();
+  }
+
+  async findHeldReportsByStages(stageIds: Types.ObjectId[]) {
+    if (stageIds.length === 0) return [];
+    return this.matchupModel
+      .find({
+        stage: { $in: stageIds },
+        "report.submittedAt": { $exists: true },
+        winner: { $eq: null },
+      })
+      .select("stage round deadline report.submittedAt report.dispute")
+      .lean();
+  }
+
+  async hasPlayedInRounds(
+    stageIds: Types.ObjectId[],
+    roundIds: Types.ObjectId[],
+    teamIds: Types.ObjectId[],
+  ): Promise<boolean> {
+    if (!stageIds.length || !roundIds.length || !teamIds.length) return false;
+    const found = await this.matchupModel
+      .exists({
+        stage: { $in: stageIds },
+        round: { $in: roundIds },
+        $and: [
+          {
+            $or: [
+              { "side1.team": { $in: teamIds } },
+              { "side2.team": { $in: teamIds } },
+            ],
+          },
+          {
+            $or: [
+              { winner: { $ne: null } },
+              { "report.submittedAt": { $exists: true } },
+            ],
+          },
+        ],
+      })
+      .exec();
+    return !!found;
   }
 
   async progressByStages(

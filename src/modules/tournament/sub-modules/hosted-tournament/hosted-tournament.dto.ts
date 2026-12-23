@@ -8,6 +8,7 @@ import {
   TournamentVisibility,
 } from "./hosted-tournament.schema";
 import { Platform, PLATFORMS } from "./platforms";
+import { TRADE_APPROVERS, TradeApprover } from "./trade-settings";
 import { DraftCountDto } from "@modules/tier-list/tier-list.dto";
 import {
   CLOCK_MODES,
@@ -474,6 +475,28 @@ export class TournamentMatchSettingsDto {
   @IsBoolean()
   @IsOptional()
   coachReporting?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  opponentApproval?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  requireReplays?: boolean;
+}
+
+export class TournamentTradeSettingsDto {
+  @IsBoolean()
+  @IsOptional()
+  teams?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  freeAgents?: boolean;
+
+  @IsIn(TRADE_APPROVERS)
+  @IsOptional()
+  approvedBy?: TradeApprover;
 }
 
 export class TournamentAutoStartDto {
@@ -715,6 +738,11 @@ export class UpdateHostedTournamentSettingsDto {
   @Type(() => TournamentMatchSettingsDto)
   @IsOptional()
   matchSettings?: TournamentMatchSettingsDto;
+
+  @ValidateNested()
+  @Type(() => TournamentTradeSettingsDto)
+  @IsOptional()
+  tradeSettings?: TournamentTradeSettingsDto;
 
   @ValidateNested()
   @Type(() => TournamentAutoStartDto)

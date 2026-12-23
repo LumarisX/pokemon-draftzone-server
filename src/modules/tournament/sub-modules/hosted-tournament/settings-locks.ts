@@ -23,6 +23,7 @@ export const SECTION_LOCKS: Record<
       "tierRequirements",
       "enforceTierLimits",
       "tradePointLimit",
+      "tradeSettings",
     ],
   },
   standings: {
