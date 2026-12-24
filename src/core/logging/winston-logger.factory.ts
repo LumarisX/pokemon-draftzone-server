@@ -1,7 +1,16 @@
+import { currentRequest } from "@core/request/request-context";
+import { tapProblem } from "@core/telemetry/problem-tap";
 import fs from "fs";
 import path from "path";
 import winston from "winston";
 import "winston-daily-rotate-file";
+
+const requestAware = winston.format((info) => {
+  tapProblem(info as unknown as Record<string, unknown>);
+  const requestId = currentRequest()?.id;
+  if (requestId) info.requestId = requestId;
+  return info;
+});
 
 export function createAppLogger(logDir: string): winston.Logger {
   if (!fs.existsSync(logDir)) {
@@ -16,6 +25,7 @@ export function createAppLogger(logDir: string): winston.Logger {
   const logger = winston.createLogger({
     level: process.env.NODE_ENV === "development" ? "debug" : "info",
     format: winston.format.combine(
+      requestAware(),
       winston.format.timestamp(),
       winston.format.errors({ stack: true }),
       winston.format.splat(),

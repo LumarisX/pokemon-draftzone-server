@@ -24,6 +24,7 @@
     "seed:test-league": "ts-node --transpile-only tools/seed-test-league/seed.ts",
     "seed:demo-league": "ts-node --transpile-only -r tsconfig-paths/register tools/demo-league/seed.ts",
     "record:demo-league": "ts-node --transpile-only -r tsconfig-paths/register tools/demo-league/record.ts",
+    "seed:telemetry": "ts-node --transpile-only -r tsconfig-paths/register tools/seed-telemetry/seed.ts",
     "metrics:rankings": "ts-node --transpile-only -r tsconfig-paths/register tools/ranking-metrics/metrics.ts"
   },
   "engines": {

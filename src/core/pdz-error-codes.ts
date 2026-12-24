@@ -232,6 +232,16 @@ export const ErrorCodes = {
       status: 429,
       message: "You're doing that too often. Please wait a moment and try again.",
     },
+    DATABASE_UNAVAILABLE: {
+      code: "SYS-007",
+      status: 503,
+      message: "The database is not answering.",
+    },
+    PROBLEM_NOT_FOUND: {
+      code: "SYS-008",
+      status: 404,
+      message: "That problem is no longer kept.",
+    },
   },
   VALIDATION: {
     INVALID_BODY: {

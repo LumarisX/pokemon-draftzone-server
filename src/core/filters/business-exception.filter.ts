@@ -5,6 +5,7 @@ import {
   HttpException,
   Logger,
 } from "@nestjs/common";
+import { currentRequest } from "@core/request/request-context";
 import { Response } from "express";
 import { ErrorCodes } from "../pdz-error-codes";
 
@@ -80,6 +81,8 @@ export class BusinessExceptionFilter implements ExceptionFilter {
     message: string,
     details?: unknown,
   ) {
+    if (response.locals) response.locals.errorCode = code;
+    const requestId = currentRequest()?.id;
     response.status(status).json({
       error: {
         code,
@@ -88,6 +91,7 @@ export class BusinessExceptionFilter implements ExceptionFilter {
       },
       meta: {
         timestamp: new Date().toISOString(),
+        ...(requestId ? { requestId } : {}),
       },
     });
   }

@@ -1,9 +1,8 @@
 import { DiscordService } from "@modules/discord/discord.service";
 import { Injectable, Logger } from "@nestjs/common";
 import { EmbedBuilder } from "discord.js";
+import { ERROR_REPORT_CHANNEL_ID } from "./error-report.constants";
 import { ErrorReportDto } from "./error-report.dto";
-
-const ERROR_REPORT_CHANNEL_ID = "1520852048718074036";
 
 const FIELD_LIMIT = 1024;
 
@@ -99,7 +98,6 @@ export class ErrorReportService {
     }
   }
 
-  /** Wraps text in a fenced code block, clamped to fit the field limit. */
   private codeBlock(value: string): string {
     const fence = "```";
     const room = FIELD_LIMIT - fence.length * 2 - 2;

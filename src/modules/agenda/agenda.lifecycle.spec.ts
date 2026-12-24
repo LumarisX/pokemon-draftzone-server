@@ -326,6 +326,7 @@ function setup() {
     { changes: new Subject<unknown>(), pauses: () => [] } as never,
     { startDue: jest.fn(async () => 0) } as never,
     { remindDue: jest.fn(async () => undefined) } as never,
+    { postWeekly: jest.fn() } as never,
   );
 
   return { agenda, repository, service, draft, skips, draftEngine };

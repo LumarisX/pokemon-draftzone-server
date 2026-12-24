@@ -17,6 +17,7 @@ function buildAgendaStub(stored: StoredJob[] = []) {
   let nextId = stored.length + 1;
 
   const agenda = {
+    on: jest.fn(),
     define: jest.fn(),
     start: jest.fn().mockResolvedValue(undefined),
     every: jest.fn().mockResolvedValue(undefined),
@@ -116,6 +117,7 @@ function buildService(
     siteStatus as any,
     roundStart as any,
     seasonPosts as any,
+    { postWeekly: jest.fn() } as any,
   );
 
   return {

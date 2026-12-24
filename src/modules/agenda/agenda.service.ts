@@ -22,6 +22,7 @@ import { UploadsService } from "@modules/upload/upload.service";
 import { AccountDeletionService } from "@modules/user/account-deletion.service";
 import { DiscordTagService } from "@modules/user/discord-tag.service";
 import { SiteStatusService } from "@modules/site-status/site-status.service";
+import { TelemetryReportService } from "@modules/telemetry/telemetry-report.service";
 import {
   forwardRef,
   Inject,
@@ -46,6 +47,7 @@ const SKIP_PICK_JOB = "skip-draft-pick";
 const SKIP_REMINDER_JOB = "skip-draft-reminder";
 const DRAFT_JOB_NAMES = [SKIP_PICK_JOB, SKIP_REMINDER_JOB] as const;
 const ORDER_REVEAL_JOB = "reveal-draft-order";
+const WEEKLY_SUMMARY_JOB = "weekly-telemetry-summary";
 
 type RevealJobData = { tournamentId: string; draftId: string };
 
@@ -87,9 +89,16 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
     private readonly siteStatus: SiteStatusService,
     private readonly roundStart: RoundStartService,
     private readonly seasonPosts: SeasonPostsService,
+    private readonly telemetryReports: TelemetryReportService,
   ) {}
 
   async onModuleInit() {
+    this.agenda.on("fail", (error: Error, job: { attrs?: { name?: string } }) =>
+      this.logger.error(
+        `Job ${job?.attrs?.name ?? "unknown"} failed: ${error?.message}`,
+        error?.stack,
+      ),
+    );
     this.agenda.define(SKIP_PICK_JOB, (job: Job) =>
       this.handleSkipDraftPick(job),
     );
@@ -106,6 +115,9 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
       );
       this.agenda.define("purge-deleted-accounts", () =>
         this.handlePurgeDeletedAccounts(),
+      );
+      this.agenda.define(WEEKLY_SUMMARY_JOB, () =>
+        this.telemetryReports.postWeekly(),
       );
     }
 
@@ -144,6 +156,9 @@ export class AgendaService implements OnModuleInit, OnModuleDestroy {
 
     await this.agenda.every("0 4 * * *", "purge-deleted-accounts");
     this.logger.log("Scheduled recurring account deletion job");
+
+    await this.agenda.every("0 14 * * 1", WEEKLY_SUMMARY_JOB);
+    this.logger.log("Scheduled recurring weekly summary job");
   }
 
   async onModuleDestroy() {

@@ -20,6 +20,7 @@ import { ReplayAnalysisModule } from "@modules/replay-analyzer/replay-analysis.m
 import { StageModule } from "@modules/stage/stage.module";
 import { TeamIdentityModule } from "@modules/team-identity/team-identity.module";
 import { TeambuilderModule } from "@modules/teambuilder/teambuilder.module";
+import { TelemetryModule } from "@modules/telemetry/telemetry.module";
 import { TierListModule } from "@modules/tier-list/tier-list.module";
 import { TournamentAdModule } from "@modules/tournament-ad/tournament-ad.module";
 import { TournamentLogModule } from "@modules/tournament-log/tournament-log.module";
@@ -107,6 +108,7 @@ import { AuthModule } from "./modules/auth/auth.module";
     StorageModule,
     TeamIdentityModule,
     TeambuilderModule,
+    TelemetryModule,
     TierListModule,
     TournamentAdModule,
     TournamentLogModule,
