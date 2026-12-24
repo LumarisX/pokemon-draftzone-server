@@ -26,6 +26,9 @@ export class UserSettingsEntity {
 
   @Prop({ type: String })
   themeOverride?: string;
+
+  @Prop({ type: String })
+  supportAskAfter?: string;
 }
 export const UserSettingsSchema =
   SchemaFactory.createForClass(UserSettingsEntity);

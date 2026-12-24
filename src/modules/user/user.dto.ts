@@ -35,6 +35,10 @@ export class UserSettingsDto {
   @MaxLength(64)
   @IsOptional()
   themeOverride?: string;
+
+  @IsDateString()
+  @IsOptional()
+  supportAskAfter?: string;
 }
 
 export class UpdateProfileDto {

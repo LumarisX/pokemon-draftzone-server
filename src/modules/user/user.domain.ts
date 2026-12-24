@@ -6,6 +6,7 @@ export class UserSettings {
   theme?: string;
   ldMode?: string;
   themeOverride?: string;
+  supportAskAfter?: string;
 
   constructor(init?: Partial<UserSettings>) {
     Object.assign(this, init);

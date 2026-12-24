@@ -107,6 +107,7 @@ export class UserSettingsMapper {
       theme: settings.theme,
       ldMode: settings.ldMode,
       themeOverride: settings.themeOverride,
+      supportAskAfter: settings.supportAskAfter,
     };
   }
 
@@ -117,6 +118,7 @@ export class UserSettingsMapper {
       theme: settings.theme ?? "classic",
       ldMode: settings.ldMode ?? "device",
       themeOverride: settings.themeOverride || null,
+      supportAskAfter: settings.supportAskAfter,
     };
   }
 
@@ -127,6 +129,7 @@ export class UserSettingsMapper {
       theme: dto.theme,
       ldMode: dto.ldMode,
       themeOverride: dto.themeOverride,
+      supportAskAfter: dto.supportAskAfter,
     });
   }
 
@@ -138,6 +141,7 @@ export class UserSettingsMapper {
       theme: entity.theme,
       ldMode: entity.ldMode,
       themeOverride: entity.themeOverride,
+      supportAskAfter: entity.supportAskAfter,
     });
   }
 }
