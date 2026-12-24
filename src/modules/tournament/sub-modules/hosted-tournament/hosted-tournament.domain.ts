@@ -31,6 +31,7 @@ import {
 } from "./hosted-tournament.schema";
 
 import { Platform } from "./platforms";
+import type { RulesShown, RuleTopic } from "./rules-page";
 import { TradeSettings, tradeSettingsOf } from "./trade-settings";
 
 export type SignUpMode = "team" | "sub" | "closed";
@@ -132,10 +133,12 @@ export function assertPrizeSplit(
 export class TournamentRule {
   title: string;
   body: string;
+  topic?: RuleTopic;
 
-  constructor(props: { title: string; body: string }) {
+  constructor(props: { title: string; body: string; topic?: RuleTopic }) {
     this.title = props.title;
     this.body = props.body;
+    if (props.topic) this.topic = props.topic;
   }
 }
 
@@ -243,6 +246,7 @@ export class HostedTournament {
   tierListId: string;
   tierListVersion?: number;
   rules: TournamentRule[];
+  rulesShown: RulesShown;
   logo?: string;
   discord?: string;
   platforms: Platform[];
@@ -302,6 +306,7 @@ export class HostedTournament {
     tierListId: string;
     tierListVersion?: number;
     rules: TournamentRule[];
+    rulesShown?: RulesShown;
     logo?: string;
     discord?: string;
     platforms?: readonly Platform[];
@@ -360,6 +365,7 @@ export class HostedTournament {
     this.tierListId = props.tierListId;
     this.tierListVersion = props.tierListVersion;
     this.rules = props.rules;
+    this.rulesShown = props.rulesShown ?? {};
     this.logo = props.logo;
     this.discord = props.discord;
     this.platforms = [...(props.platforms ?? [])];

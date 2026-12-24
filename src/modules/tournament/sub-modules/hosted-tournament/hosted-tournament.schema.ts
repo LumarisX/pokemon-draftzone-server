@@ -31,6 +31,7 @@ import {
 import { Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
 import { HydratedDocument, SchemaTypes, Types } from "mongoose";
 import { Platform, PLATFORMS } from "./platforms";
+import { RULE_TOPICS, type RulesShown, type RuleTopic } from "./rules-page";
 import { TRADE_APPROVERS, TradeApprover } from "./trade-settings";
 import { tournamentReadCache } from "./tournament-read-cache";
 
@@ -172,11 +173,14 @@ export const TournamentTradeSchema = SchemaFactory.createForClass(
 
 @Schema({ _id: false })
 export class TournamentRuleEntity {
-  @Prop({ required: true })
+  @Prop({ default: "" })
   title!: string;
 
   @Prop({ default: "" })
   body!: string;
+
+  @Prop({ type: String, enum: RULE_TOPICS })
+  topic?: RuleTopic;
 }
 export const TournamentRuleSchema =
   SchemaFactory.createForClass(TournamentRuleEntity);
@@ -559,6 +563,9 @@ export class HostedTournamentEntity {
 
   @Prop({ type: [TournamentRuleSchema], default: [] })
   rules!: TournamentRuleEntity[];
+
+  @Prop({ type: Object })
+  rulesShown?: RulesShown;
 
   @Prop()
   logo?: string;

@@ -1,4 +1,5 @@
 import { getRuleset } from "@core/data/rulesets/rulesets";
+import type { RuleTopic } from "@modules/tournament/sub-modules/hosted-tournament/rules-page";
 
 export const DEMO_LEAGUE_SLUG = "demo-league";
 export const DEMO_FORMAT = "Singles";
@@ -161,22 +162,21 @@ export const DEMO_TEAMS: DemoTeam[] = [
   },
 ];
 
-export const DEMO_RULES = [
+export const DEMO_RULES: { title: string; body: string; topic: RuleTopic }[] = [
   {
-    title: "Draft",
-    body: "Snake draft, 8 rounds. Every team has 100 points to spend, and each Pokémon can only be on one team.",
+    topic: "matches",
+    title: "Battles",
+    body: "- One best-of-one match a round on Pokémon Showdown.\n- Bring 6 of your 8 Pokémon.",
   },
   {
-    title: "Matches",
-    body: "One best-of-one match a round on Pokémon Showdown. Bring 6 of your 8 Pokémon. Find a time with your opponent before the round's deadline.",
+    topic: "trades",
+    title: "",
+    body: "Teams can trade until round 7. A trade takes effect the following round.",
   },
   {
+    topic: "standings",
     title: "Playoffs",
     body: "The top 4 teams after round 7 make the playoffs. First plays fourth and second plays third.",
-  },
-  {
-    title: "Trades",
-    body: "Teams can trade until round 7. An organizer approves every trade, and it takes effect the following round.",
   },
 ];
 

@@ -2212,6 +2212,7 @@ describe("HostedTournamentService settings", () => {
     tournamentRepo = {
       findBySlug: jest.fn().mockResolvedValue(tournament),
       updateSettings: jest.fn().mockResolvedValue(undefined),
+      updateRules: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<HostedTournamentRepository>;
     tierListRepo = {
       findForTournament: jest.fn().mockResolvedValue(buildSettingsTierList()),
@@ -2253,6 +2254,67 @@ describe("HostedTournamentService settings", () => {
       history,
     );
     (logWriter.record as jest.Mock).mockClear();
+  });
+
+  describe("rules", () => {
+    const conduct = { title: "Conduct", body: "Be nice" };
+    const save = (
+      sections: Parameters<HostedTournamentService["updateRules"]>[3],
+      shown?: Parameters<HostedTournamentService["updateRules"]>[4],
+      sub = "auth0|owner",
+    ) =>
+      service.updateRules(LEAGUE_KEY, TOURNAMENT_KEY, sub, sections, shown);
+
+    beforeEach(() => {
+      tournament.rules = [conduct];
+      tournament.rulesShown = { prizes: false };
+    });
+
+    it("shows anyone the writing, the choices and the settings", async () => {
+      await expect(
+        service.getRulesPage(LEAGUE_KEY, TOURNAMENT_KEY),
+      ).resolves.toMatchObject({
+        sections: [conduct],
+        shown: { prizes: false },
+        facts: { format: "Singles", draftCount: { min: 1, max: 6 } },
+      });
+    });
+
+    it("still loads when the tier list is gone", async () => {
+      tierListRepo.findForTournament.mockRejectedValue(
+        new PDZError(ErrorCodes.TIER_LIST.NOT_FOUND),
+      );
+
+      await expect(
+        service.getRulesPage(LEAGUE_KEY, TOURNAMENT_KEY),
+      ).resolves.toMatchObject({ facts: { tierList: null, tiers: [] } });
+    });
+
+    it("refuses a save from anyone but an organizer", async () => {
+      await expect(
+        save([conduct], undefined, "auth0|stranger"),
+      ).rejects.toMatchObject({ code: ErrorCodes.AUTH.FORBIDDEN.code });
+      expect(tournamentRepo.updateRules).not.toHaveBeenCalled();
+    });
+
+    it("leaves the choices alone when a save does not send them", async () => {
+      await save([conduct]);
+
+      expect(tournamentRepo.updateRules).toHaveBeenCalledWith(
+        tournament.id,
+        [conduct],
+        undefined,
+      );
+      expect(logWriter.record).not.toHaveBeenCalled();
+    });
+
+    it("logs a section moving topic or a choice changing", async () => {
+      await save([{ ...conduct, topic: "matches" }]);
+      expect(logWriter.record).toHaveBeenCalledTimes(1);
+
+      await save([conduct], { prizes: true });
+      expect(logWriter.record).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe("locks", () => {

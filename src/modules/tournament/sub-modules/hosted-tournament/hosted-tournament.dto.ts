@@ -8,6 +8,7 @@ import {
   TournamentVisibility,
 } from "./hosted-tournament.schema";
 import { Platform, PLATFORMS } from "./platforms";
+import { RULE_TOPICS, RulesShown, RuleTopic } from "./rules-page";
 import { TRADE_APPROVERS, TradeApprover } from "./trade-settings";
 import { DraftCountDto } from "@modules/tier-list/tier-list.dto";
 import {
@@ -349,6 +350,56 @@ export class RuleSectionDto {
   @IsString()
   @MaxLength(20000)
   body!: string;
+
+  @IsIn(RULE_TOPICS)
+  @IsOptional()
+  topic?: RuleTopic;
+}
+
+export class RulesShownDto implements RulesShown {
+  @IsBoolean()
+  @IsOptional()
+  platforms?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  overBudget?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  outsideTiers?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  skips?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  pause?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  hiddenPicks?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  takeBack?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  forfeit?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  tradeApproval?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  tradeDeadline?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  prizes?: boolean;
 }
 
 export class UpdateRulesDto {
@@ -357,6 +408,11 @@ export class UpdateRulesDto {
   @ValidateNested({ each: true })
   @Type(() => RuleSectionDto)
   ruleSections!: RuleSectionDto[];
+
+  @ValidateNested()
+  @Type(() => RulesShownDto)
+  @IsOptional()
+  shown?: RulesShownDto;
 }
 
 export class TierRequirementDto {

@@ -62,6 +62,7 @@ export function carriedSettings(
     logo: source.logo,
     discord: source.discord,
     rules: source.rules,
+    rulesShown: source.rulesShown,
     signUpQuestions: carriedQuestions(source.signUpQuestions ?? []),
     maxTeams: source.maxTeams,
     forfeit: source.forfeit,

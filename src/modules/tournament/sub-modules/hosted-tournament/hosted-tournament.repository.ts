@@ -33,6 +33,7 @@ import {
   HostedTournamentEntity,
   TournamentVisibility,
 } from "./hosted-tournament.schema";
+import type { RulesShown } from "./rules-page";
 import { TierListPin, tierListMetas } from "./tier-list-pin";
 import { tournamentReadCache } from "./tournament-read-cache";
 
@@ -178,7 +179,7 @@ export class HostedTournamentRepository {
     if (!doc)
       throw new PDZError(ErrorCodes.TOURNAMENT.NOT_FOUND, { tournamentSlug });
     return (doc.rules ?? []).map(
-      (rule) => new TournamentRule({ title: rule.title, body: rule.body }),
+      ({ title, body, topic }) => new TournamentRule({ title, body, topic }),
     );
   }
 
@@ -503,16 +504,19 @@ export class HostedTournamentRepository {
   async updateRules(
     tournamentId: Types.ObjectId | string,
     rules: TournamentRule[],
+    rulesShown?: RulesShown,
   ) {
     const result = await this.hostedTournamentModel
       .findOneAndUpdate(
         { _id: { $eq: tournamentId } },
         {
           $set: {
-            rules: rules.map((rule) => ({
-              title: rule.title,
-              body: rule.body,
+            rules: rules.map(({ title, body, topic }) => ({
+              title,
+              body,
+              ...(topic ? { topic } : {}),
             })),
+            ...(rulesShown ? { rulesShown } : {}),
           },
         },
       )

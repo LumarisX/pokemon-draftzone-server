@@ -89,6 +89,12 @@ import { HostedTournamentMapper } from "./hosted-tournament.mapper";
 import { HostedTournamentRepository } from "./hosted-tournament.repository";
 import { draftRulesLocked } from "./draft-rules-lock";
 import {
+  rulesFacts,
+  RulesPage,
+  RulesShown,
+  rulesShownOf,
+} from "./rules-page";
+import {
   describeAssignment,
   describeChanges,
   mergeMatchSettings,
@@ -2327,11 +2333,33 @@ export class HostedTournamentService {
     return this.tournamentRepo.findRulesBySlug(leagueSlug, tournamentSlug);
   }
 
+  async getRulesPage(
+    leagueSlug: string,
+    tournamentSlug: string,
+  ): Promise<RulesPage> {
+    const tournament = await this.tournamentRepo.findBySlug(
+      leagueSlug,
+      tournamentSlug,
+    );
+    const [pools, tierList] = await Promise.all([
+      this.draftRepo.findAllByTournament(tournament.id),
+      tournament.hasTierList
+        ? nullIfNotFound(this.tierListRepo.findForTournament(tournament))
+        : null,
+    ]);
+    return {
+      sections: tournament.rules,
+      shown: tournament.rulesShown,
+      facts: rulesFacts(tournament, pools, tierList),
+    };
+  }
+
   async updateRules(
     leagueSlug: string,
     tournamentSlug: string,
     sub: string,
     ruleSections: RuleSectionDto[],
+    shown?: RulesShown,
   ) {
     const tournament = await this.tournamentRepo.findBySlug(
       leagueSlug,
@@ -2340,13 +2368,19 @@ export class HostedTournamentService {
     assertCan(tournament, sub, "manageSettings");
 
     const rules = ruleSections.map(
-      (rule) => new TournamentRule({ title: rule.title, body: rule.body }),
+      ({ title, body, topic }) => new TournamentRule({ title, body, topic }),
     );
-    const sections = (list: { title: string; body: string }[]) =>
-      JSON.stringify(list.map(({ title, body }) => ({ title, body })));
-    const changed = sections(tournament.rules ?? []) !== sections(rules);
+    const rulesShown = shown && rulesShownOf(shown);
+    const content = (list: TournamentRule[], toggles: RulesShown) =>
+      JSON.stringify([
+        list.map(({ title, body, topic }) => ({ title, body, topic })),
+        rulesShownOf(toggles),
+      ]);
+    const changed =
+      content(tournament.rules, tournament.rulesShown) !==
+      content(rules, rulesShown ?? tournament.rulesShown);
     await this.transactions.run(async () => {
-      await this.tournamentRepo.updateRules(tournament.id, rules);
+      await this.tournamentRepo.updateRules(tournament.id, rules, rulesShown);
       if (changed)
         await this.logWriter.record(tournament, sub, {
           type: "settings.changed",

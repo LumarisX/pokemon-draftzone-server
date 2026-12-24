@@ -237,14 +237,14 @@ describe("HostedTournamentRepository", () => {
     it("reads only the rules, with no stage or tier-list lookups", async () => {
       leagueRepo.findBySlug.mockResolvedValue({ _id: new Types.ObjectId() } as any);
       tournamentModel.findOne.mockReturnValue(
-        query({ rules: [{ title: "Bans", body: "No Ubers" }] }),
+        query({ rules: [{ title: "Bans", body: "No Ubers", topic: "format" }] }),
       );
 
       const rules = await repo.findRulesBySlug("spring", "spring-cup");
 
       expect(tournamentModel.findOne.mock.calls[0][1]).toEqual({ rules: 1 });
       expect(rules).toEqual([
-        expect.objectContaining({ title: "Bans", body: "No Ubers" }),
+        { title: "Bans", body: "No Ubers", topic: "format" },
       ]);
       expect(stageRepo.findManyByIds).not.toHaveBeenCalled();
       expect(fromDatabase).not.toHaveBeenCalled();

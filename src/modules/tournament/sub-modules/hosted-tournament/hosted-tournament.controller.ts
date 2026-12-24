@@ -554,6 +554,14 @@ export class HostedTournamentController {
     return this.tournamentService.getRules(leagueSlug, tournamentSlug);
   }
 
+  @Get(":tournamentSlug/rules/page")
+  async getTournamentRulesPage(
+    @Param("leagueSlug") leagueSlug: string,
+    @Param("tournamentSlug") tournamentSlug: string,
+  ) {
+    return this.tournamentService.getRulesPage(leagueSlug, tournamentSlug);
+  }
+
   @Put(":tournamentSlug/rules")
   @UseGuards(JwtAuthGuard)
   async updateTournamentRules(
@@ -567,6 +575,7 @@ export class HostedTournamentController {
       tournamentSlug,
       sub,
       body.ruleSections,
+      body.shown,
     );
   }
 }

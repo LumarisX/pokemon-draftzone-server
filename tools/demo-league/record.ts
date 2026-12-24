@@ -26,6 +26,7 @@ const STAGE_PATHS = [
   "info",
   "roles",
   "rules",
+  "rules/page",
   "signup",
   "bracket",
   "stages",

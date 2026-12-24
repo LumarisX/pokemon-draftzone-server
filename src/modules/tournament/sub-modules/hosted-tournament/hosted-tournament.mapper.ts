@@ -12,6 +12,7 @@ import {
   TournamentRule,
 } from "./hosted-tournament.domain";
 import { HostedTournamentDocument } from "./hosted-tournament.schema";
+import { rulesShownOf } from "./rules-page";
 
 export type TournamentLeague = {
   owner: string;
@@ -78,8 +79,9 @@ export class HostedTournamentMapper {
       tierListId: doc.tierList?.toString() ?? "",
       tierListVersion: doc.tierListPin?.version,
       rules: doc.rules.map(
-        (rule) => new TournamentRule({ title: rule.title, body: rule.body }),
+        ({ title, body, topic }) => new TournamentRule({ title, body, topic }),
       ),
+      rulesShown: rulesShownOf(doc.rulesShown),
       logo: doc.logo,
       discord: doc.discord,
       discordSettings: doc.discordSettings
