@@ -1,5 +1,5 @@
 import { getFormat } from "@core/data/formats/formats";
-import { getRuleset } from "@core/data/rulesets/rulesets";
+import { getRuleset, rulesetLabel } from "@core/data/rulesets/rulesets";
 import { Types } from "mongoose";
 import {
   Tier,
@@ -334,7 +334,9 @@ export function summarizeChanges(changes: TierListChange[]): string {
 
   for (const change of changes)
     if (change.kind === "rules")
-      parts.push(`changed the ${change.field} to ${change.to}`);
+      parts.push(
+        `changed the ${change.field} to ${change.field === "ruleset" ? rulesetLabel(change.to) : change.to}`,
+      );
 
   const added = count("added");
   const removed = count("removed");

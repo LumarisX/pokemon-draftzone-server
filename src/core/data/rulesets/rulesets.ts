@@ -239,6 +239,26 @@ const RULESET_ALIASES: Partial<Record<RulesetId, RulesetId>> = {
   [RULESET_IDS.CHAMPIONS]: RULESET_IDS.CHAMP_MB,
 };
 
+const RULESET_LABELS: Partial<Record<RulesetId, string>> = {
+  [RULESET_IDS.CHAMP_MA]: "Champions Reg M-A",
+  [RULESET_IDS.CHAMP_MB]: "Champions Reg M-B",
+  [RULESET_IDS.CHAMP_MC]: "Champions Reg M-C",
+  [RULESET_IDS.CHAMP_MD]: "Champions Reg M-D",
+  [RULESET_IDS.CHAMP_NATDEX]: "Champions National Dex",
+  [RULESET_IDS.ZA_NATDEX]: "ZA National Dex",
+  [RULESET_IDS.GEN9_NATDEX]: "Gen 9 National Dex",
+  [RULESET_IDS.GEN8_NATDEX]: "Gen 8 National Dex",
+  [RULESET_IDS.ALOLA_DEX]: "Generation 7",
+  [RULESET_IDS.KALOS_DEX]: "Generation 6",
+  [RULESET_IDS.UNOVA_DEX]: "Generation 5",
+  [RULESET_IDS.SINNOH_DEX]: "Generation 4",
+  [RULESET_IDS.HOENN_DEX]: "Generation 3",
+  [RULESET_IDS.JOHTO_DEX]: "Generation 2",
+  [RULESET_IDS.KANTO_DEX]: "Generation 1",
+  [RULESET_IDS.RADICAL_RED]: "Radical Red",
+  [RULESET_IDS.INSURGANCE]: "Insurgence",
+};
+
 type Restriction = "Pentagon" | "Plus" | "Galar" | "Paldea";
 
 type LearnsetSpecies = Pick<
@@ -372,6 +392,7 @@ class FallbackLearnsets extends ShowdownLearnsets {
 
 export class Ruleset extends Generation {
   name: RulesetId;
+  label: string;
   restriction?: Restriction;
   isNatDex: boolean;
   statSystem: StatSystemId;
@@ -389,6 +410,7 @@ export class Ruleset extends Generation {
   ) {
     super(dex, exists);
     this.name = name;
+    this.label = rulesetLabel(name);
     this.restriction = options?.restriction;
     this.isNatDex = options?.isNatDex ?? false;
     this.statSystem = options?.statSystem ?? DEFAULT_STAT_SYSTEM_ID;
@@ -421,7 +443,7 @@ export const Rulesets: {
   };
 } = {
   Champions: {
-    "M-D": {
+    "Reg M-D": {
       id: RULESET_IDS.CHAMP_MD,
       desc: "Only Pokémon allowed in Champions Regulation M-D.",
       ruleset: new Ruleset(
@@ -431,7 +453,7 @@ export const Rulesets: {
         { statSystem: "statPoints" },
       ),
     },
-    "M-C": {
+    "Reg M-C": {
       id: RULESET_IDS.CHAMP_MC,
       desc: "Only Pokémon allowed in Champions Regulation M-C.",
       ruleset: new Ruleset(
@@ -441,7 +463,7 @@ export const Rulesets: {
         { statSystem: "statPoints" },
       ),
     },
-    "M-B": {
+    "Reg M-B": {
       id: RULESET_IDS.CHAMP_MB,
       desc: "Only Pokémon allowed in Champions Regulation M-B.",
       ruleset: new Ruleset(
@@ -451,7 +473,7 @@ export const Rulesets: {
         { statSystem: "statPoints" },
       ),
     },
-    "M-A": {
+    "Reg M-A": {
       id: RULESET_IDS.CHAMP_MA,
       desc: "Only Pokémon allowed in Champions Regulation M-A.",
       ruleset: new Ruleset(
@@ -593,9 +615,9 @@ export const Rulesets: {
         return new Ruleset(mod, ROM_EXISTS, this.id);
       },
     },
-    Insurgance: {
+    Insurgence: {
       id: RULESET_IDS.INSURGANCE,
-      desc: "All Pokémon from the Insurgance rom hack",
+      desc: "All Pokémon from the Insurgence rom hack",
       get ruleset() {
         let mod = new ModdedDex("insurgance" as ID, InsDex as ModData);
         return new Ruleset(mod, ROM_EXISTS, this.id);
@@ -642,14 +664,21 @@ export function getRulesets() {
   );
 }
 
+export function rulesetLabel(rulesetId: string): string {
+  const id = rulesetId as RulesetId;
+  const resolvedId = RULESET_ALIASES[id] ?? id;
+  return RULESET_LABELS[resolvedId] ?? resolvedId;
+}
+
 export function getRulesetsGrouped(): [
   string,
-  { name: string; id: string }[],
+  { name: string; label: string; id: string; desc?: string }[],
 ][] {
   return Object.entries(Rulesets).map(([groupName, rulesetgroup]) => [
     groupName,
     Object.entries(rulesetgroup).flatMap(([rulesetName, rulesetData]) => ({
       name: rulesetName,
+      label: rulesetLabel(rulesetData.id),
       id: rulesetData.id,
       desc: rulesetData.desc,
     })),

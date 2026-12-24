@@ -149,7 +149,7 @@ export function rulesFacts(
 
   return {
     format: tournament.format?.name ?? null,
-    ruleset: tournament.ruleset?.name ?? null,
+    ruleset: tournament.ruleset?.label ?? null,
     tierList: tierList?.name ?? null,
     platforms: platformNames(tournament.platforms),
     draftCount: {

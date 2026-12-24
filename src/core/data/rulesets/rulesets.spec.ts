@@ -2,6 +2,7 @@ import {
   getRuleset,
   getRulesets,
   getRulesetsGrouped,
+  rulesetLabel,
   Rulesets,
 } from './rulesets';
 
@@ -47,7 +48,7 @@ describe('getRuleset', () => {
 
   it('keeps singleton rulesets identical to the exported entries', () => {
     expect(getRuleset('Gen9 NatDex')).toBe(Rulesets['Gen 9']['National Dex'].ruleset);
-    expect(getRuleset('Champions MC')).toBe(Rulesets['Champions']['M-C'].ruleset);
+    expect(getRuleset('Champions MC')).toBe(Rulesets['Champions']['Reg M-C'].ruleset);
   });
 
   it('should throw an error for an invalid ruleset ID', () => {
@@ -118,6 +119,37 @@ describe('legacy ruleset id aliases', () => {
   });
 });
 
+describe('ruleset labels', () => {
+  it('writes every Champions regulation the way players do', () => {
+    for (const [name, { id }] of Object.entries(Rulesets['Champions']))
+      expect(getRuleset(id).label).toBe(`Champions ${name}`);
+  });
+
+  it('names the older generations as the ruleset dropdown does', () => {
+    for (const [name, { id }] of Object.entries(Rulesets['Older Gens']))
+      expect(getRuleset(id).label).toBe(name);
+  });
+
+  it('gives every ruleset its own label', () => {
+    const labels = getRulesets().map((id) => getRuleset(id).label);
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  it('falls back to the id', () => {
+    expect(getRuleset('Paldea Dex').label).toBe('Paldea Dex');
+    expect(rulesetLabel('Not A Ruleset')).toBe('Not A Ruleset');
+  });
+
+  it('labels the old Champions id as the regulation it stands for', () => {
+    expect(rulesetLabel('Champions')).toBe('Champions Reg M-B');
+  });
+
+  it('sends a label with every ruleset', () => {
+    for (const [, rulesets] of getRulesetsGrouped())
+      for (const { id, label } of rulesets) expect(label).toBe(rulesetLabel(id));
+  });
+});
+
 describe('getRulesetsGrouped', () => {
   it('should return an array of grouped rulesets', () => {
     const groupedRulesets = getRulesetsGrouped();
@@ -126,12 +158,12 @@ describe('getRulesetsGrouped', () => {
 
     const gen9Group = groupedRulesets.find(([groupName]) => groupName === 'Gen 9');
     expect(gen9Group).toBeDefined();
-    expect(gen9Group![1]).toContainEqual({ name: 'National Dex', id: 'Gen9 NatDex', desc: 'Only Pokémon available in Generation 9 and before' });
-    expect(gen9Group![1]).toContainEqual({ name: 'Paldea Dex', id: 'Paldea Dex', desc: 'Only Pokémon available in the Paldea Dex' });
+    expect(gen9Group![1]).toContainEqual({ name: 'National Dex', label: 'Gen 9 National Dex', id: 'Gen9 NatDex', desc: 'Only Pokémon available in Generation 9 and before' });
+    expect(gen9Group![1]).toContainEqual({ name: 'Paldea Dex', label: 'Paldea Dex', id: 'Paldea Dex', desc: 'Only Pokémon available in the Paldea Dex' });
 
     const romHacksGroup = groupedRulesets.find(([groupName]) => groupName === 'Rom Hacks');
     expect(romHacksGroup).toBeDefined();
-    expect(romHacksGroup![1]).toContainEqual({ name: 'Radical Red', id: 'radicalred', desc: 'All Pokémon from the Radical Red rom hack' });
-    expect(romHacksGroup![1]).toContainEqual({ name: 'Insurgance', id: 'insurgance', desc: 'All Pokémon from the Insurgance rom hack' });
+    expect(romHacksGroup![1]).toContainEqual({ name: 'Radical Red', label: 'Radical Red', id: 'radicalred', desc: 'All Pokémon from the Radical Red rom hack' });
+    expect(romHacksGroup![1]).toContainEqual({ name: 'Insurgence', label: 'Insurgence', id: 'insurgance', desc: 'All Pokémon from the Insurgence rom hack' });
   });
 });

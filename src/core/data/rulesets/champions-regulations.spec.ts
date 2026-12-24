@@ -4,7 +4,7 @@ import { Ruleset, Rulesets } from "./rulesets";
 const REGULATIONS = ["M-A", "M-B", "M-C", "M-D"] as const;
 
 const ruleset = (regulation: (typeof REGULATIONS)[number]): Ruleset =>
-  Rulesets["Champions"][regulation].ruleset;
+  Rulesets["Champions"][`Reg ${regulation}`].ruleset;
 
 const speciesIds = (regulation: (typeof REGULATIONS)[number]): Set<string> => {
   const ids = new Set<string>();
@@ -73,8 +73,8 @@ describe("champions regulation legality", () => {
   });
 
   it("gives the M-D megas their announced abilities", () => {
-    for (const regulation of ["M-D", "National Dex"]) {
-      const { ruleset } = Rulesets["Champions"][regulation];
+    for (const name of ["Reg M-D", "National Dex"]) {
+      const { ruleset } = Rulesets["Champions"][name];
       expect(ruleset.species.get("heatranmega")?.abilities).toEqual({
         0: "Water Compaction",
       });
@@ -94,8 +94,8 @@ describe("champions regulation legality", () => {
   });
 
   it("applies the M-D ability changes only to M-D", () => {
-    const shortDesc = (regulation: string, id: string) =>
-      Rulesets["Champions"][regulation].ruleset.abilities.get(id)?.shortDesc;
+    const shortDesc = (regulation: (typeof REGULATIONS)[number], id: string) =>
+      ruleset(regulation).abilities.get(id)?.shortDesc;
     expect(shortDesc("M-C", "toxicboost")).toContain("1.5×");
     expect(shortDesc("M-D", "toxicboost")).toContain("2×");
     expect(shortDesc("M-C", "stalwart")).not.toContain("substitutes");

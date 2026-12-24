@@ -119,6 +119,19 @@ describe("format and ruleset", () => {
     expect(summarizeChanges(changes)).toBe("Changed the ruleset to Paldea Dex");
   });
 
+  it("describes a changed ruleset by its label but keeps the id in the change", () => {
+    const changes = diffStates(
+      state(rules),
+      state({ ...rules, ruleset: "Champions MD" }),
+    );
+    expect(changes).toEqual([
+      { kind: "rules", field: "ruleset", from: "Gen9 NatDex", to: "Champions MD" },
+    ]);
+    expect(summarizeChanges(changes)).toBe(
+      "Changed the ruleset to Champions Reg M-D",
+    );
+  });
+
   it("reports nothing against a version saved before they were recorded", () => {
     expect(diffStates(state(), state(rules))).toEqual([]);
     expect(diffStates(state(rules), state())).toEqual([]);

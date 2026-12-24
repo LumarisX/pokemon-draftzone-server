@@ -1,4 +1,5 @@
 import { VersionedCache } from "@core/cache/versioned-cache";
+import { rulesetLabel } from "@core/data/rulesets/rulesets";
 import { viewVerdict } from "@modules/tournament/sub-modules/hosted-tournament/tournament-visibility";
 import { PHASE_LABELS } from "@modules/tournament/tournament-phase";
 import { UserService } from "@modules/user/user.service";
@@ -160,7 +161,7 @@ export class AdminLeagueService {
         TOP_VALUES,
       ),
       rulesets: topValues(
-        tournaments.map(({ ruleset }) => ruleset),
+        tournaments.map(({ ruleset }) => ruleset && rulesetLabel(ruleset)),
         TOP_VALUES,
       ),
       tournaments: tournaments.flatMap((tournament) => {
